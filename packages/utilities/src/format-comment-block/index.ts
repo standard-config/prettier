@@ -102,6 +102,31 @@ export function fillCommentText(
 }
 
 /**
+ * Checks for a pipe outside code spans and inline tags.
+ */
+export function hasPipeOutsideInlineMarkup(text: string): boolean {
+	if (!text.includes('|')) {
+		return false;
+	}
+
+	const findEnd = createInlineSpanEndFinder(text);
+
+	for (let index = 0; index < text.length; index += 1) {
+		if (text[index] === '|') {
+			return true;
+		}
+
+		const end = findEnd(index);
+
+		if (end !== -1) {
+			index = end;
+		}
+	}
+
+	return false;
+}
+
+/**
  * Reads comment lines into paragraphs, list items, and lines kept as written,
  * such as those in code fences.
  */
@@ -337,24 +362,20 @@ function printNode(node: BlockNode, options: CommentBlockOptions): string[] {
  * `{@link …}`, which stay whole.
  */
 function splitWords(text: string): string[] {
+	const findEnd = createInlineSpanEndFinder(text);
 	const words: string[] = [];
 	let word = '';
 
 	for (let index = 0; index < text.length; index += 1) {
-		const character = text[index]!;
+		const end = findEnd(index);
 
-		if (
-			character === '`' ||
-			(character === '{' && text[index + 1] === '@')
-		) {
-			const end = text.indexOf(character === '`' ? '`' : '}', index + 1);
-
-			if (end !== -1) {
-				word += text.slice(index, end + 1);
-				index = end;
-				continue;
-			}
+		if (end !== -1) {
+			word += text.slice(index, end + 1);
+			index = end;
+			continue;
 		}
+
+		const character = text[index]!;
 
 		if (character === ' ' || character === '\t') {
 			if (word !== '') {
@@ -373,6 +394,49 @@ function splitWords(text: string): string[] {
 	}
 
 	return words;
+}
+
+/**
+ * Creates a finder for code spans and inline tags. From a given start offset,
+ * the finder returns the closing character’s offset or `-1` if neither matches.
+ */
+function createInlineSpanEndFinder(text: string): (index: number) => number {
+	let codeSpanEnds: Map<number, number> | undefined;
+
+	return (index) => {
+		const character = text[index];
+
+		if (character === '`') {
+			codeSpanEnds ??= findCodeSpanEnds(text);
+
+			return codeSpanEnds.get(index) ?? -1;
+		}
+
+		return character === '{' && text[index + 1] === '@'
+			? text.indexOf('}', index + 1)
+			: -1;
+	};
+}
+
+/**
+ * Maps each run’s first backtick to the last in the next run of equal length.
+ */
+function findCodeSpanEnds(text: string): Map<number, number> {
+	const ends = new Map<number, number>();
+	const starts = new Map<number, number>();
+
+	for (const { 0: delimiter, index } of text.matchAll(/`+/g)) {
+		const { length } = delimiter;
+		const start = starts.get(length);
+
+		if (start !== undefined) {
+			ends.set(start, index + length - 1);
+		}
+
+		starts.set(length, index);
+	}
+
+	return ends;
 }
 
 /**

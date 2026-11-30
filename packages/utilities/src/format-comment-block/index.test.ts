@@ -129,6 +129,9 @@ test('treats unmatched backticks as text', () => {
 	expect(formatComment('# foo ` bar baz qux quux', { printWidth: 20 })).toBe(
 		'# foo ` bar baz qux\n# quux'
 	);
+	expect(formatComment('# foo `` bar   baz``` qux', { printWidth: 15 })).toBe(
+		'# foo `` bar\n# baz``` qux'
+	);
 });
 
 test('puts words that fit on no line on a line of their own', () => {

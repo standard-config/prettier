@@ -5,6 +5,7 @@ import type {
 import formatCommentBlock, {
 	fillCommentText,
 	findFencedLines,
+	hasPipeOutsideInlineMarkup,
 } from '@standard-config/utilities/format-comment-block';
 import {
 	hasPhysicalLineSuppression,
@@ -368,12 +369,10 @@ function splitSections(contents: ReadonlyArray<string>): Section[] {
 function isMarkdownBlock(texts: ReadonlyArray<string>, index: number): boolean {
 	const text = texts[index]!;
 
-	// Code spans and inline tags such as `{@link Foo | label}` can hold a `|`
-	// outside a table
 	return (
 		MARKDOWN_BLOCK_PATTERN.test(text) ||
 		THEMATIC_BREAK_PATTERN.test(text) ||
-		text.replaceAll(/`[^`]*`|\{@[^}]*\}/g, '').includes('|') ||
+		hasPipeOutsideInlineMarkup(text) ||
 		isInTable(texts, index)
 	);
 }

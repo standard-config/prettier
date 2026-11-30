@@ -753,6 +753,22 @@ test.each([
 	}
 );
 
+test('keeps code spans with matching backtick runs on one line', async () => {
+	const input =
+		'# foo bar baz qux ``quux `corge`  grault ```garply``` `` waldo fred plugh xyzzy thud\nfoo\n';
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 25 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(
+		'# foo bar baz qux\n# ``quux `corge`  grault ```garply``` ``\n# waldo fred plugh xyzzy\n# thud\nfoo\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('keeps code fences in comments as written', async () => {
 	const options = {
 		parser: 'sh',

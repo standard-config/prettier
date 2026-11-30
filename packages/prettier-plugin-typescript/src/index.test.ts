@@ -2070,6 +2070,109 @@ qux();
 );
 
 test.each(OXC_PARSER_NAMES)(
+	'keeps code spans with matching backtick runs on one line with the `%s` parser',
+	async (parser) => {
+		const input =
+			'// foo bar baz qux ``quux `corge`  grault ```garply``` `` waldo fred plugh xyzzy thud\nfoo();\n';
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+		const referenceOutput = await format(input, referenceOptions);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			'// foo bar baz qux\n// ``quux `corge`  grault ```garply``` ``\n// waldo fred plugh xyzzy\n// thud\nfoo();\n'
+		);
+		expect(output).toBe(referenceOutput);
+		const secondPass = format(output, options);
+		await expect(secondPass).resolves.toBe(output);
+		await expect(secondPass).resolves.toBe(
+			await format(referenceOutput, referenceOptions)
+		);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'wraps JSDoc prose around inline markup containing pipes with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * foo bar baz qux \`\`quux \`corge\` | grault\`\` garply waldo fred plugh
+ */
+foo();
+
+/**
+ * foo bar baz qux \`\`quux \`corge\` grault\`\` | garply waldo fred plugh
+ */
+bar();
+
+/**
+ * | foo | bar |
+ * | --- | --- |
+ * | baz | qux |
+ */
+baz();
+
+/**
+ * foo bar baz qux {@link foo | corge} grault garply waldo fred
+ */
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+		const referenceOutput = await format(input, referenceOptions);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * foo bar baz qux
+ * \`\`quux \`corge\` | grault\`\`
+ * garply waldo fred
+ * plugh
+ */
+foo();
+
+/**
+ * foo bar baz qux \`\`quux \`corge\` grault\`\` | garply waldo fred plugh
+ */
+bar();
+
+/**
+ * | foo | bar |
+ * | --- | --- |
+ * | baz | qux |
+ */
+baz();
+
+/**
+ * foo bar baz qux
+ * {@link foo | corge}
+ * grault garply waldo
+ * fred
+ */
+qux();
+`);
+		expect(output).toBe(referenceOutput);
+		const secondPass = format(output, options);
+		await expect(secondPass).resolves.toBe(output);
+		await expect(secondPass).resolves.toBe(
+			await format(referenceOutput, referenceOptions)
+		);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
 	'keeps wrapping from creating source-map, source URL, and debug ID directives with the `%s` parser',
 	async (parser) => {
 		const input = `// foo  bar baz #sourceMappingURL\t= foo.js.map
