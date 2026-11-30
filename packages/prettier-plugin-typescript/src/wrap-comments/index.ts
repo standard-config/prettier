@@ -472,13 +472,12 @@ function formatGroup(
 	};
 
 	const flushBlock = () => {
-		if (block.some((line) => !EMPTY_LINE_PATTERN.test(line))) {
-			// An empty `//` line that the directive covers keeps it from
-			// covering the comment below
-			if (isBelowDirective && EMPTY_LINE_PATTERN.test(block[0]!)) {
-				formattedLines.push('//');
-			}
+		// Removing this empty `//` line would change the directive’s target
+		if (isBelowDirective && EMPTY_LINE_PATTERN.test(block[0] ?? '')) {
+			formattedLines.push('//');
+		}
 
+		if (block.some((line) => !EMPTY_LINE_PATTERN.test(line))) {
 			formattedLines.push(
 				...formatCommentBlock(block, {
 					indentation,

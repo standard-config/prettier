@@ -71,8 +71,7 @@ export default async function wrapComments(
 			tabWidth: options.tabWidth,
 		});
 
-		// An empty `#` line that the directive covers keeps it from covering
-		// the comment below
+		// Removing this empty `#` line would change the directive’s target
 		if (
 			isBelowDirective &&
 			/^#+[ \t]*$/.test(block[0]!) &&

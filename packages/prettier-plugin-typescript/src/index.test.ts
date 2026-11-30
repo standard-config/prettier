@@ -466,6 +466,51 @@ test('keeps comments that Prettier would print after code again in place', async
 	await expect(format(input, options)).resolves.toBe(input);
 });
 
+test.each(JAVASCRIPT_PARSER_NAMES)(
+	'keeps the empty comment line between an existing directive and a converted directive with the `%s` parser',
+	async (parser) => {
+		const input = `foo(); // cspell:disable-next-line
+//
+// eslint-disable-next-line no-console
+bar();
+
+/* eslint-disable-next-line no-console */
+//
+//
+// eslint-disable-next-line no-console
+baz();
+
+/* prettier-ignore */
+//
+// eslint-disable-next-line no-console
+qux(  );
+`;
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`foo(); // cspell:disable-next-line
+//
+/* eslint-disable-next-line no-console */
+bar();
+
+/* eslint-disable-next-line no-console */
+//
+/* eslint-disable-next-line no-console */
+baz();
+
+/* prettier-ignore */
+//
+/* eslint-disable-next-line no-console */
+qux(  );
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
 test('keeps comments around other tools’ directives in place', async () => {
 	const options = {
 		parser: 'oxc-ts',
