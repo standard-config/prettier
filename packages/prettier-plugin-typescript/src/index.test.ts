@@ -521,6 +521,81 @@ test('keeps comments around other tools’ directives in place', async () => {
 });
 
 test.each(JAVASCRIPT_PARSER_NAMES)(
+	'collapses consecutive blank lines after a preserved JSDoc opener with the `%s` parser',
+	async (parser) => {
+		const input = `/** NOSONAR
+ *
+ *
+ * @returns foo   bar
+ */
+foo();
+
+/** cspell:disable-line
+ *
+ * @returns foo   bar
+ */
+bar();
+
+/** cspell:disable-next-line
+ *
+ * @returns foo   bar
+ */
+baz();
+
+// cspell:disable-next-line
+/** foo   bar
+ *
+ * @returns foo   bar
+ */
+qux();
+
+/** cspell:disable-next-line
+ * @returns foo   bar
+ */
+quux();
+`;
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/** NOSONAR
+ *
+ * @returns foo bar
+ */
+foo();
+
+/** cspell:disable-line
+ *
+ * @returns foo bar
+ */
+bar();
+
+/** cspell:disable-next-line
+ *
+ * @returns foo bar
+ */
+baz();
+
+// cspell:disable-next-line
+/** foo   bar
+ *
+ * @returns foo bar
+ */
+qux();
+
+/** cspell:disable-next-line
+ * @returns foo   bar
+ */
+quux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each(JAVASCRIPT_PARSER_NAMES)(
 	'preserves suppressions and their targets in block comments with the `%s` parser',
 	async (parser) => {
 		const input = `/* PLACEHOLDER sample text // ggignore

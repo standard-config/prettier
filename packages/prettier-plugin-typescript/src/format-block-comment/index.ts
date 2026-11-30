@@ -201,12 +201,14 @@ export default function formatBlockComment(
 
 	if (keptOpener !== undefined) {
 		contents.shift();
+		const firstBodyLine = contents.findIndex((content) => content !== '');
 
-		if (contents.every((content) => content === '')) {
+		if (firstBodyLine === -1) {
 			return undefined;
 		}
 
-		if (contents[0] === '') {
+		if (firstBodyLine > 0) {
+			contents.splice(0, firstBodyLine);
 			lines.push('*');
 		}
 	}
@@ -226,7 +228,7 @@ export default function formatBlockComment(
 		const previousSection = sections[index - 1];
 		const previousLine = previousSection
 			? toCommentLine(previousSection.lines.at(-1)!)
-			: (keptOpener ?? '');
+			: (lines.at(-1) ?? keptOpener ?? '');
 		const followsSuppression = hasPhysicalNextLineSuppression(previousLine);
 
 		if (
