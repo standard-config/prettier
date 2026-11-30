@@ -1418,6 +1418,251 @@ test('supports `tsCommentWrap`', async () => {
 	).resolves.toBe(outputs['full-line']);
 });
 
+test.each(OXC_PARSER_NAMES)(
+	'preserves multi-line lint directives that start on a kept opener with the `%s` parser',
+	async (parser) => {
+		const input = `/* cspell:disable-next-line */
+/* eslint-disable no-console,
+ * no-alert,   no-debugger,
+ * no-undef
+ */
+foo();
+
+/* global foo, nosem,
+ * bar:readonly,   baz:writable,
+ * qux:readonly
+ */
+bar();
+
+/* cspell:disable-line
+ * foo   bar baz qux quux corge grault
+ */
+baz();
+
+/* eslint-disable-next-line no-console -- cspell:disable-line
+ * foo   bar baz qux quux corge grault
+ */
+qux();
+
+/* cspell:disable-next-line */
+/* eslint-disable no-console -- foo
+ * bar   baz
+ * qux
+ */
+quux();
+
+/* cspell:disable-next-line */
+/** global changes
+ * bar   baz
+ * qux
+ */
+corge();
+
+/* cspell:disable-next-line */
+/* eslint no-restricted-syntax: ["error", {message: "foo--bar",
+ * selector: "DebuggerStatement"
+ * }]
+ */
+grault();
+
+// global quux: readonly
+garply();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 24 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+		const referenceOutput = await format(input, referenceOptions);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/* cspell:disable-next-line */
+/* eslint-disable no-console,
+ * no-alert,   no-debugger,
+ * no-undef
+ */
+foo();
+
+/* global foo, nosem,
+ * bar:readonly,   baz:writable,
+ * qux:readonly
+ */
+bar();
+
+/* cspell:disable-line
+ * foo bar baz qux quux
+ * corge grault
+ */
+baz();
+
+/* eslint-disable-next-line no-console -- cspell:disable-line
+ * foo bar baz qux quux
+ * corge grault
+ */
+qux();
+
+/* cspell:disable-next-line */
+/* eslint-disable no-console -- foo
+ * bar baz qux
+ */
+quux();
+
+/* cspell:disable-next-line */
+/** global changes
+ * bar baz qux
+ */
+corge();
+
+/* cspell:disable-next-line */
+/* eslint no-restricted-syntax: ["error", {message: "foo--bar",
+ * selector: "DebuggerStatement"
+ * }]
+ */
+grault();
+
+/* global quux: readonly */
+garply();
+`);
+		expect(output).toBe(referenceOutput);
+		const secondPass = format(output, options);
+		await expect(secondPass).resolves.toBe(output);
+		await expect(secondPass).resolves.toBe(
+			await format(referenceOutput, referenceOptions)
+		);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'reflows explanations and preserves continued rule lists when keeping a next-line directive’s opener with the `%s` parser',
+	async (parser) => {
+		const input = `/* cspell:disable-next-line */
+/* eslint-disable-next-line no-console,
+ * no-alert, no-debugger,
+ * semi,
+ * quotes
+ */
+foo();
+
+/* cspell:disable-next-line */
+/* oxlint-disable-next-line no-console,
+ * no-alert, no-debugger,
+ * semi,
+ * quotes
+ */
+bar();
+
+/* cspell:disable-next-line */
+/* eslint-disable-next-line no-console ---
+ * foo   bar
+ * baz
+ */
+baz();
+
+/* oxlint-disable-next-line no-console - cspell:disable-line
+ * foo   bar
+ * baz
+ */
+qux();
+
+/* eslint-disable-next-line no-console - cspell:disable-line
+ * no-alert,
+ * semi
+ */
+quux();
+
+/* eslint-disable-next-line no-console-- cspell:disable-line
+ * no-alert,
+ * semi
+ */
+corge();
+
+/* oxlint-disable-next-line no-console-- cspell:disable-line
+ * foo   bar
+ * baz
+ */
+grault();
+
+/* oxlint-disable-next-line no-console -\uFEFFcspell:disable-line
+ * no-alert,
+ * semi
+ */
+garply();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+		const referenceOutput = await format(input, referenceOptions);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/* cspell:disable-next-line */
+/* eslint-disable-next-line no-console,
+ * no-alert, no-debugger,
+ * semi,
+ * quotes
+ */
+foo();
+
+/* cspell:disable-next-line */
+/* oxlint-disable-next-line no-console,
+ * no-alert, no-debugger,
+ * semi,
+ * quotes
+ */
+bar();
+
+/* cspell:disable-next-line */
+/* eslint-disable-next-line no-console ---
+ * foo bar baz
+ */
+baz();
+
+/* oxlint-disable-next-line no-console - cspell:disable-line
+ * foo bar baz
+ */
+qux();
+
+/* eslint-disable-next-line no-console - cspell:disable-line
+ * no-alert,
+ * semi
+ */
+quux();
+
+/* eslint-disable-next-line no-console-- cspell:disable-line
+ * no-alert,
+ * semi
+ */
+corge();
+
+/* oxlint-disable-next-line no-console-- cspell:disable-line
+ * foo bar baz
+ */
+grault();
+
+/* oxlint-disable-next-line no-console -\uFEFFcspell:disable-line
+ * no-alert,
+ * semi
+ */
+garply();
+`);
+		expect(output).toBe(referenceOutput);
+		const secondPass = format(output, options);
+		await expect(secondPass).resolves.toBe(output);
+		await expect(secondPass).resolves.toBe(
+			await format(referenceOutput, referenceOptions)
+		);
+	}
+);
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'preserves raw block lint directives and wraps inactive mentions with the `%s` parser',
 	async (parser) => {

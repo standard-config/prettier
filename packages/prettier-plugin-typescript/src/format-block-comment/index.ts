@@ -13,6 +13,7 @@ import {
 import {
 	BLOCK_DIRECTIVE_PATTERN,
 	COVERAGE_RANGE_PATTERN,
+	LIST_DIRECTIVE_PATTERN,
 } from '../constants/index.ts';
 import {
 	hasLineSensitiveMarker,
@@ -60,6 +61,9 @@ const DOC_SYNTAX = {
 	marker: '*',
 } satisfies CommentSyntax;
 
+const ESLINT_RULE_LIST_PATTERN =
+	/^\s*eslint-(?:disable(?:-next-line)?|enable)(?=\s|$)/u;
+
 // Wrapped tag text gets four extra spaces after the usual `* ` prefix,
 // following Google’s JavaScript style guide
 const HANGING_INDENT = '    ';
@@ -80,6 +84,9 @@ const NAMED_TAGS = new Set([
 	'typeParam',
 	'typedef',
 ]);
+
+const OXLINT_RULE_LIST_PATTERN =
+	/^\p{White_Space}*(?:eslint|oxlint)-(?:disable(?:-next-line)?|enable)(?=\p{White_Space}|$)/u;
 
 // Reflowing can stop Babel, Flow, Jest, Prettier, or Vitest from recognizing
 // these pragmas
@@ -173,6 +180,11 @@ export default function formatBlockComment(
 			!COVERAGE_HINT_PREFIX_PATTERN.test(firstContent) &&
 			COVERAGE_RANGE_PATTERN.exec(firstContent)?.index !== 0) ||
 		RULE_SETTING_PATTERN.test(firstContent) ||
+		// A rule list can continue below a kept opener. In JSDoc, ESLint and
+		// Oxlint see a leading `*` before the directive name
+		(keptOpener !== undefined &&
+			!isDocComment &&
+			hasMultilineLintDirective(firstLine.slice(2))) ||
 		contents.some((content) => PRAGMA_PATTERN.test(content.trimStart()))
 	) {
 		return undefined;
@@ -272,6 +284,23 @@ export default function formatBlockComment(
  */
 function hasBlockLineSensitiveMarker(line: string): boolean {
 	return hasLineSensitiveMarker(line) || hasPhysicalLineSuppression(line);
+}
+
+/**
+ * Checks whether a lint directive’s contents can continue past its opener.
+ */
+function hasMultilineLintDirective(opener: string): boolean {
+	// Oxlint also reads ESLint directives. Keep an ESLint rule list open when
+	// only Oxlint recognizes the explanation separator
+	if (ESLINT_RULE_LIST_PATTERN.test(opener)) {
+		return !/\s-{2,}(?:\s|$)/u.test(opener);
+	}
+
+	if (OXLINT_RULE_LIST_PATTERN.test(opener)) {
+		return !/--|\p{White_Space}-(?:\p{White_Space}|$)/u.test(opener);
+	}
+
+	return LIST_DIRECTIVE_PATTERN.test(opener.trim());
 }
 
 /**
