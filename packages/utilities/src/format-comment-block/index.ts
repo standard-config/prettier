@@ -7,11 +7,17 @@ type BlockNode =
 			lines: string[];
 			prefix: string;
 			texts: string[];
-			type: 'continuation' | 'item';
+			type: 'item';
+	  }
+	| {
+			continuation?: string;
+			lines: string[];
+			texts: string[];
+			type: 'paragraph';
+			words: string;
 	  }
 	| { isDirective: boolean; line: string; type: 'verbatim' }
 	| { line: string; type: 'kept' }
-	| { lines: string[]; texts: string[]; type: 'paragraph'; words: string }
 	| { type: 'empty' };
 
 const EMPTY_NODE: BlockNode = { type: 'empty' };
@@ -142,9 +148,7 @@ function parseNodes(
 		if (keepLine || syntax.hasLineSensitiveMarker?.(line)) {
 			if (!keepLine && !syntax.isDirective(text)) {
 				const continuation =
-					openNode && 'continuation' in openNode
-						? openNode.continuation
-						: previousContinuation;
+					openNode?.continuation ?? previousContinuation;
 
 				if (listMarker) {
 					const padding = listMarker[0].slice(listMarker[1]!.length);
@@ -186,39 +190,30 @@ function parseNodes(
 
 		// An ordinary list item can include lazy continuations, while prose
 		// that resumes below a kept line uses the item’s continuation indent
-		if (
-			openNode?.type === 'item' ||
-			(openNode?.type === 'continuation' &&
-				openNode.continuation === linePrefix)
-		) {
+		if (openNode?.type === 'item') {
 			openNode.lines.push(line);
 			openNode.texts.push(text);
 			continue;
 		}
 
-		if (previousContinuation === linePrefix) {
-			openNode = {
-				continuation: linePrefix,
-				lines: [line],
-				prefix: linePrefix,
-				texts: [text],
-				type: 'continuation',
-			};
-			nodes.push(openNode);
-			continue;
-		}
+		const isContinuation =
+			(openNode?.continuation ?? previousContinuation) === linePrefix;
 
-		if (isIndented) {
+		if (isIndented && !isContinuation) {
 			nodes.push({ isDirective: false, line, type: 'verbatim' });
 			openNode = undefined;
 			continue;
 		}
 
 		const words = splitWords(text).join(' ');
-		const paragraphWords =
-			openNode?.type === 'paragraph'
-				? `${openNode.words} ${words}`
-				: words;
+		const paragraph =
+			openNode?.type === 'paragraph' &&
+			(openNode.continuation === undefined || isContinuation)
+				? openNode
+				: undefined;
+		const paragraphWords = paragraph
+			? `${paragraph.words} ${words}`
+			: words;
 
 		// Keep the line as written on its own when joining lines or collapsing
 		// spaces would turn the paragraph into a directive, as with `c8`
@@ -229,19 +224,26 @@ function parseNodes(
 			continue;
 		}
 
-		if (openNode?.type === 'paragraph') {
-			openNode.lines.push(line);
-			openNode.texts.push(text);
-			openNode.words = paragraphWords;
+		if (paragraph) {
+			paragraph.lines.push(line);
+			paragraph.texts.push(text);
+			paragraph.words = paragraphWords;
 			continue;
 		}
 
 		if (syntax.isUnsafeParagraphStart(line)) {
 			nodes.push({ line, type: 'kept' });
+			openNode = undefined;
 			continue;
 		}
 
-		openNode = { lines: [line], texts: [text], type: 'paragraph', words };
+		openNode = {
+			continuation: isContinuation ? linePrefix : undefined,
+			lines: [line],
+			texts: [text],
+			type: 'paragraph',
+			words,
+		};
 		nodes.push(openNode);
 	}
 
@@ -304,8 +306,6 @@ function printNode(node: BlockNode, options: CommentBlockOptions): string[] {
 		case 'empty':
 			return [marker];
 
-		case 'continuation':
-
 		case 'item':
 			return fillWords(
 				splitWords(node.texts.join(' ')),
@@ -314,13 +314,16 @@ function printNode(node: BlockNode, options: CommentBlockOptions): string[] {
 				options
 			);
 
-		case 'paragraph':
+		case 'paragraph': {
+			const prefix = node.continuation ?? `${marker} `;
+
 			return fillWords(
 				splitWords(node.texts.join(' ')),
-				`${marker} `,
-				`${marker} `,
+				prefix,
+				prefix,
 				options
 			);
+		}
 
 		case 'kept':
 

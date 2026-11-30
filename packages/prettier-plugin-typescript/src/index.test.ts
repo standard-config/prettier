@@ -1691,6 +1691,62 @@ bar(  );
 );
 
 test.each(JAVASCRIPT_PARSER_NAMES)(
+	'wraps list continuations without creating directives with the `%s` parser',
+	async (parser) => {
+		const input = `// - foo cspell:disable-line
+//   c8
+//   ignore next
+foo();
+
+// - foo cspell:disable-line
+//   eslint
+//   no-console: off
+bar();
+
+// - foo cspell:disable-line
+//   foo   bar
+//   baz qux quux corge grault
+baz();
+
+// - foo cspell:disable-line
+//   foo   bar
+// eslint
+//   qux   quux
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// - foo cspell:disable-line
+//   c8
+//   ignore next
+foo();
+
+// - foo cspell:disable-line
+//   eslint
+//   no-console: off
+bar();
+
+// - foo cspell:disable-line
+//   foo bar baz qux quux corge
+//   grault
+baz();
+
+// - foo cspell:disable-line
+//   foo bar
+// eslint
+//   qux   quux
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each(JAVASCRIPT_PARSER_NAMES)(
 	'rewraps starred coverage prose at a different width with the `%s` parser',
 	async (parser) => {
 		const input = `/**

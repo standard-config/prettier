@@ -602,6 +602,41 @@ test.each([
 	}
 );
 
+test('wraps list continuations without creating directives', async () => {
+	const input = `# - foo cspell:disable-line
+#   SBATCH
+#   --time=01:00:00
+foo
+
+# - foo cspell:disable-line
+#   foo   bar
+#   baz qux quux corge grault
+bar
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 32,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# - foo cspell:disable-line
+#   SBATCH
+#   --time=01:00:00
+foo
+
+# - foo cspell:disable-line
+#   foo bar baz qux quux corge
+#   grault
+bar
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('keeps trailing scheduler directives at the end of their lines', async () => {
 	const input = 'foo # SBATCH --time=1\nbar #$ -cwd\n';
 
