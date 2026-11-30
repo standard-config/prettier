@@ -64,11 +64,13 @@ export default function createCommentSyntax(): CommentSyntax {
 				UNFINISHED_SETTING_PATTERN.test(text)
 			);
 		},
+		// Wrapping can put `#sourceURL =` at the start of a comment line
 		isUnsafeReflow: (lines) =>
 			lines.some(
 				(line) =>
 					COVERAGE_RANGE_PATTERN.test(line) ||
-					hasLineSuppression(line)
+					hasLineSuppression(line) ||
+					LINE_DIRECTIVE_PATTERN.test(line.replace(/^\/+[ \t]*/, ''))
 			),
 		marker: '//',
 	};

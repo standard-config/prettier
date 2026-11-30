@@ -1824,6 +1824,88 @@ qux();
 	}
 );
 
+test.each(OXC_PARSER_NAMES)(
+	'keeps wrapping from creating source-map, source URL, and debug ID directives with the `%s` parser',
+	async (parser) => {
+		const input = `// foo  bar baz #sourceMappingURL\t= foo.js.map
+foo();
+
+// foo bar baz @sourceMappingURL  = bar.js.map
+bar();
+
+// foo bar baz qux quux #sourceURL   = baz.js
+baz();
+
+// foo bar baz qux quux @sourceURL\t=qux.js
+qux();
+
+// foo bar baz qux quux #debugId = 85314830-023f-4cf1-a267-535f4e37bb17
+quux();
+
+// foo bar baz qux quux @debugId  = 85314830-023f-4cf1-a267-535f4e37bb17
+corge();
+
+// foo bar baz qux quux #sourceURL in prose
+grault();
+
+// foo bar baz qux quux @sourceURLish = foo.js
+garply();
+
+// foo bar baz qux quux #\tsourceURL = foo.js
+waldo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 26 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const referenceOutput = await format(input, referenceOptions);
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(referenceOutput)
+			.toBe(`// foo  bar baz #sourceMappingURL\t= foo.js.map
+foo();
+
+// foo bar baz @sourceMappingURL  = bar.js.map
+bar();
+
+// foo bar baz qux quux #sourceURL   = baz.js
+baz();
+
+// foo bar baz qux quux @sourceURL\t=qux.js
+qux();
+
+// foo bar baz qux quux #debugId = 85314830-023f-4cf1-a267-535f4e37bb17
+quux();
+
+// foo bar baz qux quux @debugId  = 85314830-023f-4cf1-a267-535f4e37bb17
+corge();
+
+// foo bar baz qux quux
+// #sourceURL in prose
+grault();
+
+// foo bar baz qux quux
+// @sourceURLish = foo.js
+garply();
+
+// foo bar baz qux quux #
+// sourceURL = foo.js
+waldo();
+`);
+		expect(output).toBe(referenceOutput);
+		const secondPass = format(output, options);
+		await expect(secondPass).resolves.toBe(output);
+		await expect(secondPass).resolves.toBe(
+			await format(referenceOutput, referenceOptions)
+		);
+	}
+);
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'rewraps starred coverage prose at a different width with the `%s` parser',
 	async (parser) => {
