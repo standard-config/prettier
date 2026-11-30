@@ -72,9 +72,11 @@ Converting only the first line of an `eslint-disable` whose rules continue on in
 
 ### Formatting Stability
 
+An empty `//` can be the line a suppression covers. Removing it while moving a trailing comment or converting a directive can put a different comment under that suppression. The [**Comment reflow tests**](../AGENTS.md#plugins) check placement on the first pass because formatting the result again can leave the suppression on the wrong target.
+
 The extra formatting passes in [`wrapComments`](../packages/prettier-plugin-typescript/src/wrap-comments/index.ts) are intentional. Formatting first makes every edit use the lines Prettier prints. Formatting the edited code again keeps a directive as `//` when converting it would move it off the code it covers, and leaves a moved comment in its original place when Prettier would print it after code again.
 
-When joining a line to a paragraph or collapsing its spaces would create a directive, the shared reflow engine’s [`parseNodes`](../packages/utilities/src/format-comment-block/index.ts) keeps that line as written on its own rather than starting a new reflowed paragraph with it. A new paragraph could wrap differently and move where the next run splits paragraphs.
+Before adding a line to a paragraph, [`parseNodes`](../packages/utilities/src/format-comment-block/index.ts) checks whether the plugin’s `isDirective` recognizes the text that joining lines or collapsing spaces would produce. If it does, the line stays as written on its own. Starting a new paragraph with that line could change where the next formatting pass splits the paragraph.
 
 ### Next-Line Directives
 
