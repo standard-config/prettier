@@ -249,7 +249,10 @@ function createEdits(
  */
 function formatGroupAboveMoves(
 	text: string,
-	edit: CommentEdit,
+	{
+		endsWithCoveredEmptyLine = false,
+		...edit
+	}: CommentEdit & { endsWithCoveredEmptyLine?: boolean },
 	movedStarts: ReadonlySet<number>,
 	separatedStarts: Set<number>
 ): CommentEdit {
@@ -257,7 +260,7 @@ function formatGroupAboveMoves(
 	nextLinePattern.lastIndex = edit.end;
 	const codeStart = edit.end + nextLinePattern.exec(text)![0].length;
 
-	if (!movedStarts.has(codeStart)) {
+	if (endsWithCoveredEmptyLine || !movedStarts.has(codeStart)) {
 		return edit;
 	}
 
@@ -391,7 +394,11 @@ function formatGroup(
 	group: ReadonlyArray<FoundComment>,
 	options: ParserOptions,
 	{ found, keptStarts }: GroupContext
-): { conversions: Conversion[]; text: string } {
+): {
+	conversions: Conversion[];
+	endsWithCoveredEmptyLine?: boolean;
+	text: string;
+} {
 	const lines = group.map(({ end, start }) =>
 		text.slice(start, end).trimEnd()
 	);
@@ -409,6 +416,7 @@ function formatGroup(
 	const fencedLines = findFencedLines(lines, syntax.marker);
 	const formattedLines: string[] = [];
 	let block: string[] = [];
+	let coveredEmptyLine: number | undefined;
 
 	const lineStart = text.lastIndexOf('\n', group[0]!.start - 1) + 1;
 	const isAfterCode = text.slice(lineStart, group[0]!.start).trim() !== '';
@@ -474,6 +482,7 @@ function formatGroup(
 	const flushBlock = () => {
 		// Removing this empty `//` line would change the directive’s target
 		if (isBelowDirective && EMPTY_LINE_PATTERN.test(block[0] ?? '')) {
+			coveredEmptyLine = formattedLines.length;
 			formattedLines.push('//');
 		}
 
@@ -585,6 +594,8 @@ function formatGroup(
 
 	return {
 		conversions,
+		endsWithCoveredEmptyLine:
+			coveredEmptyLine === formattedLines.length - 1,
 		// Removing every line would leave a blank line in place of the comments
 		text: (formattedLines.length > 0 ? formattedLines : ['//']).join('\n'),
 	};

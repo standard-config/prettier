@@ -467,6 +467,39 @@ test('keeps comments that Prettier would print after code again in place', async
 });
 
 test.each(JAVASCRIPT_PARSER_NAMES)(
+	'keeps covered empty comment lines above moved trailing comments with the `%s` parser',
+	async (parser) => {
+		const input = `/* cspell:disable-next-line */
+//
+const foo = 1; // typppo
+
+// eslint-disable-next-line no-console
+//
+console.log(1); // bar
+`;
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`/* cspell:disable-next-line */
+//
+// typppo
+const foo = 1;
+
+/* eslint-disable-next-line no-console */
+//
+// bar
+console.log(1);
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each(JAVASCRIPT_PARSER_NAMES)(
 	'keeps the empty comment line between an existing directive and a converted directive with the `%s` parser',
 	async (parser) => {
 		const input = `foo(); // cspell:disable-next-line
