@@ -24,6 +24,7 @@ import {
 	UNFINISHED_SETTING_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
+	hasFlowPragma,
 	hasJetBrainsDirective,
 	hasJSHintConfiguration,
 	hasLineSensitiveMarker,
@@ -87,6 +88,7 @@ export default function moveTrailingComments(
 			!commentText.startsWith('//') ||
 			hasCSpellDirective(line) ||
 			hasEditorModeline(line) ||
+			hasFlowPragma(commentText) ||
 			hasJetBrainsDirective(commentText) ||
 			overlapsCoverage(coverageRanges, lineStart, comment.end) ||
 			hasPhysicalLineSuppression(commentText) ||

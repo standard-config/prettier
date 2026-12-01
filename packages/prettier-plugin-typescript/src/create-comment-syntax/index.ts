@@ -18,6 +18,13 @@ import {
 	UNFINISHED_SETTING_PATTERN,
 } from '../constants/index.ts';
 
+const FLOW_HEADER_TOKEN_PATTERN =
+	/\s*(?:(?<comment>\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)|^#![^\n\r]*|"(?:\\[\s\S]|[^"\\\n\r])*"|'(?:\\[\s\S]|[^'\\\n\r])*'|;)/gy;
+
+// Flow splits each docblock comment at ASCII whitespace, backslashes, slashes,
+// and asterisks before checking the pragma and its next token
+const FLOW_PRAGMA_PATTERN =
+	/(?:^|[ \t\r\n\\*/])@(?:no)?flow(?=$|[ \t\r\n\\*/])/;
 const JSHINT_BLOCK_LABEL_PATTERN =
 	/^(?:exported|globals?|jslint|members?)(?=[ \t\n])/;
 const JSHINT_LABEL_PATTERN = /^jshint(?:\.unstable)?(?=[ \t\n])/;
@@ -41,6 +48,7 @@ export default function createCommentSyntax(): CommentSyntax {
 	return {
 		hasLineSensitiveMarker: (line) =>
 			hasLineSensitiveMarker(line) ||
+			hasFlowPragma(line) ||
 			hasLineSuppression(line) ||
 			hasEditorModeline(line) ||
 			hasJetBrainsDirective(line) ||
@@ -94,6 +102,7 @@ export default function createCommentSyntax(): CommentSyntax {
 			lines.some(
 				(line) =>
 					COVERAGE_RANGE_PATTERN.test(line) ||
+					hasFlowPragma(line.trimEnd()) ||
 					hasLineSuppression(line) ||
 					hasEditorModeline(line) ||
 					hasJetBrainsDirective(line) ||
@@ -106,6 +115,47 @@ export default function createCommentSyntax(): CommentSyntax {
 			),
 		marker: '//',
 	};
+}
+
+/**
+ * Checks for a standalone Flow mode pragma using Flow’s docblock delimiters.
+ */
+export function hasFlowPragma(comment: string): boolean {
+	return FLOW_PRAGMA_PATTERN.test(comment);
+}
+
+/**
+ * Locates Flow mode pragmas in the first run of header comments. Token
+ * positions include preceding strings, semicolons, and the shebang.
+ */
+export function getFlowPragmaHeader(text: string): {
+	end: number;
+	positions: number[];
+} {
+	const positions: number[] = [];
+	let end = 0;
+	let inComments = false;
+	let position = 0;
+
+	for (const match of text.matchAll(FLOW_HEADER_TOKEN_PATTERN)) {
+		const { comment } = match.groups!;
+		position += 1;
+
+		if (comment === undefined) {
+			if (inComments) {
+				break;
+			}
+		} else {
+			inComments = true;
+
+			if (hasFlowPragma(comment)) {
+				positions.push(position);
+				end = match.index + match[0].length;
+			}
+		}
+	}
+
+	return { end, positions };
 }
 
 /**

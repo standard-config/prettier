@@ -2134,6 +2134,30 @@ test('adds an empty line after a shebang', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('wraps prose below a Vim modeline while preserving a Flow header', async () => {
+	const header = '// @flow\n// vim: set ts=4:\n';
+	const input = `${header}foo();\n// Ordinary prose beside the modeline still needs to wrap to the chosen width.\n`;
+	const expectedOutput = `${header}foo();\n// Ordinary prose beside the\n// modeline still needs to wrap\n// to the chosen width.\n`;
+	const options = {
+		parser: 'oxc',
+		plugins: [pluginTypeScript],
+		printWidth: 32,
+	};
+	const reference = { ...options, parser: 'babel' };
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(
+		format(input, { ...reference, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(input, reference)).resolves.toBe(output);
+	await expect(format(output, reference)).resolves.toBe(output);
+});
+
 test('formats code blocks in Markdown', async () => {
 	const options = {
 		parser: 'markdown',
@@ -2391,6 +2415,162 @@ test.each(
 		expect(oxcTsOutput).toBe(tsOutput);
 		await expect(format(oxcTsOutput, oxcTsOptions)).resolves.toBe(
 			await format(tsOutput, tsOptions)
+		);
+	}
+);
+
+test.each(
+	JAVASCRIPT_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				comment:
+					'// @flow\n// strict checks catch mistakes before the code runs.\n',
+				wrapped:
+					'// @flow\n// strict checks catch mistakes\n// before the code runs.\n',
+			},
+			{
+				comment: '// @flow\n// strict-local checks this file.\n',
+				wrapped: '// @flow\n// strict-local checks this\n// file.\n',
+			},
+			{
+				comment: '// @flow\n// ordinary checks catch mistakes too.\n',
+				wrapped:
+					'// @flow\n// ordinary checks catch\n// mistakes too.\n',
+			},
+			...[
+				'// @flow strict\n',
+				'// @flow strict-local\n',
+				'// @noflow\n',
+				'// eslint-disable no-console -- @flow strict\n',
+				'"use babel"; // @flow\n',
+				'/** Legacy notes mention @flow\n * strict-local explicitly. */\n',
+				'/** Legacy work requires @flow\u00A0 */\n',
+				'// Legacy scripts use @flow\u00A0 with disabled checks.\n',
+			].map((comment) => ({ comment, wrapped: comment })),
+		].map(({ comment, wrapped }) => ({ comment, parser, wrapped }))
+	)
+)(
+	'preserves Flow directives in $comment and wraps neighboring prose with the `$parser` parser',
+	async ({ comment, parser, wrapped }) => {
+		const input = `${
+			comment
+		}\n// Legacy code mentions @flow, which is ordinary prose.\nconst x = 1;\n`;
+		const expectedOutput = `${
+			wrapped
+		}\n// Legacy code mentions @flow,\n// which is ordinary prose.\nconst x = 1;\n`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const unchanged = await format(input, {
+			...options,
+			tsCommentWrap: 'none',
+		});
+		const output = await format(input, options);
+		const referenceOutput = await format(input, referenceOptions);
+
+		expect(unchanged).toBe(input);
+		expect(output).toBe(expectedOutput);
+		expect(output).toBe(referenceOutput);
+		const referenceSecondPass = await format(
+			referenceOutput,
+			referenceOptions
+		);
+		expect(referenceSecondPass).toBe(output);
+		await expect(format(output, options)).resolves.toBe(
+			referenceSecondPass
+		);
+	}
+);
+
+test.each(
+	JAVASCRIPT_PARSER_NAMES.flatMap((parser) =>
+		[
+			'// setup notes\n'.repeat(10),
+			'#!/usr/bin/env node\n\n"use babel";\n\n' +
+				'// These initial notes are too long to fit at the chosen width.\n\n',
+			'const prefix = 0;\n\n',
+		].map((header) => ({ header, parser }))
+	)
+)(
+	'preserves the Flow token count for $header with the `$parser` parser',
+	async ({ header, parser }) => {
+		const statement = header.startsWith('const')
+			? '("use strict");'
+			: '"use strict";';
+		const prefix = `${header}// @flow\n${statement}\n\n`;
+		const input = `${
+			prefix
+		}// These notes on the code should still wrap at the chosen width.\nconst x = 1;\n`;
+		const expectedOutput = `${
+			prefix
+		}// These notes on the code\n// should still wrap at the\n// chosen width.\nconst x = 1;\n`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const unchanged = await format(input, {
+			...options,
+			tsCommentWrap: 'none',
+		});
+		const output = await format(input, options);
+		const referenceOutput = await format(input, referenceOptions);
+
+		expect(unchanged).toBe(input);
+		expect(output).toBe(expectedOutput);
+		expect(output).toBe(referenceOutput);
+		const referenceSecondPass = await format(
+			referenceOutput,
+			referenceOptions
+		);
+		expect(referenceSecondPass).toBe(referenceOutput);
+		await expect(format(output, options)).resolves.toBe(
+			referenceSecondPass
+		);
+	}
+);
+
+test.each(JAVASCRIPT_PARSER_NAMES)(
+	'formats a comment group after preserving the Flow prefix with the `%s` parser',
+	async (parser) => {
+		const prefix = `${'// First notes\n'.repeat(4)}// @flow\n//\n`;
+		const input = `${prefix}// This ordinary paragraph after the pragma should still wrap at the chosen width.
+// eslint-disable no-console
+const x = 1;
+`;
+		const expectedOutput = `${prefix}// This ordinary paragraph after
+// the pragma should still wrap
+// at the chosen width.
+/* eslint-disable no-console */
+const x = 1;
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const unchanged = await format(input, {
+			...options,
+			tsCommentWrap: 'none',
+		});
+		const output = await format(input, options);
+		const referenceOutput = await format(input, referenceOptions);
+
+		expect(unchanged).toBe(input);
+		expect(output).toBe(expectedOutput);
+		expect(output).toBe(referenceOutput);
+		const referenceSecondPass = await format(
+			referenceOutput,
+			referenceOptions
+		);
+		expect(referenceSecondPass).toBe(referenceOutput);
+		await expect(format(output, options)).resolves.toBe(
+			referenceSecondPass
 		);
 	}
 );

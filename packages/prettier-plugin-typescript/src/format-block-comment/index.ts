@@ -27,6 +27,7 @@ import {
 	COVERAGE_RANGE_PATTERN,
 } from '../constants/index.ts';
 import {
+	hasFlowPragma,
 	hasJetBrainsDirective,
 	hasJSHintConfiguration,
 	hasLineSensitiveMarker,
@@ -173,6 +174,7 @@ export default function formatBlockComment(
 		/^[ \t]*[*/]*\s*@ts-(?:expect-error|ignore)/.test(lastLine) ||
 		commentLines.some(hasEditorModeline) ||
 		hasEmacsLocalVariables(commentLines) ||
+		hasFlowPragma(comment) ||
 		hasJetBrainsDirective(comment) ||
 		hasReactRefreshReset(comment) ||
 		(!isDocComment && commentLines.length === 1) ||
@@ -326,13 +328,18 @@ export default function formatBlockComment(
 		lines.push('*');
 	}
 
-	return [
+	const formatted = [
 		...(keepOpener ? keptOpenerLines : [isDocComment ? '/**' : '/*']),
 		...(lines.length > 0 || keepOpener ? lines : ['*']).map(
 			(line) => ` ${line}`
 		),
 		keptCloser ?? ' */',
 	].join('\n');
+
+	// Prettier trims the line ends when it prints the formatted comment
+	return hasFlowPragma(formatted.replaceAll(/[^\S\n]+$/gm, ''))
+		? undefined
+		: formatted;
 }
 
 /**

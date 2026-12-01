@@ -31,6 +31,8 @@ import {
 	FALL_THROUGH_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
+	getFlowPragmaHeader,
+	hasFlowPragma,
 	hasJetBrainsDirective,
 	hasLineSuppression,
 	hasSameLineLintDirective,
@@ -133,6 +135,9 @@ export default async function wrapComments(
 			options,
 			{ found, keptStarts }
 		);
+	const flowHeader = hasFlowPragma(text)
+		? getFlowPragmaHeader(text)
+		: undefined;
 	const preservesModelines = createVimModelineGuard(text);
 
 	const createEditsWithConversions = (ranges: ReadonlyArray<TextRange>) => {
@@ -145,13 +150,31 @@ export default async function wrapComments(
 	};
 
 	const createAllEdits = async () => {
-		const edits = createEditsWithConversions(coverageRanges);
+		let edits = createEditsWithConversions(coverageRanges);
+
+		// Flow limits how many header tokens it reads. If a pragma changes
+		// position, preserve the header through the last pragma
+		if (
+			flowHeader?.end &&
+			flowHeader.positions.join(',') !==
+				getFlowPragmaHeader(applyEdits(text, edits)).positions.join(',')
+		) {
+			edits = createEditsWithConversions([
+				{ end: flowHeader.end, start: 0 },
+				...coverageRanges,
+			]);
+		}
 
 		return preservesModelines
 			? keepModelineEdits(text, edits, async (candidate) => {
 					const output = applyEdits(text, candidate);
 
-					if (!preservesModelines(output)) {
+					if (
+						!preservesModelines(output) ||
+						(flowHeader?.end &&
+							flowHeader.positions.join(',') !==
+								getFlowPragmaHeader(output).positions.join(','))
+					) {
 						return false;
 					}
 
@@ -688,6 +711,7 @@ function canConvertLine(line: string): boolean {
 	return (
 		!hasLineSuppression(line) &&
 		!hasEditorModeline(line) &&
+		!hasFlowPragma(line) &&
 		!hasJetBrainsDirective(line) &&
 		/^\/\/(?!\/)/.test(line) &&
 		!line.includes('*/') &&
