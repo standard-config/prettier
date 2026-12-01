@@ -5682,6 +5682,62 @@ qux();
 );
 
 test.each(OXC_PARSER_NAMES)(
+	'formats comments relocated from declaration headers on the first pass with the `%s` parser',
+	async (parser) => {
+		const input = `function foo(bar)
+// Comment 1
+{
+// Comment 2
+return bar;
+}
+
+function bar(foo)
+// eslint-disable-next-line no-console
+{
+console.log(foo);
+}
+`;
+		const options: Options = {
+			parser,
+			plugins: [pluginTypeScript],
+			tsCommentWrap: 'full-line',
+		};
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(format(input, { ...options, tsCommentWrap: 'none' }))
+			.resolves.toBe(`function foo(bar) {
+  // Comment 1
+  // Comment 2
+  return bar;
+}
+
+function bar(foo) {
+  // eslint-disable-next-line no-console
+  console.log(foo);
+}
+`);
+		expect(output).toBe(`function foo(bar) {
+  // Comment 1 Comment 2
+  return bar;
+}
+
+function bar(foo) {
+  /* eslint-disable-next-line no-console */
+  console.log(foo);
+}
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
 	'keeps trailing comments from crossing lint ranges with the `%s` parser',
 	async (parser) => {
 		const preserved = `/* eslint-disable no-warning-comments */
@@ -5709,6 +5765,400 @@ baz();
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, referenceOptions)).resolves.toBe(output);
 		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves the lines covered by coverage hints with the `%s` parser',
+	async (parser) => {
+		const preserved = `/* node:coverage ignore next 3 */
+if (foo) {
+  bar(); // This long comment describes why that branch would run.
+}
+
+/* c8 ignore next 4 */
+if (bar) {
+  // This long comment describes why that branch would run.
+  baz();
+}
+
+/* v8 ignore next */
+
+if (baz) qux(); // This comment follows an ignored token.
+
+`;
+		const input = `${preserved}qux(); // Plain prose can still move to its own line.
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 45 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output)
+			.toBe(`${preserved}// Plain prose can still move to its own
+// line.
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'formats the parts of a comment group outside a coverage window with the `%s` parser',
+	async (parser) => {
+		const input = `/* node:coverage ignore next 1 */
+// retained
+//
+// Here is a long independent paragraph that should wrap at the chosen width.
+// eslint-disable no-console
+const foo = 1;
+
+// This ordinary paragraph before a coverage hint should also wrap.
+//
+// /* node:coverage ignore next 1 */
+// retained
+//
+// This ordinary paragraph after a coverage hint should also wrap.
+bar();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/* node:coverage ignore next 1 */
+// retained
+//
+// Here is a long independent
+// paragraph that should wrap at
+// the chosen width.
+/* eslint-disable no-console */
+const foo = 1;
+
+// This ordinary paragraph
+// before a coverage hint should
+// also wrap.
+//
+// /* node:coverage ignore next 1 */
+// retained
+//
+// This ordinary paragraph after
+// a coverage hint should also
+// wrap.
+bar();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'formats coverage hints with default counts or a target at the end of the file with the `%s` parser',
+	async (parser) => {
+		const options = { parser, plugins: [pluginTypeScript] };
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+		const defaultCount =
+			'/* node:coverage ignore next */\nfoo(); // Comment\n';
+		const endOfFile = '/* c8 ignore next 10 */\nfoo(); // Comment';
+		const danglingHint = 'foo();\n/* v8 ignore next */';
+		const endOfFileOutput = await format(endOfFile, options);
+		const danglingHintOutput = await format(danglingHint, options);
+
+		await expect(format(defaultCount, options)).resolves.toBe(defaultCount);
+		await expect(format(defaultCount, reference)).resolves.toBe(
+			defaultCount
+		);
+
+		expect(endOfFileOutput).toBe(`${endOfFile}\n`);
+		await expect(format(endOfFile, reference)).resolves.toBe(
+			endOfFileOutput
+		);
+		await expect(format(endOfFileOutput, options)).resolves.toBe(
+			endOfFileOutput
+		);
+		await expect(format(endOfFileOutput, reference)).resolves.toBe(
+			endOfFileOutput
+		);
+		expect(danglingHintOutput).toBe(`${danglingHint}\n`);
+		await expect(format(danglingHint, reference)).resolves.toBe(
+			danglingHintOutput
+		);
+		await expect(format(danglingHintOutput, options)).resolves.toBe(
+			danglingHintOutput
+		);
+		await expect(format(danglingHintOutput, reference)).resolves.toBe(
+			danglingHintOutput
+		);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'ignores directive lookalikes in template text while keeping physical coverage hints with the `%s` parser',
+	async (parser) => {
+		const input = `const foo = \`/* v8 ignore next */\`;
+// This ordinary comment has enough words to wrap across several lines.
+
+const bar = \`/* eslint-disable */\` + 1; // Comment 1
+
+const baz = \`/* eslint-disable-next-line */\`;
+const qux = 1; // Comment 2
+
+const quux = \`/* node:coverage ignore next 2 */\`;
+// This covered comment has enough words to wrap across several lines.
+const corge = 2; // Comment 3
+
+const grault = \`
+/* c8 ignore next 2 */
+\`;
+// This covered comment has enough words to wrap across several lines.
+const garply = 3;
+`;
+		const expectedOutput = input
+			.replace('words to wrap', 'words\n// to wrap')
+			.replace(
+				'const bar = `/* eslint-disable */` + 1; // Comment 1',
+				'// Comment 1\nconst bar = `/* eslint-disable */` + 1;'
+			)
+			.replace(
+				'const qux = 1; // Comment 2',
+				'// Comment 2\nconst qux = 1;'
+			);
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 42 };
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, reference)).resolves.toBe(output);
+		await expect(format(output, reference)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	OXC_PARSER_NAMES.flatMap((parser) =>
+		['c8', 'node:coverage', 'v8'].map((reader) => ({ parser, reader }))
+	)
+)(
+	'preserves lines counted by converted $reader hints with the `$parser` parser',
+	async ({ parser, reader }) => {
+		const hint = `${reader} ignore next 2`;
+		const input = `// ${hint}
+const first = 1;
+const second = 2; // Comment 1
+const third = 3; // Comment 2
+
+// ${hint}
+// First covered line.
+// The second covered line stays intact even when it exceeds the print width.
+const fourth = 4;
+
+// The ordinary comment has enough words to wrap across several lines.
+const fifth = 5;
+`;
+		const expectedOutput = input
+			.replaceAll(`// ${hint}`, `/* ${hint} */`)
+			.replace(
+				'const third = 3; // Comment 2',
+				'// Comment 2\nconst third = 3;'
+			)
+			.replace('enough words to wrap', 'enough words\n// to wrap');
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 42 };
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, reference)).resolves.toBe(output);
+		await expect(format(output, reference)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'reserves lines only for coverage hints that convert with the `%s` parser',
+	async (parser) => {
+		const input = `// c8 ignore next 1
+// c8 ignore next 2
+
+const first = 1; // Comment 1
+
+const foo = {
+  // c8 ignore next 2
+};
+// v8 ignore next 1
+const second = 2; // Comment 2
+const third = 3; // Comment 3
+
+// node:coverage ignore next 10
+const last = 4; // Comment 4
+`;
+		const expectedOutput = input
+			.replace('// c8 ignore next 1', '/* c8 ignore next 1 */')
+			.replace(
+				'const first = 1; // Comment 1',
+				'// Comment 1\nconst first = 1;'
+			)
+			.replace('// v8 ignore next 1', '/* v8 ignore next 1 */')
+			.replace(
+				'const third = 3; // Comment 3',
+				'// Comment 3\nconst third = 3;'
+			)
+			.replace(
+				'// node:coverage ignore next 10',
+				'/* node:coverage ignore next 10 */'
+			);
+		const options = { parser, plugins: [pluginTypeScript] };
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, reference)).resolves.toBe(output);
+		await expect(format(output, reference)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			name: 'a collapsed call',
+			input: `if (false) {
+  // node:coverage ignore next 2
+  Math.abs(
+    1);
+  console.log(2); // Comment 1
+}
+foo(); // Comment 2
+`,
+			unwrapped: `if (false) {
+  // node:coverage ignore next 2
+  Math.abs(1);
+  console.log(2); // Comment 1
+}
+foo(); // Comment 2
+`,
+			output: `if (false) {
+  /* node:coverage ignore next 2 */
+  Math.abs(1);
+  console.log(2); // Comment 1
+}
+// Comment 2
+foo();
+`,
+		},
+		{
+			name: 'collapsed blank lines',
+			input: '// c8 ignore next 3\nfoo();\n\n\n\nbar(); // Comment\n',
+			unwrapped: '// c8 ignore next 3\nfoo();\n\nbar(); // Comment\n',
+			output: '/* c8 ignore next 3 */\nfoo();\n\nbar(); // Comment\n',
+		},
+		{
+			name: 'an expanded branch',
+			input: `// c8 ignore next 2
+if (foo) { bar(); }
+baz(); // Comment 1
+qux(); // Comment 2
+`,
+			unwrapped: `// c8 ignore next 2
+if (foo) {
+  bar();
+}
+baz(); // Comment 1
+qux(); // Comment 2
+`,
+			output: `/* c8 ignore next 2 */
+if (foo) {
+  bar();
+}
+// Comment 1
+baz();
+// Comment 2
+qux();
+`,
+		},
+		{
+			name: 'hints on both branch openers',
+			input: `if (foo) { // c8 ignore next 2
+  bar(); // Comment 1
+} else { // v8 ignore next
+  baz(); // Comment 2
+}
+`,
+			unwrapped: `if (foo) {
+  // c8 ignore next 2
+  bar(); // Comment 1
+} else {
+  // v8 ignore next
+  baz(); // Comment 2
+}
+`,
+			output: `if (foo) {
+  /* c8 ignore next 2 */
+  bar(); // Comment 1
+} else {
+  /* v8 ignore next */
+  baz(); // Comment 2
+}
+`,
+		},
+	].flatMap((fixture) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...fixture, parser }))
+	)
+)(
+	'counts converted coverage hints around $name with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser, unwrapped }) => {
+		const block = input.replaceAll(
+			/\/\/ ((?:c8|node:coverage|v8) ignore next(?: \d+)?)/g,
+			'/* $1 */'
+		);
+		const options = { parser, plugins: [pluginTypeScript] };
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(block, options)).resolves.toBe(output);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, reference)).resolves.toBe(output);
+		await expect(format(block, reference)).resolves.toBe(output);
+		await expect(format(output, reference)).resolves.toBe(output);
 	}
 );
 

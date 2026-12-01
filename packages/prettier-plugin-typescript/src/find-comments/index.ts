@@ -25,6 +25,7 @@ export type FoundComment = {
 };
 
 export type FoundComments = {
+	blockCommentRanges: TextRange[];
 	comments: FoundComment[];
 	/**
 	 * Offsets where linters look for fall-through comments. They check each
@@ -32,6 +33,7 @@ export type FoundComments = {
 	 * consists of one block.
 	 */
 	fallThroughOffsets: Set<number>;
+	hasRelocatedOwnLineComment: boolean;
 	/**
 	 * Whether the code before a trailing `//` comment differs between its
 	 * source and printed lines, ignoring whitespace.
@@ -97,6 +99,7 @@ export default async function findComments(
 ): Promise<FoundComments> {
 	const printer = options.printer as Printer;
 	const markedComments: Array<Pick<FoundComment, 'end' | 'start'>> = [];
+	let blockCommentRanges: TextRange[] = [];
 	let fallThroughOffsets = new Set<number>();
 	let jsxElementRanges: TextRange[] = [];
 	let jsxTextRanges: TextRange[] = [];
@@ -105,8 +108,10 @@ export default async function findComments(
 	// Code that holds a mark character can’t be marked reliably
 	if (text.includes('\u0001')) {
 		return {
+			blockCommentRanges,
 			comments: [],
 			fallThroughOffsets,
+			hasRelocatedOwnLineComment: false,
 			hasRewrittenLines: false,
 			jsxElementRanges,
 			jsxTextRanges,
@@ -121,6 +126,7 @@ export default async function findComments(
 		preprocess(ast: unknown, printOptions) {
 			if (printOptions.originalText === text) {
 				({
+					blockCommentRanges,
 					fallThroughOffsets,
 					jsxElementRanges,
 					jsxTextRanges,
@@ -174,8 +180,10 @@ export default async function findComments(
 	} catch {
 		// Prettier reports errors in the code when it parses the code itself
 		return {
+			blockCommentRanges,
 			comments: [],
 			fallThroughOffsets,
+			hasRelocatedOwnLineComment: false,
 			hasRewrittenLines: false,
 			jsxElementRanges,
 			jsxTextRanges,
@@ -186,6 +194,7 @@ export default async function findComments(
 
 	const comments = new Map<number, FoundComment>();
 	const lineEndComments = new Map<number, LineEndComment>();
+	let hasRelocatedOwnLineComment = false;
 	let hasRewrittenLines = false;
 	let lastLintDirectiveEnd = -1;
 
@@ -239,6 +248,18 @@ export default async function findComments(
 			hasRewrittenLines = true;
 		}
 
+		// Prettier can move a comment from a function or class header past the
+		// opening brace, beside the body’s other comments
+		if (
+			!isTrailing &&
+			sourcePrefix.trim() === '' &&
+			commentText.startsWith('//') &&
+			followsOpeningBrace(text, comment.start) !==
+				followsOpeningBrace(markedCode, match.index)
+		) {
+			hasRelocatedOwnLineComment = true;
+		}
+
 		// A block comment can share a line with code on either side, so leave
 		// it as written unless it occupies its own lines
 		if (
@@ -254,14 +275,29 @@ export default async function findComments(
 	}
 
 	return {
+		blockCommentRanges,
 		comments: [...comments.values()].toSorted((a, b) => a.start - b.start),
 		fallThroughOffsets,
+		hasRelocatedOwnLineComment,
 		hasRewrittenLines,
 		jsxElementRanges,
 		jsxTextRanges,
 		lineEndComments,
 		textRanges,
 	};
+}
+
+/**
+ * Checks whether only whitespace separates the comment from an opening brace.
+ */
+function followsOpeningBrace(text: string, offset: number): boolean {
+	let index = offset;
+
+	while (index > 0 && /\s/.test(text[index - 1]!)) {
+		index -= 1;
+	}
+
+	return text[index - 1] === '{';
 }
 
 /**
@@ -314,7 +350,14 @@ function createMark(index: number): string {
 function collectNodes(
 	ast: unknown,
 	options: ParserOptions
-): Omit<FoundComments, 'comments' | 'hasRewrittenLines' | 'lineEndComments'> {
+): Omit<
+	FoundComments,
+	| 'comments'
+	| 'hasRelocatedOwnLineComment'
+	| 'hasRewrittenLines'
+	| 'lineEndComments'
+> {
+	const blockCommentRanges: TextRange[] = [];
 	const fallThroughOffsets = new Set<number>();
 	const jsxElementRanges: TextRange[] = [];
 	const jsxTextRanges: TextRange[] = [];
@@ -332,6 +375,7 @@ function collectNodes(
 		visited.add(node);
 
 		const { type, value } = node as { type?: unknown; value?: unknown };
+		const isBlockComment = type === 'Block' || type === 'CommentBlock';
 
 		if (type === 'SwitchStatement') {
 			addFallThroughOffsets(
@@ -354,15 +398,19 @@ function collectNodes(
 				start: options.locStart(node),
 			});
 		} else if (
-			type === 'Block' ||
-			type === 'CommentBlock' ||
+			isBlockComment ||
 			type === 'TemplateElement' ||
 			(typeof value === 'string' && String(type).endsWith('Literal'))
 		) {
-			textRanges.push({
+			const range = {
 				end: options.locEnd(node),
 				start: options.locStart(node),
-			});
+			};
+			textRanges.push(range);
+
+			if (isBlockComment) {
+				blockCommentRanges.push(range);
+			}
 		}
 
 		// Prettier links comments to the nodes around them, so the walk skips
@@ -373,7 +421,13 @@ function collectNodes(
 		}
 	}
 
-	return { fallThroughOffsets, jsxElementRanges, jsxTextRanges, textRanges };
+	return {
+		blockCommentRanges,
+		fallThroughOffsets,
+		jsxElementRanges,
+		jsxTextRanges,
+		textRanges,
+	};
 }
 
 /**

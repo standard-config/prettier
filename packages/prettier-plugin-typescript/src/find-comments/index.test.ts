@@ -250,9 +250,11 @@ test('finds no comments in code that fails to parse', async () => {
 	await expect(
 		findComments('// foo\nbar(\n', 'babel', options)
 	).resolves.toStrictEqual({
+		blockCommentRanges: [],
 		comments: [],
 		fallThroughOffsets: new Set(),
 		hasRewrittenLines: false,
+		hasRelocatedOwnLineComment: false,
 		jsxElementRanges: [],
 		jsxTextRanges: [],
 		lineEndComments: new Map(),

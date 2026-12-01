@@ -33,8 +33,10 @@ import createCommentSyntax, {
 	hasTypeScriptLineSuppression,
 	preservesJSHintConfiguration,
 } from '../create-comment-syntax/index.ts';
+import { overlapsCoverage } from '../find-coverage-ranges/index.ts';
 
 type MoveContext = {
+	coverageRanges?: ReadonlyArray<TextRange>;
 	/**
 	 * Indentation at which comments that move to another line print, by the
 	 * offsets of the original comments.
@@ -56,9 +58,10 @@ export default function moveTrailingComments(
 	text: string,
 	found: FoundComments,
 	options: ParserOptions,
-	{ indentations, keptStarts }: MoveContext
+	{ coverageRanges = [], indentations, keptStarts }: MoveContext
 ): CommentEdit[] {
-	const { comments, fallThroughOffsets, textRanges } = found;
+	const { blockCommentRanges, comments, fallThroughOffsets, textRanges } =
+		found;
 	const edits: CommentEdit[] = [];
 	const syntax = createCommentSyntax();
 
@@ -78,6 +81,7 @@ export default function moveTrailingComments(
 			code.trim() === '' ||
 			!commentText.startsWith('//') ||
 			hasCSpellDirective(line) ||
+			overlapsCoverage(coverageRanges, lineStart, comment.end) ||
 			hasPhysicalLineSuppression(commentText) ||
 			hasPhysicalLineSuppression(line) ||
 			hasSonarMarker(commentText.slice(2)) ||
@@ -192,17 +196,21 @@ export default function moveTrailingComments(
 		// fall-through comment
 		if (
 			isInsideText(targetCodeStart, textRanges) ||
+			overlapsCoverage(
+				coverageRanges,
+				targetLineStart,
+				targetCodeStart + 1
+			) ||
 			isBelowPhysicalSuppression(
 				text,
 				targetLineStart,
 				options.endOfLine
 			) ||
 			findDirectiveAbove(text, targetLineStart, found) !== undefined ||
-			textRanges.some(
+			blockCommentRanges.some(
 				({ end, start }) =>
 					start >= targetCodeStart &&
 					end <= comment.start &&
-					text.startsWith('/*', start) &&
 					/^(?:eslint|oxlint)-(?:disable|enable)(?=\s|$)/.test(
 						getCommentText(text.slice(start, end))
 					)
@@ -377,14 +385,11 @@ export function getCommentText(comment: string): string {
 /**
  * Returns all comment ranges, including inline block comments.
  */
-function getAllComments(
-	text: string,
-	{ comments, textRanges }: FoundComments
-): TextRange[] {
-	return [
-		...comments,
-		...textRanges.filter(({ start }) => text.startsWith('/*', start)),
-	];
+function getAllComments({
+	blockCommentRanges,
+	comments,
+}: FoundComments): TextRange[] {
+	return [...comments, ...blockCommentRanges];
 }
 
 /**
@@ -409,7 +414,7 @@ export function findDirectiveAbove(
 	const previousLineStart = getPreviousLineStart(text, lineStart);
 	const followsSuppression = isBelowPhysicalSuppression(text, lineStart);
 
-	return getAllComments(text, found).find(
+	return getAllComments(found).find(
 		({ end, start }) =>
 			end >= previousLineStart &&
 			end < lineStart &&
@@ -482,7 +487,7 @@ function isAfterFallThrough(
 		index -= 1;
 	}
 
-	return getAllComments(text, found).some(
+	return getAllComments(found).some(
 		({ end, start }) =>
 			start < index &&
 			index <= end &&

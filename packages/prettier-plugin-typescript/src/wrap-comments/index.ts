@@ -6,6 +6,7 @@ import type {
 	ParserName,
 	PluginOptions,
 	TextEdit,
+	TextRange,
 } from '../types/index.d.ts';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
 import formatCommentBlock, {
@@ -29,6 +30,11 @@ import createCommentSyntax, {
 	preservesJSHintConfiguration,
 } from '../create-comment-syntax/index.ts';
 import findComments, { formatCode } from '../find-comments/index.ts';
+import findCoverageRanges, {
+	findConvertedCoverageRanges,
+	hasLineCoverageHint,
+	overlapsCoverage,
+} from '../find-coverage-ranges/index.ts';
 import formatBlockComment from '../format-block-comment/index.ts';
 import mapCursor from '../map-cursor/index.ts';
 import moveTrailingComments, {
@@ -70,10 +76,14 @@ export default async function wrapComments(
 
 	let text = originalText;
 	let found = await findComments(text, name, options);
+	let coverageRanges = findCoverageRanges(text, found);
 
 	// Prettier can move code onto or off a trailing comment’s line. Format
 	// first so every edit uses the lines Prettier prints
 	if (
+		found.hasRelocatedOwnLineComment ||
+		coverageRanges.length > 0 ||
+		hasLineCoverageHint(text, found) ||
 		((options as PluginOptions).tsCommentWrap !== 'full-line' &&
 			found.hasRewrittenLines) ||
 		(options.endOfLine !== 'crlf' && hasUnnormalizedCSpellGap(text))
@@ -84,33 +94,45 @@ export default async function wrapComments(
 			options
 		));
 		found = await findComments(text, name, options);
+		coverageRanges = findCoverageRanges(text, found);
 	}
 
 	const { comments } = found;
 	const ownLineComments = comments.filter(({ isTrailing }) => !isTrailing);
-	const groups = groupComments(
-		text,
-		ownLineComments.filter(({ start }) => text.startsWith('//', start))
-	);
-	const blockComments = ownLineComments.filter(({ start }) =>
-		text.startsWith('/*', start)
+	const lineComments = ownLineComments.filter(({ start }) =>
+		text.startsWith('//', start)
 	);
 	const indentations = new Map<number, string>();
 	const keptStarts = new Set<number>();
-	const createAllEdits = () =>
+	const createEditsOutside = (ranges: ReadonlyArray<TextRange>) =>
 		createEdits(
 			text,
-			groups,
-			blockComments,
+			groupComments(text, lineComments, ranges),
+			ownLineComments.filter(
+				({ end, start }) =>
+					text.startsWith('/*', start) &&
+					!overlapsCoverage(ranges, start, end)
+			),
 			(options as PluginOptions).tsCommentWrap === 'full-line'
 				? []
 				: moveTrailingComments(text, found, options, {
+						coverageRanges: ranges,
 						indentations,
 						keptStarts,
 					}),
 			options,
 			{ found, keptStarts }
 		);
+
+	const createAllEdits = () => {
+		const edits = createEditsOutside(coverageRanges);
+		const convertedRanges = findConvertedCoverageRanges(text, edits);
+
+		return convertedRanges.length > 0
+			? createEditsOutside([...coverageRanges, ...convertedRanges])
+			: edits;
+	};
+
 	let edits = createAllEdits();
 
 	// Prettier can print a block comment inline in an otherwise empty object,
@@ -119,9 +141,13 @@ export default async function wrapComments(
 	// `//` if they wouldn’t stay where they were. Moved comments reflow at the
 	// indentation where they print, or stay in place if Prettier would print
 	// them after code again
-	const { conversions, moves } = findEditedOffsets(edits);
+	for (;;) {
+		const { conversions, moves } = findEditedOffsets(edits);
 
-	if (conversions.length > 0 || moves.length > 0) {
+		if (conversions.length === 0 && moves.length === 0) {
+			break;
+		}
+
 		const { comments: editedComments, lineEndComments } =
 			await findComments(applyEdits(text, edits), name, options);
 		const ownLineComments = new Map(
@@ -129,6 +155,7 @@ export default async function wrapComments(
 				.filter(({ isTrailing }) => !isTrailing)
 				.map((comment) => [comment.start, comment])
 		);
+		let rejectedConversion = false;
 
 		for (const { isTrailing, offset, start } of conversions) {
 			const original = found.lineEndComments.get(start);
@@ -144,6 +171,7 @@ export default async function wrapComments(
 					: !ownLineComments.has(offset)
 			) {
 				keptStarts.add(start);
+				rejectedConversion = true;
 			}
 		}
 
@@ -159,6 +187,12 @@ export default async function wrapComments(
 
 		if (keptStarts.size > 0 || indentations.size > 0) {
 			edits = createAllEdits();
+		}
+
+		// Rejecting a coverage conversion can uncover another hint that now
+		// needs its own placement check
+		if (!rejectedConversion) {
+			break;
 		}
 	}
 
@@ -450,7 +484,8 @@ function findEditedOffsets(edits: ReadonlyArray<CommentEdit>): {
  */
 function groupComments(
 	text: string,
-	comments: ReadonlyArray<FoundComment>
+	comments: ReadonlyArray<FoundComment>,
+	coverageRanges: ReadonlyArray<TextRange>
 ): FoundComment[][] {
 	const groups: FoundComment[][] = [];
 
@@ -469,7 +504,56 @@ function groupComments(
 		}
 	}
 
-	return groups;
+	return coverageRanges.length === 0
+		? groups
+		: groups.flatMap((group) =>
+				splitAtCoverage(text, group, coverageRanges)
+			);
+}
+
+/**
+ * Returns the groups that can reflow around covered comments. Adjacent empty
+ * comment lines stay in place to keep Markdown paragraphs separate.
+ */
+function splitAtCoverage(
+	text: string,
+	group: ReadonlyArray<FoundComment>,
+	ranges: ReadonlyArray<TextRange>
+): FoundComment[][] {
+	const parts: FoundComment[][] = [];
+	const isEmpty = ({ end, start }: FoundComment) =>
+		EMPTY_LINE_PATTERN.test(text.slice(start, end));
+	let start = 0;
+
+	for (let index = 0; index < group.length; index += 1) {
+		const comment = group[index]!;
+
+		if (!overlapsCoverage(ranges, comment.start, comment.end)) {
+			continue;
+		}
+
+		let end = index;
+
+		while (end > start && isEmpty(group[end - 1]!)) {
+			end -= 1;
+		}
+
+		if (end > start) {
+			parts.push(group.slice(start, end));
+		}
+
+		while (index + 1 < group.length && isEmpty(group[index + 1]!)) {
+			index += 1;
+		}
+
+		start = index + 1;
+	}
+
+	if (start < group.length) {
+		parts.push(group.slice(start));
+	}
+
+	return parts;
 }
 
 /**
