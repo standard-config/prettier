@@ -11,6 +11,11 @@ const CODESPELL_NEXT_LINE_PATTERN =
 
 const CSPELL_LINE_PATTERN = /\bc?spell(?:-?checker)?::?\s*disable-line\b/i;
 const CSPELL_NEXT_LINE_PATTERN = /\bc?spell(?:-?checker)?::?\s*disable-next\b/i;
+// CSpell matches range aliases separately from its in-document settings
+const CSPELL_RANGE_PATTERN =
+	/\bc?spell(?:-?checker)?::?\s*(?:disable\b(?!-)|enable\b)/i;
+const CSPELL_SETTING_PATTERN =
+	/\b(?:c?spell|spell-?checker)::?\s*(?:(?:dictionar(?:ies|y)|(?:disable|enable)(?:(?:allow)?compoundwords|casesensitive)|(?:flag|forbid|ignore)(?:-?words?)?|locale?|words?)\b(?!-)|(?:ignore|include)_?reg_?exp\s+\S|language\s\b)/i;
 
 // detect-secrets needs the real comment delimiters on the physical line
 const DETECT_SECRETS_LINE_PATTERN =
@@ -19,6 +24,24 @@ const DETECT_SECRETS_NEXT_LINE_PATTERN =
 	/^[ \t]*(?:(?:[#']|\/\/|--) *pragma: ?allowlist[ -]nextline[ -]secret|\/\* *pragma: ?allowlist[ -]nextline[ -]secret.*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?allowlist[ -]nextline[ -]secret.*?-->[ \t]*$)/;
 
 const GITGUARDIAN_LINE_PATTERN = /(?:#|\/\/)[ \t]*ggignore\b/;
+
+/**
+ * Checks for a CSpell range marker or setting read from the rest of the line.
+ */
+export function hasCSpellDirective(line: string): boolean {
+	return (
+		CSPELL_RANGE_PATTERN.test(line) ||
+		CSPELL_SETTING_PATTERN.test(line) ||
+		/\bLocalWords:/.test(line)
+	);
+}
+
+/**
+ * Checks whether a physical line contains CSpell’s next-line marker.
+ */
+export function hasCSpellNextLineSuppression(line: string): boolean {
+	return CSPELL_NEXT_LINE_PATTERN.test(line);
+}
 
 /**
  * Checks for suppressions that must keep their source line intact.
@@ -36,13 +59,21 @@ export function hasPhysicalLineSuppression(line: string): boolean {
 }
 
 /**
- * Checks the physical line for a suppression that covers the following line.
+ * Checks for a suppression that applies after this line, including CSpell
+ * markers immediately before an empty line if the caller supplies both lines.
  */
-export function hasPhysicalNextLineSuppression(line: string): boolean {
+export function hasPhysicalNextLineSuppression(
+	line: string,
+	lineBeforeBlank?: string
+): boolean {
 	return (
 		CODESPELL_NEXT_LINE_PATTERN.test(line) ||
-		CSPELL_NEXT_LINE_PATTERN.test(line) ||
+		hasCSpellNextLineSuppression(line) ||
 		DETECT_SECRETS_NEXT_LINE_PATTERN.test(line) ||
-		SEMGREP_PREVIOUS_LINE_PATTERN.test(line)
+		SEMGREP_PREVIOUS_LINE_PATTERN.test(line) ||
+		// CSpell’s separator can consume both line endings around an empty line
+		(line === '' &&
+			lineBeforeBlank !== undefined &&
+			hasCSpellNextLineSuppression(lineBeforeBlank))
 	);
 }

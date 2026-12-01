@@ -4,6 +4,7 @@ import {
 	NEXT_LINE_DIRECTIVE_PATTERN,
 } from '@standard-config/utilities/constants';
 import {
+	hasCSpellDirective,
 	hasPhysicalLineSuppression,
 	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
@@ -29,6 +30,7 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 	return {
 		hasLineSensitiveMarker: (line) =>
 			line.includes(GITLEAKS_ALLOW_MARKER) ||
+			hasCSpellDirective(line) ||
 			hasPhysicalLineSuppression(line),
 		// Keep blocks with a `#!` line as written in case they hold license
 		// text, as with JavaScript’s `/*! */` comments
@@ -58,6 +60,7 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 		isUnsafeReflow: (lines) =>
 			lines.some(
 				(line) =>
+					hasCSpellDirective(line) ||
 					hasPhysicalLineSuppression(line) ||
 					(isLeading && PRAGMA_PATTERN.test(line.slice(1).trim()))
 			),

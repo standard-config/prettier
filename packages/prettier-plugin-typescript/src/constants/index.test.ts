@@ -18,7 +18,6 @@ test('matches directives that tools read from block comments', () => {
 	expect('@ts-ignore').toMatch(BLOCK_DIRECTIVE_PATTERN);
 	expect('biome-ignore lint: foo').toMatch(BLOCK_DIRECTIVE_PATTERN);
 	expect('c8 ignore next 3').toMatch(BLOCK_DIRECTIVE_PATTERN);
-	expect('cSpell:disable').toMatch(BLOCK_DIRECTIVE_PATTERN);
 	expect('eslint "quotes": [2, "single"]').toMatch(BLOCK_DIRECTIVE_PATTERN);
 	expect("eslint 'quotes': 2").toMatch(BLOCK_DIRECTIVE_PATTERN);
 	expect('eslint @typescript-eslint/no-explicit-any: off').toMatch(
@@ -40,7 +39,6 @@ test('matches directives that tools read from block comments', () => {
 	expect('oxlint-disable-next-line').toMatch(BLOCK_DIRECTIVE_PATTERN);
 	expect('oxlint-enable').toMatch(BLOCK_DIRECTIVE_PATTERN);
 	expect('prettier-ignore').toMatch(BLOCK_DIRECTIVE_PATTERN);
-	expect('spell-checker:ignore foo').toMatch(BLOCK_DIRECTIVE_PATTERN);
 	expect('v8 ignore next').toMatch(BLOCK_DIRECTIVE_PATTERN);
 	expect('v8  ignore next').toMatch(BLOCK_DIRECTIVE_PATTERN);
 

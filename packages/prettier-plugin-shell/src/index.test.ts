@@ -637,6 +637,133 @@ bar
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('preserves CSpell settings while wrapping nearby comments', async () => {
+	const input = `# CSPELL::ignore wordone wordtwo wordthree wordfour
+# Context for SpElL::words alpha beta gamma delta
+# Ordinary words still wrap across comment lines
+#
+# SPELL-CHECKER:
+# ignore anotherword
+# - spell:ignoreRegExp
+#   /two  spaces/
+#
+# - Context for cspell:words alpha beta gamma delta
+#   Ordinary words still wrap across comment lines
+# LocalWords: neologism anotherword thirdword
+echo typoo # CSPELL:disable
+echo typoo # CSPELL:enable
+echo ready # cspell:ignoreRegExp /two  spaces and a long phrase/
+
+echo 'cspell:words alpha' # bettalongword
+
+echo ready # Ordinary trailing note
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 32,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# CSPELL::ignore wordone wordtwo wordthree wordfour
+# Context for SpElL::words alpha beta gamma delta
+# Ordinary words still wrap
+# across comment lines
+#
+# SPELL-CHECKER:
+# ignore anotherword
+# - spell:ignoreRegExp
+#   /two  spaces/
+#
+# - Context for cspell:words alpha beta gamma delta
+#   Ordinary words still wrap
+#   across comment lines
+# LocalWords: neologism anotherword thirdword
+echo typoo # CSPELL:disable
+echo typoo # CSPELL:enable
+echo ready # cspell:ignoreRegExp /two  spaces and a long phrase/
+
+echo 'cspell:words alpha' # bettalongword
+
+# Ordinary trailing note
+echo ready
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps lines CSpell covers across an empty line', async () => {
+	const input = `# cspell:disable-next-line
+
+# These ordinary words stay together on the next covered line
+# These ordinary words still wrap across comment lines
+echo foo
+
+echo bar # cspell:disable-next-line
+
+echo baz # These ordinary words stay together on the next covered line
+
+# codespell:ignore-next-line foo
+
+# These ordinary words still wrap across comment lines
+echo qux
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 36 };
+	const unnormalized = input
+		.replace('next-line\n\n# These', 'next-line\n \t\n# These')
+		.replace('next-line\n\necho', 'next-line\n\n\necho');
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(
+		format(unnormalized, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# cspell:disable-next-line
+
+# These ordinary words stay together on the next covered line
+# These ordinary words still wrap
+# across comment lines
+echo foo
+
+echo bar # cspell:disable-next-line
+
+echo baz # These ordinary words stay together on the next covered line
+
+# codespell:ignore-next-line foo
+
+# These ordinary words still wrap
+# across comment lines
+echo qux
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(unnormalized, options)).resolves.toBe(output);
+});
+
+test('reflows comments after a CRLF blank line below a CSpell directive', async () => {
+	const input =
+		'# cspell:disable-next-line\r\n\r\n# These ordinary words still wrap across comment lines\r\necho foo\r\n';
+	const options = {
+		endOfLine: 'auto' as const,
+		parser: 'sh',
+		plugins: [pluginShell],
+		printWidth: 36,
+	};
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(
+		'# cspell:disable-next-line\r\n\r\n# These ordinary words still wrap\r\n# across comment lines\r\necho foo\r\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('keeps trailing scheduler directives at the end of their lines', async () => {
 	const input = 'foo # SBATCH --time=1\nbar #$ -cwd\n';
 

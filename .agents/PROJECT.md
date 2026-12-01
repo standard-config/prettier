@@ -70,17 +70,25 @@ The conversion policy deliberately includes bare `eslint-disable` and `eslint-en
 
 Converting only the first line of an `eslint-disable` whose rules continue on indented lines below could suppress every rule. [`isContinuedList`](../packages/prettier-plugin-typescript/src/move-trailing-comments/index.ts) identifies continued lists.
 
+At the end of a switch clause, the TypeScript plugin may join `// falls` and `// through` into `/* falls through */`. This intentionally activates a marker that ESLint and Oxlint previously ignored. Every source line contributing to the marker must start with exactly two slashes and be eligible for block conversion.
+
+Both linters check the last comment at that position, so a final empty `//` can hide the marker. Their default rules read the comment body differently. ESLint recognizes `falls through` within a sentence. Oxlint requires the whole trimmed body to match, so adding a leading `*` inside a block comment can change whether Oxlint reports a diagnostic. See the [ESLint matcher](https://github.com/eslint/eslint/blob/v10.14.0/lib/rules/no-fallthrough.js) and the [Oxlint matcher](https://github.com/oxc-project/oxc/blob/oxlint_v1.95.0/crates/oxc_linter/src/rules/eslint/no_fallthrough.rs#L436-L451).
+
 ### Formatting Stability
 
 An empty `//` can be the line a suppression covers. Removing it while moving a trailing comment or converting a directive can put a different comment under that suppression. The [**Comment reflow tests**](../AGENTS.md#plugins) check placement on the first pass because formatting the result again can leave the suppression on the wrong target.
 
 The extra formatting passes in [`wrapComments`](../packages/prettier-plugin-typescript/src/wrap-comments/index.ts) are intentional. Formatting first makes every edit use the lines Prettier prints. Formatting the edited code again keeps a directive as `//` when converting it would move it off the code it covers, and leaves a moved comment in its original place when Prettier would print it after code again.
 
-Before adding a line to a paragraph, [`parseNodes`](../packages/utilities/src/format-comment-block/index.ts) checks whether the plugin’s `isDirective` recognizes the text that joining lines or collapsing spaces would produce. If it does, the line stays as written on its own. Starting a new paragraph with that line could change where the next formatting pass splits the paragraph.
+Before adding a line to a paragraph, [`parseNodes`](../packages/utilities/src/format-comment-block/index.ts) checks whether joining lines or collapsing spaces would create a directive. Some directives can start mid-sentence. For example, joining a line ending in `cspell:` to one beginning with `words` can turn prose into a word list. When the plugin recognizes a directive in the proposed text, the line stays as written on its own. Starting a new paragraph with that line could change where the next formatting pass splits the paragraph.
 
 ### Next-Line Directives
 
-Both cspell’s `cspell:disable-next-line` and detect-secrets’ `pragma: allowlist nextline secret` depend on physical source lines. For detect-secrets to recognize a C-style next-line pragma, the line must start with the `/*` opener after any indentation and include the closing `*/`. A bare `* pragma: allowlist nextline secret` continuation can reflow as prose. See the [detect-secrets allowlist matcher](https://github.com/Yelp/detect-secrets/blob/v1.5.0/detect_secrets/filters/allowlist.py#L72-L87).
+CSpell’s `cspell:disable-next-line` can cover text after one empty line. Its matcher can consume two consecutive LF or CR characters between the directive and the text it ignores. With CRLF line endings it reaches only the empty line. Moving a trailing comment above a command that CSpell covers can expose the command to spell checking. See [CSpell’s next-line matcher](https://github.com/streetsidesoftware/cspell/blob/v10.6.0/packages/cspell-lib/src/lib/Settings/RegExpPatterns.ts#L15).
+
+For detect-secrets to recognize a C-style `pragma: allowlist nextline secret`, the line must start with the `/*` opener after any indentation and include the closing `*/`. A bare `* pragma: allowlist nextline secret` continuation can reflow as prose. See the [detect-secrets allowlist matcher](https://github.com/Yelp/detect-secrets/blob/v1.5.0/detect_secrets/filters/allowlist.py#L72-L87).
+
+When a next-line directive covers a block comment’s opener, the tool that reads the block determines which later lines can wrap. CSpell reads the pattern for `cspell:ignoreRegExp` on the same physical line as the setting, so prose on the following line can reflow. ESLint and Oxlint can read rule lists across several lines. The formatter keeps those arguments through the line containing the explanation separator and can wrap the explanation below it. See [CSpell’s settings parser](https://github.com/streetsidesoftware/cspell/blob/v10.6.0/packages/cspell-lib/src/lib/Settings/InDocSettings.ts).
 
 ShellCheck directives are deliberately excluded from the [shared next-line pattern](../packages/utilities/src/constants/index.ts). `# shellcheck disable=…` continues to apply across intervening comment lines, so moving a comment between the directive and its command doesn’t change the suppression.
 

@@ -11,14 +11,22 @@ import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constant
 import formatCommentBlock, {
 	findFencedLines,
 } from '@standard-config/utilities/format-comment-block';
-import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
+import {
+	hasCSpellDirective,
+	hasCSpellNextLineSuppression,
+	hasPhysicalNextLineSuppression,
+} from '@standard-config/utilities/line-suppressions';
 import {
 	BLOCK_DIRECTIVE_PATTERN,
+	CONFIGURATION_COMMENT_PATTERN,
 	FALL_THROUGH_PATTERN,
-	TYPESCRIPT_SUPPRESSION_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
 	hasLineSuppression,
+	hasSameLineLintDirective,
+	hasTSLintNextLineDirective,
+	hasTypeScriptLineSuppression,
+	preservesJSHintConfiguration,
 } from '../create-comment-syntax/index.ts';
 import findComments, { formatCode } from '../find-comments/index.ts';
 import formatBlockComment from '../format-block-comment/index.ts';
@@ -39,6 +47,11 @@ type GroupContext = {
 };
 
 const EMPTY_LINE_PATTERN = /^\/+[ \t]*$/;
+const ESLINT_DIRECTIVE_PATTERN =
+	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
+const NEXT_LINE_LINT_PATTERN =
+	/^(?:\s*eslint-disable-next-line(?=\s|$)|\p{White_Space}*(?:eslint|oxlint)-disable-next-line(?=\p{White_Space}|$))/u;
+const OXLINT_FALL_THROUGH_PATTERN = /^falls? ?through$/i;
 
 /**
  * Reflows comments on lines of their own, using the print width as a target.
@@ -61,8 +74,9 @@ export default async function wrapComments(
 	// Prettier can move code onto or off a trailing comment’s line. Format
 	// first so every edit uses the lines Prettier prints
 	if (
-		(options as PluginOptions).tsCommentWrap !== 'full-line' &&
-		found.hasRewrittenLines
+		((options as PluginOptions).tsCommentWrap !== 'full-line' &&
+			found.hasRewrittenLines) ||
+		(options.endOfLine !== 'crlf' && hasUnnormalizedCSpellGap(text))
 	) {
 		({ cursorOffset: options.cursorOffset, text } = await formatCode(
 			text,
@@ -108,11 +122,8 @@ export default async function wrapComments(
 	const { conversions, moves } = findEditedOffsets(edits);
 
 	if (conversions.length > 0 || moves.length > 0) {
-		const { comments: editedComments, lineEndStarts } = await findComments(
-			applyEdits(text, edits),
-			name,
-			options
-		);
+		const { comments: editedComments, lineEndComments } =
+			await findComments(applyEdits(text, edits), name, options);
 		const ownLineComments = new Map(
 			editedComments
 				.filter(({ isTrailing }) => !isTrailing)
@@ -120,7 +131,18 @@ export default async function wrapComments(
 		);
 
 		for (const { isTrailing, offset, start } of conversions) {
-			if (!(isTrailing ? lineEndStarts : ownLineComments).has(offset)) {
+			const original = found.lineEndComments.get(start);
+			const printed = lineEndComments.get(offset);
+
+			// A conversion can split the code on a suppressed line even when
+			// the converted comment still prints at the end of a line
+			if (
+				isTrailing
+					? printed === undefined ||
+						(original?.hasSameLineSuppression === true &&
+							printed.prefix !== original.prefix)
+					: !ownLineComments.has(offset)
+			) {
 				keptStarts.add(start);
 			}
 		}
@@ -147,6 +169,20 @@ export default async function wrapComments(
 	);
 
 	return applyEdits(text, edits);
+}
+
+/**
+ * Finds CSpell markers above blank lines that Prettier can collapse to one
+ * empty line, bringing the following line into the suppression’s range.
+ */
+function hasUnnormalizedCSpellGap(text: string): boolean {
+	return text
+		.matchAll(/\n(?:[ \t]+\n|\n[ \t]*\n)/g)
+		.some(({ index }) =>
+			hasCSpellNextLineSuppression(
+				text.slice(text.lastIndexOf('\n', index - 1) + 1, index)
+			)
+		);
 }
 
 /**
@@ -194,21 +230,33 @@ function createEdits(
 				separatedStarts
 			)
 		),
-		...blockComments.map(({ end, indentation, start }) => ({
-			conversions: [],
-			end,
-			start,
-			text:
-				formatBlockComment(text.slice(start, end), {
-					indentation,
-					keepFirstLine: isBelowPhysicalSuppression(
-						text,
-						text.lastIndexOf('\n', start - 1) + 1
-					),
-					printWidth: options.printWidth,
-					tabWidth: options.tabWidth,
-				}) ?? text.slice(start, end),
-		})),
+		...blockComments.map(({ end, indentation, start }) => {
+			const comment = text.slice(start, end);
+			const formatted = formatBlockComment(comment, {
+				indentation,
+				keepFirstLine: isBlockOpenerCovered(
+					text,
+					start,
+					context.found,
+					options.endOfLine
+				),
+				printWidth: options.printWidth,
+				tabWidth: options.tabWidth,
+			});
+
+			return {
+				conversions: [],
+				end,
+				start,
+				text:
+					formatted !== undefined &&
+					(!isAtFallThroughPosition(text, end, context.found) ||
+						getFallThroughRecognition(formatted) ===
+							getFallThroughRecognition(comment))
+						? formatted
+						: comment,
+			};
+		}),
 	]
 		.filter((edit) => edit.text !== text.slice(edit.start, edit.end))
 		.toSorted((a, b) => a.start - b.start);
@@ -242,6 +290,45 @@ function createEdits(
 			? separateMovedComments(text, result, edits)
 			: result;
 	});
+}
+
+/**
+ * Checks whether a directive above the block covers its opener.
+ */
+function isBlockOpenerCovered(
+	text: string,
+	start: number,
+	found: FoundComments,
+	endOfLine: ParserOptions['endOfLine']
+): boolean {
+	const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+
+	return (
+		isBelowPhysicalSuppression(text, lineStart, endOfLine) ||
+		findDirectiveAbove(text, lineStart, found, isBlockOpenerDirective) !==
+			undefined
+	);
+}
+
+/**
+ * Checks whether a comment’s directive can cover the next block opener.
+ */
+function isBlockOpenerDirective(comment: string): boolean {
+	const directive = getCommentText(comment);
+
+	// ESLint and Oxlint see the extra marker in `///` and `/**` comments
+	if (/^(?:eslint|oxlint)-/.test(directive)) {
+		const body = comment.startsWith('/*')
+			? comment.slice(2, -2)
+			: comment.slice(2);
+
+		return NEXT_LINE_LINT_PATTERN.test(body);
+	}
+
+	return (
+		NEXT_LINE_DIRECTIVE_PATTERN.test(directive) ||
+		hasTSLintNextLineDirective(comment)
+	);
 }
 
 /**
@@ -387,6 +474,60 @@ function groupComments(
 }
 
 /**
+ * Checks whether this is the last comment before a case, default, or clause’s
+ * closing brace where linters look for fall-through comments.
+ */
+function isAtFallThroughPosition(
+	text: string,
+	end: number,
+	{ fallThroughOffsets }: FoundComments
+): boolean {
+	const nextCodePattern = /\S/g;
+	nextCodePattern.lastIndex = end;
+	return fallThroughOffsets.has(nextCodePattern.exec(text)?.index ?? -1);
+}
+
+/**
+ * Identifies which default no-fallthrough rules recognize the raw comment.
+ */
+function getFallThroughRecognition(
+	comment: string
+): 'both' | 'eslint' | 'none' {
+	const body = comment.slice(2, comment.startsWith('/*') ? -2 : undefined);
+
+	if (
+		!FALL_THROUGH_PATTERN.test(body) ||
+		ESLINT_DIRECTIVE_PATTERN.test(body.trim())
+	) {
+		return 'none';
+	}
+
+	// Oxlint trims Unicode White_Space, which differs from JavaScript’s trim
+	const oxlintBody = body.replaceAll(
+		/^\p{White_Space}+|(?<!\p{White_Space})\p{White_Space}+$/gu,
+		''
+	);
+	return OXLINT_FALL_THROUGH_PATTERN.test(oxlintBody) ? 'both' : 'eslint';
+}
+
+/**
+ * Checks whether a two-slash line can take a block closer without changing its
+ * contents or a line-sensitive setting.
+ */
+function canConvertLine(line: string): boolean {
+	const block = `/* ${line.replace(/^\/\/[ \t]*/, '')} */`;
+
+	return (
+		!hasLineSuppression(line) &&
+		/^\/\/(?!\/)/.test(line) &&
+		!line.includes('*/') &&
+		!hasCSpellDirective(block) &&
+		preservesJSHintConfiguration(line, block) &&
+		hasSameLineLintDirective(block) === hasSameLineLintDirective(line)
+	);
+}
+
+/**
  * Formats a comment group and keeps its lines separate from surrounding code.
  */
 function formatGroup(
@@ -414,7 +555,10 @@ function formatGroup(
 	}
 
 	const fencedLines = findFencedLines(lines, syntax.marker);
+	const lastIndex = lines.length - 1;
+	const endsWithEmptyComment = EMPTY_LINE_PATTERN.test(lines[lastIndex]!);
 	const formattedLines: string[] = [];
+	const keptConfigurations = new Set<number>();
 	let block: string[] = [];
 	let coveredEmptyLine: number | undefined;
 
@@ -449,19 +593,73 @@ function formatGroup(
 	// A next-line directive can sit above the group or end up outside the
 	// following block after conversion
 	const directiveAbove = findDirectiveAbove(text, lineStart, found);
-	const isBelowPhysical = isBelowPhysicalSuppression(text, lineStart);
+	const above = directiveAbove
+		? text.slice(directiveAbove.start, directiveAbove.end)
+		: '';
+	const isBelowPhysical = isBelowPhysicalSuppression(
+		text,
+		lineStart,
+		options.endOfLine
+	);
 	let isBelowDirective =
 		isBelowPhysical ||
-		(directiveAbove !== undefined &&
-			NEXT_LINE_DIRECTIVE_PATTERN.test(
-				getCommentText(
-					text.slice(directiveAbove.start, directiveAbove.end)
-				)
-			));
+		NEXT_LINE_DIRECTIVE_PATTERN.test(getCommentText(above)) ||
+		hasTSLintNextLineDirective(above);
 	const followsSuppression = (index: number): boolean =>
 		index === 0
 			? isBelowPhysical
 			: hasPhysicalNextLineSuppression(lines[index - 1]!);
+
+	// Only directives after exactly two slashes and outside code fences are
+	// eligible for conversion
+	const canConvertSource = (index: number): boolean => {
+		const line = lines[index]!;
+
+		return (
+			!fencedLines.has(index) &&
+			!keptStarts.has(group[index]!.start) &&
+			!followsSuppression(index) &&
+			canConvertLine(line)
+		);
+	};
+
+	// ESLint’s `no-fallthrough` checks the last comment before a `case` or
+	// `default`, or before the closing brace of a block that forms the clause
+	const isFallThroughPosition = isAtFallThroughPosition(
+		text,
+		group[lastIndex]!.end,
+		found
+	);
+	const sourceRecognition = isFallThroughPosition
+		? getFallThroughRecognition(lines[lastIndex]!)
+		: 'none';
+
+	// TypeScript skips only empty lines and `//` lines between a suppression
+	// and the code it covers, so keep later comments in the group as `//`
+	let isAfterSuppression = isBelowSuppression(text, group[0]!.start);
+
+	const isUnsafeFallThroughReflow = (
+		line: string,
+		countSourceLines: () => number
+	): boolean => {
+		const recognition = getFallThroughRecognition(line);
+
+		if (recognition === 'none') {
+			return sourceRecognition !== 'none';
+		}
+
+		if (isAfterSuppression || !canConvertLine(line)) {
+			return !endsWithEmptyComment && recognition !== sourceRecognition;
+		}
+
+		const end =
+			lines.findLastIndex((line) => !EMPTY_LINE_PATTERN.test(line)) + 1;
+		const start = end - countSourceLines();
+
+		return lines
+			.slice(start, end)
+			.some((_, offset) => !canConvertSource(start + offset));
+	};
 
 	const convert = (commentText: string, start: number) => {
 		// Prettier keeps a block comment on the line of the code it follows, so
@@ -479,7 +677,21 @@ function formatGroup(
 		isBelowDirective = NEXT_LINE_DIRECTIVE_PATTERN.test(commentText);
 	};
 
-	const flushBlock = () => {
+	const shouldKeepEmptyAfter = (index: number): boolean => {
+		const line = formattedLines[index] ?? '';
+
+		return (
+			conversions.at(-1)?.line === index ||
+			hasPhysicalNextLineSuppression(line) ||
+			hasTSLintNextLineDirective(line) ||
+			syntax.isDirective(line.replace(/^\/+[ \t]*/, ''))
+		);
+	};
+
+	const flushBlock = (isFinal = false) => {
+		const canEndWithFallThrough =
+			isFinal && keptIndex === -1 && isFallThroughPosition;
+
 		// Removing this empty `//` line would change the directive’s target
 		if (isBelowDirective && EMPTY_LINE_PATTERN.test(block[0] ?? '')) {
 			coveredEmptyLine = formattedLines.length;
@@ -487,87 +699,88 @@ function formatGroup(
 		}
 
 		if (block.some((line) => !EMPTY_LINE_PATTERN.test(line))) {
+			const blockSyntax: typeof syntax =
+				isBelowDirective || keptConfigurations.size > 0
+					? {
+							...syntax,
+							// The directive above covers the first line
+							isLineKept: (texts, index, lines) =>
+								(isBelowDirective && index === 0) ||
+								keptConfigurations.has(index) ||
+								syntax.isLineKept(texts, index, lines),
+						}
+					: syntax;
+
 			formattedLines.push(
-				...formatCommentBlock(block, {
-					indentation,
-					printWidth: options.printWidth,
-					// Keep the block’s first line as written when a directive
-					// on the line above covers it
-					syntax: isBelowDirective
-						? {
-								...syntax,
-								isLineKept: (texts, lineIndex, lines) =>
-									lineIndex === 0 ||
-									syntax.isLineKept(texts, lineIndex, lines),
-							}
-						: syntax,
-					tabWidth: options.tabWidth,
-				})
+				...formatCommentBlock(
+					block,
+					{
+						indentation,
+						printWidth: options.printWidth,
+						syntax: blockSyntax,
+						tabWidth: options.tabWidth,
+					},
+					canEndWithFallThrough
+						? isUnsafeFallThroughReflow
+						: undefined
+				)
 			);
 		}
 
 		const lastLine = formattedLines.at(-1) ?? '';
-		const lastText = lastLine.replace(/^\/+[ \t]*/, '');
 
-		// Keep an empty `//` line after a directive so the directive doesn’t
-		// start covering the code below
+		// Keep an empty `//` that separates a directive from its new target or
+		// hides a fall-through comment from ESLint
 		if (
 			EMPTY_LINE_PATTERN.test(block.at(-1) ?? '') &&
-			(conversions.at(-1)?.line === formattedLines.length - 1 ||
-				hasPhysicalNextLineSuppression(lastLine) ||
-				syntax.isDirective(lastText))
+			(shouldKeepEmptyAfter(formattedLines.length - 1) ||
+				(canEndWithFallThrough &&
+					getFallThroughRecognition(lastLine) !== 'none'))
 		) {
 			formattedLines.push('//');
 		}
 
 		block = [];
+		keptConfigurations.clear();
 		isBelowDirective = false;
 	};
-
-	// ESLint’s `no-fallthrough` rule only recognizes a fall-through comment
-	// when it’s the last comment before a `case` or `default`, or at the end of
-	// a block that forms a clause’s whole body
-	const nextCodePattern = /\S/g;
-	nextCodePattern.lastIndex = group.at(-1)!.end;
-	const isAtFallThroughPosition = found.fallThroughOffsets.has(
-		nextCodePattern.exec(text)?.index ?? -1
-	);
-
-	// TypeScript skips only empty lines and `//` lines between a suppression
-	// and the code it covers, so keep later comments in the group as `//`
-	let isAfterSuppression = isBelowSuppression(text, group[0]!.start);
 
 	for (const [index, line] of lines
 		.slice(0, keptIndex === -1 ? undefined : keptIndex)
 		.entries()) {
 		const commentText = line.replace(/^\/+[ \t]*/, '');
+		const isBlockDirective = BLOCK_DIRECTIVE_PATTERN.test(commentText);
 		const isFallThrough =
-			isAtFallThroughPosition &&
-			index === lines.length - 1 &&
-			FALL_THROUGH_PATTERN.test(commentText);
+			isFallThroughPosition &&
+			index === lastIndex &&
+			getFallThroughRecognition(line) !== 'none';
 
-		// Only directives after exactly two slashes and outside code fences are
-		// eligible for conversion
 		if (
 			!isAfterSuppression &&
-			!fencedLines.has(index) &&
-			!keptStarts.has(group[index]!.start) &&
-			!followsSuppression(index) &&
-			!hasLineSuppression(line) &&
-			/^\/\/(?!\/)/.test(line) &&
-			(BLOCK_DIRECTIVE_PATTERN.test(commentText) || isFallThrough) &&
-			!commentText.includes('*/')
+			canConvertSource(index) &&
+			(isBlockDirective || isFallThrough)
 		) {
 			flushBlock();
 			convert(commentText, group[index]!.start);
 		} else {
+			// Reflow can complete a partial configuration directive and trigger
+			// conversion on the next pass
+			if (
+				isBlockDirective &&
+				CONFIGURATION_COMMENT_PATTERN.test(commentText) &&
+				(keptStarts.has(group[index]!.start) ||
+					(/^\/\/(?!\/)/.test(line) && !canConvertLine(line)))
+			) {
+				keptConfigurations.add(block.length);
+			}
+
 			block.push(line);
 		}
 
-		isAfterSuppression ||= TYPESCRIPT_SUPPRESSION_PATTERN.test(commentText);
+		isAfterSuppression ||= hasTypeScriptLineSuppression(line);
 	}
 
-	flushBlock();
+	flushBlock(true);
 	formattedLines.push(
 		...lines.slice(keptIndex === -1 ? lines.length : keptIndex)
 	);
@@ -578,18 +791,28 @@ function formatGroup(
 
 	if (
 		keptIndex === -1 &&
-		isAtFallThroughPosition &&
+		isFallThroughPosition &&
 		!isAfterSuppression &&
-		!fencedLines.has(lines.length - 1) &&
-		!keptStarts.has(group.at(-1)!.start) &&
-		!followsSuppression(lines.length - 1) &&
-		!hasLineSuppression(lastLine) &&
-		/^\/\/(?!\/)/.test(lastLine) &&
-		FALL_THROUGH_PATTERN.test(lastText) &&
-		!lastText.includes('*/')
+		!endsWithEmptyComment &&
+		canConvertSource(lastIndex) &&
+		canConvertLine(lastLine) &&
+		getFallThroughRecognition(lastLine) !== 'none'
 	) {
 		formattedLines.pop();
-		convert(lastText, group.at(-1)!.start);
+
+		// The converted comment ends the line-comment group. Drop an empty
+		// separator that the prefix group would remove on the next pass
+		const separatorIndex = formattedLines.length - 1;
+
+		if (
+			EMPTY_LINE_PATTERN.test(formattedLines[separatorIndex] ?? '') &&
+			separatorIndex !== coveredEmptyLine &&
+			!shouldKeepEmptyAfter(separatorIndex - 1)
+		) {
+			formattedLines.pop();
+		}
+
+		convert(lastText, group[lastIndex]!.start);
 	}
 
 	return {
@@ -650,7 +873,7 @@ function isBelowSuppression(text: string, offset: number): boolean {
 		// and from the last line of a block comment. For a one-line block
 		// comment after code, that last line starts at `/*`
 		if (
-			/(?:^[ \t]*[*/]*|\/[*/]+)[ \t]*@ts-(?:expect-error|ignore)\b/.test(
+			/(?:^[ \t]*\**|\/\/\/?|\/\*+)\s*@ts-(?:expect-error|ignore)/.test(
 				line
 			)
 		) {

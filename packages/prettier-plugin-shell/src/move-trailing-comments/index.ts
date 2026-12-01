@@ -6,8 +6,8 @@ import {
 } from '@standard-config/utilities/constants';
 import createMarkPrefix from '@standard-config/utilities/create-mark-prefix';
 import {
+	hasCSpellDirective,
 	hasPhysicalLineSuppression,
-	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
 import {
 	DIRECTIVE_PATTERN,
@@ -19,6 +19,7 @@ import {
 import { isSchedulerDirectiveLine } from '../create-comment-syntax/index.ts';
 import findComments, {
 	isBelowNextLineDirective,
+	isBelowPhysicalSuppression,
 } from '../find-comments/index.ts';
 import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.ts';
 import printWithoutComments from '../print-without-comments/index.ts';
@@ -79,9 +80,10 @@ export default async function moveTrailingComments(
 			NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
 			PRAGMA_PATTERN.test(comment.slice(1).trim()) ||
 			SCHEDULER_DIRECTIVE_PATTERN.test(commentText) ||
+			hasCSpellDirective(line) ||
 			hasPhysicalLineSuppression(comment) ||
 			hasPhysicalLineSuppression(line) ||
-			hasPhysicalNextLineSuppression(lines[index - 1] ?? '') ||
+			isBelowPhysicalSuppression(lines, index, options.endOfLine) ||
 			SUPPRESSION_PATTERN.test(comment)
 		) {
 			continue;
@@ -123,7 +125,7 @@ export default async function moveTrailingComments(
 		// take that line’s place, and one moved below a PBS directive that ends
 		// in a backslash would continue the directive
 		if (
-			isBelowNextLineDirective(lines, target, found) ||
+			isBelowNextLineDirective(lines, target, found, options.endOfLine) ||
 			hasTrailingDirectiveMarker(lines, target - 1)
 		) {
 			continue;

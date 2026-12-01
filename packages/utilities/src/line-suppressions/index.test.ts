@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 import {
+	hasCSpellDirective,
 	hasPhysicalLineSuppression,
 	hasPhysicalNextLineSuppression,
 } from './index.ts';
@@ -39,7 +40,7 @@ test('recognizes the lines covered by codespell suppressions', () => {
 	expect(hasPhysicalNextLineSuppression(unknownDirective)).toBe(false);
 });
 
-test('recognizes the lines covered by cspell suppressions', () => {
+test('recognizes the lines covered by CSpell suppressions', () => {
 	const nextAlias = '* SpElL-ChEcKeR: disable-next';
 	const next = '/* cspell:disable-next-line */';
 	const inline = '* fooo spellchecker:disable-line';
@@ -50,6 +51,19 @@ test('recognizes the lines covered by cspell suppressions', () => {
 	expect(hasPhysicalNextLineSuppression(next)).toBe(true);
 	expect(hasPhysicalLineSuppression(inline)).toBe(true);
 	expect(hasPhysicalNextLineSuppression(inline)).toBe(false);
+});
+
+test('recognizes CSpell range markers and settings within a physical line', () => {
+	expect(hasCSpellDirective('cSpell:disable')).toBe(true);
+	expect(hasCSpellDirective('spell-checker:ignore-word foo')).toBe(true);
+	expect(
+		hasCSpellDirective('* Context SpElL::ignore_Reg_Exp /foo  bar/')
+	).toBe(true);
+	expect(hasCSpellDirective('cspell-checker:enable')).toBe(true);
+	expect(hasCSpellDirective('cspell-checker:words foo')).toBe(false);
+	expect(hasCSpellDirective('cspell:includeRegExp')).toBe(false);
+	expect(hasCSpellDirective('cspell:ignore-unrelated foo')).toBe(false);
+	expect(hasCSpellDirective('CSpell:language  en')).toBe(false);
 });
 
 test('recognizes the lines covered by detect-secrets suppressions', () => {

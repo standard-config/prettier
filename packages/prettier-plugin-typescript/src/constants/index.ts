@@ -5,7 +5,7 @@
 // unsupported. Only convert `eslint` before a rule setting so ESLint won’t
 // parse prose as configuration
 export const BLOCK_DIRECTIVE_PATTERN =
-	/^(?:@jsx(?:Frag|ImportSource|Runtime)?\b|@ts-(?:expect-error|ignore)\b|(?:biome-ignore|eslint-disable-(?:next-)?line|oxlint-disable-(?:next-)?line)\b|(?:c8|istanbul|v8)[ \t]+ignore\b|(?:cSpell|cspell|spell-?checker):|eslint[ \t]+(?:"[^"]*"|'[^']*'|[\w@/-]+)[ \t]*:(?=[ \t]*\S)|(?:eslint|oxlint)-(?:disable|enable)\b(?!-)|(?:eslint-env|exported|globals?)(?=[ \t]|$)|node:coverage\b|prettier-ignore$)/;
+	/^(?:@jsx(?:Frag|ImportSource|Runtime)?\b|@ts-(?:expect-error|ignore)|(?:biome-ignore|eslint-disable-(?:next-)?line|oxlint-disable-(?:next-)?line)\b|(?:c8|istanbul|v8)[ \t]+ignore\b|eslint[ \t]+(?:"[^"]*"|'[^']*'|[\w@/-]+)[ \t]*:(?=[ \t]*\S)|(?:eslint|oxlint)-(?:disable|enable)\b(?!-)|(?:eslint-env|exported|globals?)(?=[ \t]|$)|node:coverage\b|prettier-ignore$)/;
 
 // ESLint’s configuration comments start with these names
 export const CONFIGURATION_COMMENT_PATTERN =
@@ -19,7 +19,7 @@ export const CONTINUED_DIRECTIVE_PATTERN = /[,:][ \t]*$/;
 export const COVERAGE_RANGE_PATTERN =
 	/(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:start|stop)(?=\W|$)/;
 
-export const FALL_THROUGH_PATTERN = /falls?\s?through/i;
+export const FALL_THROUGH_PATTERN = /falls?\s?through/iu;
 
 // A `//` line with text indented past one space after the slashes can continue
 // the directive’s list from the line above
@@ -40,7 +40,7 @@ export const LIST_DIRECTIVE_PATTERN =
 export const TYPESCRIPT_DIRECTIVE_PATTERN =
 	/^(?:<(?:amd-dependency|amd-module|reference)\b|@ts-(?:check|nocheck)\b)/i;
 
-export const TYPESCRIPT_SUPPRESSION_PATTERN = /^@ts-(?:expect-error|ignore)\b/;
+export const TYPESCRIPT_SUPPRESSION_PATTERN = /^@ts-(?:expect-error|ignore)/;
 
 // An `eslint` comment with at most a rule name and colon, or with a quoted rule
 // name it doesn’t close, doesn’t finish its rule setting

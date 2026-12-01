@@ -8,16 +8,18 @@ import formatCommentBlock, {
 	hasPipeOutsideInlineMarkup,
 } from '@standard-config/utilities/format-comment-block';
 import {
+	hasCSpellDirective,
 	hasPhysicalLineSuppression,
 	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
 import {
 	BLOCK_DIRECTIVE_PATTERN,
 	COVERAGE_RANGE_PATTERN,
-	LIST_DIRECTIVE_PATTERN,
 } from '../constants/index.ts';
 import {
+	hasJSHintConfiguration,
 	hasLineSensitiveMarker,
+	hasReactRefreshReset,
 	hasSonarMarker,
 } from '../create-comment-syntax/index.ts';
 
@@ -56,14 +58,16 @@ const DOC_SYNTAX = {
 		lines.some(
 			(line) =>
 				COVERAGE_RANGE_PATTERN.test(line) ||
+				hasCSpellDirective(line) ||
 				hasPhysicalLineSuppression(line) ||
+				hasReactRefreshReset(line) ||
 				THEMATIC_BREAK_PATTERN.test(line.replace(/^\*[ \t]*/, ''))
 		),
 	marker: '*',
 } satisfies CommentSyntax;
 
-const ESLINT_RULE_LIST_PATTERN =
-	/^\s*eslint-(?:disable(?:-next-line)?|enable)(?=\s|$)/u;
+const ESLINT_ARGUMENT_PATTERN =
+	/^\s*(?:eslint-(?:disable(?:-next-line)?|enable|env)|exported|globals?)(?=\s|$)/u;
 
 // Wrapped tag text gets four extra spaces after the usual `* ` prefix,
 // following Google’s JavaScript style guide
@@ -87,7 +91,7 @@ const NAMED_TAGS = new Set([
 ]);
 
 const OXLINT_RULE_LIST_PATTERN =
-	/^\p{White_Space}*(?:eslint|oxlint)-(?:disable(?:-next-line)?|enable)(?=\p{White_Space}|$)/u;
+	/^\p{White_Space}*(?:eslint|oxlint)-(?:disable(?:-(?:next-)?line)?|enable)(?=\p{White_Space}|$)/u;
 
 // Reflowing can stop Babel, Flow, Jest, Prettier, or Vitest from recognizing
 // these pragmas
@@ -144,7 +148,8 @@ export default function formatBlockComment(
 		comment.startsWith('/***') ||
 		comment.endsWith('**/') ||
 		/@(?:license|preserve)\b/.test(comment) ||
-		/^[ \t]*[*/]*[ \t]*@ts-(?:expect-error|ignore)\b/.test(lastLine) ||
+		/^[ \t]*[*/]*\s*@ts-(?:expect-error|ignore)/.test(lastLine) ||
+		hasReactRefreshReset(comment) ||
 		(!isDocComment && commentLines.length === 1) ||
 		commentLines.slice(1).some((line) => !line.trimStart().startsWith('*'))
 	) {
@@ -155,16 +160,21 @@ export default function formatBlockComment(
 	const firstContent = contents[0]?.trim() ?? '';
 	const rawContent = comment.slice(2, -2);
 	const openerContent = isDocComment ? rawContent.slice(1) : rawContent;
-	const keptOpener =
+	const keepOpener =
 		RANGE_OPENER_PATTERN.test(comment) ||
 		hasSonarMarker(rawContent) ||
+		hasCSpellDirective(firstLine) ||
 		hasPhysicalLineSuppression(firstLine) ||
-		(options.keepFirstLine &&
-			openerContent.split('\n', 1)[0]!.trim() !== '')
-			? firstLine
-			: undefined;
+		(options.keepFirstLine === true &&
+			openerContent.split('\n', 1)[0]!.trim() !== '');
+	const keptOpenerLines = keepOpener
+		? commentLines.slice(
+				0,
+				isDocComment ? 1 : countLintArgumentLines(rawContent)
+			)
+		: [];
 
-	if (keptOpener !== undefined && commentLines.length === 1) {
+	if (keptOpenerLines.length === commentLines.length) {
 		return undefined;
 	}
 
@@ -173,19 +183,15 @@ export default function formatBlockComment(
 	if (
 		rawContent.trim() === 'prettier-ignore' ||
 		RAW_LINT_DIRECTIVE_PATTERN.test(rawContent) ||
+		hasJSHintConfiguration(comment) ||
 		COVERAGE_HINT_PATTERN.test(openerContent) ||
 		V8_NEXT_OPENER_PATTERN.test(comment) ||
-		(keptOpener === undefined &&
+		(!keepOpener &&
 			BLOCK_DIRECTIVE_PATTERN.test(firstContent) &&
 			firstContent !== 'prettier-ignore' &&
 			!COVERAGE_HINT_PREFIX_PATTERN.test(firstContent) &&
 			COVERAGE_RANGE_PATTERN.exec(firstContent)?.index !== 0) ||
 		RULE_SETTING_PATTERN.test(firstContent) ||
-		// A rule list can continue below a kept opener. In JSDoc, ESLint and
-		// Oxlint see a leading `*` before the directive name
-		(keptOpener !== undefined &&
-			!isDocComment &&
-			hasMultilineLintDirective(firstLine.slice(2))) ||
 		contents.some((content) => PRAGMA_PATTERN.test(content.trimStart()))
 	) {
 		return undefined;
@@ -193,6 +199,7 @@ export default function formatBlockComment(
 
 	// Moving the closer can change how a tool reads or applies a suppression
 	const keptCloser =
+		hasCSpellDirective(lastLine) ||
 		hasPhysicalLineSuppression(lastLine) ||
 		(lastLine
 			.slice(0, -2)
@@ -211,9 +218,12 @@ export default function formatBlockComment(
 	}
 
 	const lines: string[] = [];
+	// Keep the first tag in its section so its type or example stays intact
+	const keepTagOpener =
+		keepOpener && isDocComment && TAG_PATTERN.test(contents[0]!);
 
-	if (keptOpener !== undefined) {
-		contents.shift();
+	if (keepOpener && !keepTagOpener) {
+		contents.splice(0, keptOpenerLines.length);
 		const firstBodyLine = contents.findIndex((content) => content !== '');
 
 		if (firstBodyLine === -1) {
@@ -241,7 +251,7 @@ export default function formatBlockComment(
 		const previousSection = sections[index - 1];
 		const previousLine = previousSection
 			? toCommentLine(previousSection.lines.at(-1)!)
-			: (lines.at(-1) ?? keptOpener ?? '');
+			: (lines.at(-1) ?? keptOpenerLines.at(-1) ?? '');
 		const followsSuppression = hasPhysicalNextLineSuppression(previousLine);
 
 		if (
@@ -253,7 +263,13 @@ export default function formatBlockComment(
 			lines.push('*');
 		}
 
-		lines.push(...formatSection(section, blockOptions, followsSuppression));
+		const keepFirstTagLine = keepTagOpener && index === 0;
+		const formatted = formatSection(
+			section,
+			blockOptions,
+			keepFirstTagLine || followsSuppression
+		);
+		lines.push(...(keepFirstTagLine ? formatted.slice(1) : formatted));
 
 		if (
 			section.lines.at(-1) === '' &&
@@ -274,34 +290,45 @@ export default function formatBlockComment(
 	}
 
 	return [
-		keptOpener ?? (isDocComment ? '/**' : '/*'),
-		...(lines.length > 0 ? lines : ['*']).map((line) => ` ${line}`),
+		...(keepOpener ? keptOpenerLines : [isDocComment ? '/**' : '/*']),
+		...(lines.length > 0 || keepOpener ? lines : ['*']).map(
+			(line) => ` ${line}`
+		),
 		keptCloser ?? ' */',
 	].join('\n');
 }
 
 /**
- * Checks for a suppression or coverage marker that must stay with its line.
+ * Checks for a directive or suppression that must stay with its line.
  */
 function hasBlockLineSensitiveMarker(line: string): boolean {
-	return hasLineSensitiveMarker(line) || hasPhysicalLineSuppression(line);
+	return (
+		hasCSpellDirective(line) ||
+		hasLineSensitiveMarker(line) ||
+		hasReactRefreshReset(line) ||
+		hasPhysicalLineSuppression(line)
+	);
 }
 
 /**
- * Checks whether a lint directive’s contents can continue past its opener.
+ * Counts the lines to keep when an opener includes multi-line lint arguments.
  */
-function hasMultilineLintDirective(opener: string): boolean {
-	// Oxlint also reads ESLint directives. Keep an ESLint rule list open when
-	// only Oxlint recognizes the explanation separator
-	if (ESLINT_RULE_LIST_PATTERN.test(opener)) {
-		return !/\s-{2,}(?:\s|$)/u.test(opener);
+function countLintArgumentLines(content: string): number {
+	let separatorIndex: number | undefined;
+
+	// Oxlint also reads ESLint directives. For those both accept, preserve the
+	// arguments through ESLint’s separator, which requires more spacing
+	if (ESLINT_ARGUMENT_PATTERN.test(content)) {
+		separatorIndex = /(?<=\s)-{2,}(?=\s)/u.exec(content)?.index;
+	} else if (OXLINT_RULE_LIST_PATTERN.test(content)) {
+		separatorIndex = /--|(?<=\p{White_Space})-(?=\p{White_Space})/u.exec(
+			content
+		)?.index;
+	} else {
+		return 1;
 	}
 
-	if (OXLINT_RULE_LIST_PATTERN.test(opener)) {
-		return !/--|\p{White_Space}-(?:\p{White_Space}|$)/u.test(opener);
-	}
-
-	return LIST_DIRECTIVE_PATTERN.test(opener.trim());
+	return content.slice(0, separatorIndex).split('\n').length;
 }
 
 /**

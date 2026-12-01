@@ -7,6 +7,7 @@ import {
 } from '@standard-config/utilities/constants';
 import formatCommentBlock from '@standard-config/utilities/format-comment-block';
 import {
+	hasCSpellDirective,
 	hasPhysicalLineSuppression,
 	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
@@ -22,8 +23,15 @@ import {
 	UNFINISHED_SETTING_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
+	hasJSHintConfiguration,
 	hasLineSensitiveMarker,
-	hasLineSuppression,
+	hasReactRefreshReset,
+	hasSameLineLintDirective,
+	hasSonarMarker,
+	hasTSLintDirective,
+	hasTSLintNextLineDirective,
+	hasTypeScriptLineSuppression,
+	preservesJSHintConfiguration,
 } from '../create-comment-syntax/index.ts';
 
 type MoveContext = {
@@ -58,18 +66,22 @@ export default function moveTrailingComments(
 
 	for (const comment of comments) {
 		const lineStart = text.lastIndexOf('\n', comment.start - 1) + 1;
+		const line = text.slice(lineStart, comment.end);
 		const code = text.slice(lineStart, comment.start);
 		const codeStart = lineStart + /^[ \t]*/.exec(code)![0].length;
 		const commentText = text.slice(comment.start, comment.end).trimEnd();
 		const directive = commentText.replace(/^\/+[ \t]*/, '');
 
+		// CSpell can read trailing comment text as part of an earlier setting
 		if (
 			!comment.isTrailing ||
 			code.trim() === '' ||
 			!commentText.startsWith('//') ||
-			hasLineSuppression(commentText) ||
-			hasPhysicalLineSuppression(text.slice(lineStart, comment.end)) ||
-			isBelowPhysicalSuppression(text, lineStart) ||
+			hasCSpellDirective(line) ||
+			hasPhysicalLineSuppression(commentText) ||
+			hasPhysicalLineSuppression(line) ||
+			hasSonarMarker(commentText.slice(2)) ||
+			isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
 			keptStarts.has(comment.start) ||
 			syntax.isBlockKept(commentText) ||
 			isInsideText(codeStart, textRanges)
@@ -100,12 +112,17 @@ export default function moveTrailingComments(
 			const [, nextLine] = nextCommentPattern.exec(text) ?? [];
 			const continuesBelow =
 				nextLine !== undefined && isContinuedList(directive, nextLine);
+			const block = `/* ${directive} */`;
 
-			// Only convert directives that follow exactly two slashes
+			// A block closer can supply a CSpell argument
 			if (
 				/^\/\/(?!\/)/.test(commentText) &&
 				!continuesBelow &&
-				!directive.includes('*/')
+				!directive.includes('*/') &&
+				!hasCSpellDirective(code + block) &&
+				preservesJSHintConfiguration(commentText, block) &&
+				hasSameLineLintDirective(block) ===
+					hasSameLineLintDirective(commentText)
 			) {
 				edits.push({
 					conversions: [
@@ -113,7 +130,7 @@ export default function moveTrailingComments(
 					],
 					end: comment.end,
 					start: comment.start,
-					text: `/* ${directive} */`,
+					text: block,
 				});
 			}
 
@@ -124,7 +141,11 @@ export default function moveTrailingComments(
 		// don’t handle them. An unfinished rule setting can continue below
 		if (
 			directive === '' ||
+			hasJSHintConfiguration(commentText) ||
 			hasLineSensitiveMarker(commentText) ||
+			hasReactRefreshReset(commentText) ||
+			hasSameLineLintDirective(commentText) ||
+			hasTSLintDirective(commentText) ||
 			LINE_DIRECTIVE_PATTERN.test(directive) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(directive) ||
 			TYPESCRIPT_DIRECTIVE_PATTERN.test(directive) ||
@@ -171,8 +192,21 @@ export default function moveTrailingComments(
 		// fall-through comment
 		if (
 			isInsideText(targetCodeStart, textRanges) ||
-			isBelowPhysicalSuppression(text, targetLineStart) ||
+			isBelowPhysicalSuppression(
+				text,
+				targetLineStart,
+				options.endOfLine
+			) ||
 			findDirectiveAbove(text, targetLineStart, found) !== undefined ||
+			textRanges.some(
+				({ end, start }) =>
+					start >= targetCodeStart &&
+					end <= comment.start &&
+					text.startsWith('/*', start) &&
+					/^(?:eslint|oxlint)-(?:disable|enable)(?=\s|$)/.test(
+						getCommentText(text.slice(start, end))
+					)
+			) ||
 			(fallThroughOffsets.has(targetCodeStart) &&
 				(FALL_THROUGH_PATTERN.test(directive) ||
 					isAfterFallThrough(text, targetCodeStart, found)))
@@ -309,9 +343,15 @@ function hasOpenBracket(text: string): boolean {
 	let depth = 0;
 	let quote: string | undefined;
 
-	for (const character of text) {
+	for (let index = 0; index < text.length; index += 1) {
+		const character = text[index];
+
 		if (quote) {
-			quote = character === quote ? undefined : quote;
+			if (character === '\\') {
+				index += 1;
+			} else if (character === quote) {
+				quote = undefined;
+			}
 		} else if (character === '"' || character === "'") {
 			quote = character;
 		} else if (character === '[' || character === '{') {
@@ -363,7 +403,8 @@ function getPreviousLineStart(text: string, lineStart: number): number {
 export function findDirectiveAbove(
 	text: string,
 	lineStart: number,
-	found: FoundComments
+	found: FoundComments,
+	matchesDirective = isNextLineDirective
 ): TextRange | undefined {
 	const previousLineStart = getPreviousLineStart(text, lineStart);
 	const followsSuppression = isBelowPhysicalSuppression(text, lineStart);
@@ -372,22 +413,37 @@ export function findDirectiveAbove(
 		({ end, start }) =>
 			end >= previousLineStart &&
 			end < lineStart &&
-			(followsSuppression || isNextLineDirective(text.slice(start, end)))
+			(followsSuppression || matchesDirective(text.slice(start, end)))
 	);
 }
 
 /**
- * Checks whether the previous physical line carries a next-line suppression.
+ * Checks the preceding physical lines for a next-line suppression.
  */
 export function isBelowPhysicalSuppression(
 	text: string,
-	lineStart: number
+	lineStart: number,
+	endOfLine?: ParserOptions['endOfLine']
 ): boolean {
-	return (
-		lineStart > 0 &&
-		hasPhysicalNextLineSuppression(
-			text.slice(getPreviousLineStart(text, lineStart), lineStart - 1)
-		)
+	if (lineStart === 0) {
+		return false;
+	}
+
+	const previousStart = getPreviousLineStart(text, lineStart);
+	const lineBeforeBlank =
+		endOfLine !== undefined &&
+		endOfLine !== 'crlf' &&
+		previousStart > 0 &&
+		previousStart === lineStart - 1
+			? text.slice(
+					getPreviousLineStart(text, previousStart),
+					previousStart - 1
+				)
+			: undefined;
+
+	return hasPhysicalNextLineSuppression(
+		text.slice(previousStart, lineStart - 1),
+		lineBeforeBlank
 	);
 }
 
@@ -441,9 +497,11 @@ function isNextLineDirective(comment: string): boolean {
 	const commentText = getCommentText(comment);
 
 	return (
-		FALL_THROUGH_PATTERN.test(commentText) ||
 		NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
-		TYPESCRIPT_SUPPRESSION_PATTERN.test(commentText)
+		hasTSLintNextLineDirective(comment) ||
+		(comment.startsWith('//')
+			? hasTypeScriptLineSuppression(comment)
+			: TYPESCRIPT_SUPPRESSION_PATTERN.test(commentText))
 	);
 }
 

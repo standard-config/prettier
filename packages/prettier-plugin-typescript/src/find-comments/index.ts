@@ -1,7 +1,9 @@
 import type { Options, ParserOptions, Printer } from 'prettier';
 import type { ParserName, TextRange } from '../types/index.d.ts';
+import { GITLEAKS_ALLOW_MARKER } from '@standard-config/utilities/constants';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { format, formatWithCursor, getSupportInfo } from 'prettier';
+import { hasSameLineLintDirective } from '../create-comment-syntax/index.ts';
 
 export type FoundComment = {
 	/**
@@ -25,9 +27,9 @@ export type FoundComment = {
 export type FoundComments = {
 	comments: FoundComment[];
 	/**
-	 * Offsets where ESLint checks for fall-through comments. These include each
-	 * `case` or `default` clause start and the closing brace of any block that
-	 * forms the whole clause body.
+	 * Offsets where linters look for fall-through comments. They check each
+	 * later clause’s start and the closing brace if the preceding clause
+	 * consists of one block.
 	 */
 	fallThroughOffsets: Set<number>;
 	/**
@@ -44,9 +46,10 @@ export type FoundComments = {
 	 */
 	jsxTextRanges: TextRange[];
 	/**
-	 * Start offsets of single-line comments printed at line ends.
+	 * Printed lines indexed by the source offset of the single-line comment at
+	 * the end of each line.
 	 */
-	lineEndStarts: Set<number>;
+	lineEndComments: Map<number, LineEndComment>;
 	/**
 	 * Ranges of strings, template text, and block comments, where inserted text
 	 * would become part of them.
@@ -54,8 +57,13 @@ export type FoundComments = {
 	textRanges: TextRange[];
 };
 
-type SwitchCase = {
-	consequent: Array<{ type: string }>;
+type LineEndComment = {
+	hasSameLineSuppression: boolean;
+	prefix: string;
+};
+
+type SwitchStatement = {
+	cases: Array<{ consequent: Array<{ type: string }> }>;
 };
 
 // Prettier handles pragmas, the cursor, and ranges outside the parser
@@ -102,7 +110,7 @@ export default async function findComments(
 			hasRewrittenLines: false,
 			jsxElementRanges,
 			jsxTextRanges,
-			lineEndStarts: new Set(),
+			lineEndComments: new Map(),
 			textRanges,
 		};
 	}
@@ -171,14 +179,15 @@ export default async function findComments(
 			hasRewrittenLines: false,
 			jsxElementRanges,
 			jsxTextRanges,
-			lineEndStarts: new Set(),
+			lineEndComments: new Map(),
 			textRanges,
 		};
 	}
 
 	const comments = new Map<number, FoundComment>();
-	const lineEndStarts = new Set<number>();
+	const lineEndComments = new Map<number, LineEndComment>();
 	let hasRewrittenLines = false;
+	let lastLintDirectiveEnd = -1;
 
 	for (const match of markedCode.matchAll(MARK_PATTERN)) {
 		const index = match[1]!
@@ -198,11 +207,22 @@ export default async function findComments(
 		const commentText = text.slice(comment.start, comment.end).trimEnd();
 		const printedEnd = match.index + match[0].length + commentText.length;
 
+		if (hasSameLineLintDirective(commentText)) {
+			lastLintDirectiveEnd = printedEnd;
+		}
+
 		if (
 			!commentText.includes('\n') &&
 			/^[ \t]*(?:\n|$)/.test(markedCode.slice(printedEnd))
 		) {
-			lineEndStarts.add(comment.start);
+			// Gitleaks reads the literal marker anywhere on the physical line
+			lineEndComments.set(comment.start, {
+				hasSameLineSuppression:
+					lastLintDirectiveEnd >= lineStart ||
+					linePrefix.includes(GITLEAKS_ALLOW_MARKER) ||
+					commentText.includes(GITLEAKS_ALLOW_MARKER),
+				prefix: linePrefix.trim(),
+			});
 		}
 
 		const sourcePrefix = text.slice(
@@ -239,7 +259,7 @@ export default async function findComments(
 		hasRewrittenLines,
 		jsxElementRanges,
 		jsxTextRanges,
-		lineEndStarts,
+		lineEndComments,
 		textRanges,
 	};
 }
@@ -294,7 +314,7 @@ function createMark(index: number): string {
 function collectNodes(
 	ast: unknown,
 	options: ParserOptions
-): Omit<FoundComments, 'comments' | 'hasRewrittenLines' | 'lineEndStarts'> {
+): Omit<FoundComments, 'comments' | 'hasRewrittenLines' | 'lineEndComments'> {
 	const fallThroughOffsets = new Set<number>();
 	const jsxElementRanges: TextRange[] = [];
 	const jsxTextRanges: TextRange[] = [];
@@ -313,9 +333,9 @@ function collectNodes(
 
 		const { type, value } = node as { type?: unknown; value?: unknown };
 
-		if (type === 'SwitchCase') {
+		if (type === 'SwitchStatement') {
 			addFallThroughOffsets(
-				node as SwitchCase,
+				node as SwitchStatement,
 				fallThroughOffsets,
 				options
 			);
@@ -357,20 +377,24 @@ function collectNodes(
 }
 
 /**
- * Adds the offsets of a `switch` clause and of the closing brace of a block
- * that forms its whole body.
+ * Adds offsets before later clauses and at the end of a block that forms the
+ * whole body of a clause with a successor.
  */
 function addFallThroughOffsets(
-	node: SwitchCase,
+	{ cases }: SwitchStatement,
 	offsets: Set<number>,
 	options: ParserOptions
 ): void {
-	const { consequent } = node;
+	for (const [index, clause] of cases.entries().drop(1)) {
+		offsets.add(options.locStart(clause));
+		const { consequent } = cases[index - 1]!;
 
-	offsets.add(options.locStart(node));
-
-	if (consequent.length === 1 && consequent[0]!.type === 'BlockStatement') {
-		offsets.add(options.locEnd(consequent[0]) - 1);
+		if (
+			consequent.length === 1 &&
+			consequent[0]!.type === 'BlockStatement'
+		) {
+			offsets.add(options.locEnd(consequent[0]) - 1);
+		}
 	}
 }
 
