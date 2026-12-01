@@ -22,7 +22,7 @@ Prettier selects `babel` explicitly for plain `<script>` blocks in Vue and HTML 
 
 The [**Oxc parser parity**](../AGENTS.md#plugins) rule preserves the formatting users get from Prettier’s built-in parsers. For example, `babel` keeps the parentheses in `/** @type {T} */ (obj.key) = value`. Using `@prettier/plugin-oxc` as the reference would drop them.
 
-The parser names `oxc` and `oxc-ts` matter even when the syntax tree stays the same. Prettier recognizes a fixed set of parser names when it selects the statements to format in a range. Its `estree` printer also checks the parser name when deciding which property keys to quote.
+The parser names `oxc` and `oxc-ts` matter even when the syntax tree stays the same. Prettier recognizes a fixed set of parser names when it selects the statements to format in a range. Its `estree` printer also checks the parser name when deciding which property keys to quote. When the JavaScript adapter delegates a Flow file to Babel, it must pass `babel-flow` to the printer as well. Otherwise the file can parse correctly but print different property quotes.
 
 Prettier’s printer reads the private `__contentEnd` field to locate the end of a statement’s content before its semicolon. The [statement-end cases](../packages/prettier-plugin-typescript/src/oxc-parity-cases/index.ts) compare comment placement and the text preserved by `prettier-ignore` across both parsers in a pair. The published config’s Prettier peer range starts at the oldest version verified with these private printer conventions.
 

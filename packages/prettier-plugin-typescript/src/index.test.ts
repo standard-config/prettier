@@ -1965,6 +1965,232 @@ test('formats comments in code blocks in Markdown', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('preserves invalid JavaScript class modifiers in Markdown code blocks', async () => {
+	const input = '```js\n@dec()\nabstract class Foo {}\n```\n';
+	const options = { parser: 'markdown', plugins: [pluginTypeScript] };
+
+	await expect(format(input, options)).resolves.toBe(input);
+});
+
+test('rejects TypeScript class modifiers in decorated JavaScript classes', async () => {
+	const options = { parser: 'oxc', plugins: [pluginTypeScript] };
+
+	await expect(
+		format('@dec abstract class Foo {}\n', options)
+	).rejects.toBeInstanceOf(SyntaxError);
+	await expect(
+		format('export @dec declare class Foo {}\n', options)
+	).rejects.toBeInstanceOf(SyntaxError);
+	await expect(
+		format('const foo = @dec() /* why */ abstract class {};\n', options)
+	).rejects.toBeInstanceOf(SyntaxError);
+	await expect(format('@dec class Foo {}\n', options)).resolves.toBe(
+		'@dec\nclass Foo {}\n'
+	);
+	await expect(
+		format('class Foo { abstract = "@foo"; }\n', options)
+	).resolves.toBe('class Foo {\n  abstract = "@foo";\n}\n');
+	await expect(
+		format('@dec abstract class Foo {}\n', { ...options, parser: 'oxc-ts' })
+	).resolves.toBe('@dec\nabstract class Foo {}\n');
+});
+
+test.each([
+	{
+		input: '// foo\n/* @flow */\nfoo = { bar: 1, "1": 2 };\n',
+		kind: 'a leading Flow pragma',
+	},
+	{
+		input: '#!/usr/bin/env node\n// @noflow\nconst foo /*: number */=1;\n',
+		kind: 'a noflow pragma after a shebang',
+	},
+	{
+		filepath: 'foo.js.flow',
+		input: 'const foo /*: number */=1;\n',
+		kind: 'a Flow filename',
+	},
+	{
+		input: 'const foo = "@flow";\nfoo = { bar: 1, "1": 2 };\n',
+		kind: 'a literal Flow mention',
+	},
+	{
+		input: '// @flow\n',
+		kind: 'a file containing only a Flow pragma',
+	},
+])('matches Babel for $kind', async ({ filepath, input }) => {
+	const options = {
+		filepath,
+		parser: 'oxc',
+		plugins: [pluginTypeScript],
+		quoteProps: 'consistent' as const,
+	};
+	const referenceOptions = { ...options, parser: 'babel' };
+
+	const expectedOutput = await format(input, referenceOptions);
+	const output = await format(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(
+		await format(expectedOutput, referenceOptions)
+	);
+});
+
+test.each(['all', 'none'] as const)(
+	'matches Babel comment placement around methods and directives in `%s` wrapping mode',
+	async (tsCommentWrap) => {
+		const input = `class Foo {
+  foo( // Comment 1
+    bar
+  ) {}
+}
+
+const foo = {
+  set bar
+  // Comment 2
+  (value) {}
+};
+
+function bar() // Comment 3
+{
+  "use strict";
+  return 1;
+}
+
+function baz() // Comment 4
+{
+  "use strict";
+}
+`;
+		const options = {
+			parser: 'oxc',
+			plugins: [pluginTypeScript],
+			tsCommentWrap,
+		};
+		const referenceOptions = { ...options, parser: 'babel' };
+
+		const expectedOutput = await format(input, referenceOptions);
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(
+			await format(expectedOutput, referenceOptions)
+		);
+	}
+);
+
+test.each(
+	[
+		{
+			context: 'an object property',
+			input: 'const foo = { bar :\n// Comment\n(baz?.qux) , quux : 3 };',
+			output: 'const foo = {\n  bar:\n    // Comment\n    baz?.qux,\n  quux: 3,\n};\n',
+			wrapped:
+				'const foo = {\n  bar:\n    // Comment\n    baz?.qux,\n  quux: 3,\n};\n',
+		},
+		{
+			context: 'unary negation',
+			input: 'const foo = !/* Comment */ bar?.baz;\n',
+			output: 'const foo = !(/* Comment */ bar?.baz);\n',
+			wrapped: 'const foo = !(/* Comment */ bar?.baz);\n',
+		},
+		{
+			context: 'a for-in loop',
+			input: 'for (const foo in // Comment\nbar?.baz) {}\n',
+			output: 'for (const foo in // Comment\nbar?.baz) {\n}\n',
+			wrapped: '// Comment\nfor (const foo in bar?.baz) {\n}\n',
+		},
+		{
+			context: 'a constructor call',
+			input: 'const foo = new /* Comment */ (bar?.baz)(qux);\n',
+			output: 'const foo = new /* Comment */ (bar?.baz)(qux);\n',
+			wrapped: 'const foo = new /* Comment */ (bar?.baz)(qux);\n',
+		},
+		{
+			context: 'optional calls and grouping',
+			input:
+				'const foo=baz.qux?.( /* Comment */ quux?.[0] ).corge;\n' +
+				'const bar=(baz?.qux)(quux).corge?.grault;\n',
+			output:
+				'const foo = baz.qux?.(/* Comment */ quux?.[0]).corge;\n' +
+				'const bar = (baz?.qux)(quux).corge?.grault;\n',
+			wrapped:
+				'const foo = baz.qux?.(/* Comment */ quux?.[0]).corge;\n' +
+				'const bar = (baz?.qux)(quux).corge?.grault;\n',
+		},
+		{
+			context: 'logical OR',
+			input: 'const foo = baz?.qux // Comment\n|| bar;\n',
+			output: 'const foo =\n  baz?.qux || // Comment\n  bar;\n',
+			wrapped: 'const foo =\n  // Comment\n  baz?.qux || bar;\n',
+		},
+		{
+			context: 'nullish coalescing',
+			input: 'const foo = baz?.qux // Comment\n?? bar;\n',
+			output: 'const foo =\n  baz?.qux ?? // Comment\n  bar;\n',
+			wrapped: 'const foo =\n  // Comment\n  baz?.qux ?? bar;\n',
+		},
+		{
+			context: 'addition',
+			input: 'const foo = baz?.qux.quux(corge)?.[grault] // Comment\n+ bar;\n',
+			output: 'const foo =\n  baz?.qux.quux(corge)?.[grault] + // Comment\n  bar;\n',
+			wrapped:
+				'const foo =\n  // Comment\n  baz?.qux.quux(corge)?.[grault] + bar;\n',
+		},
+		{
+			context: 'a doubly grouped chain',
+			input: 'const foo = ((baz?.qux)) // Comment\n|| bar;\n',
+			output: 'const foo =\n  baz?.qux || // Comment\n  bar;\n',
+			wrapped: 'const foo =\n  // Comment\n  baz?.qux || bar;\n',
+		},
+		{
+			context: 'a comment inside a group',
+			input: 'const foo = (baz?.qux // Comment\n) || bar;\n',
+			output: 'const foo =\n  baz?.qux || // Comment\n  bar;\n',
+			wrapped: 'const foo =\n  // Comment\n  baz?.qux || bar;\n',
+		},
+		{
+			context: 'a namespace export',
+			input: 'export /* Comment */ * as foo from "bar";\n',
+			output: 'export /* Comment */ * as foo from "bar";\n',
+			wrapped: 'export /* Comment */ * as foo from "bar";\n',
+		},
+	].flatMap(
+		({ context, input, output, wrapped }) =>
+			[
+				{ context, input, output: wrapped, tsCommentWrap: 'all' },
+				{ context, input, output, tsCommentWrap: 'none' },
+			] as const
+	)
+)(
+	'matches paired parser comment placement around $context in `$tsCommentWrap` wrapping mode',
+	async ({ input, output: expectedOutput, tsCommentWrap }) => {
+		const options = { plugins: [pluginTypeScript], tsCommentWrap };
+
+		const babelOptions = { ...options, parser: 'babel' };
+		const oxcOptions = { ...options, parser: 'oxc' };
+		const babelOutput = await format(input, babelOptions);
+		const oxcOutput = await format(input, oxcOptions);
+
+		expect(babelOutput).toBe(expectedOutput);
+		expect(oxcOutput).toBe(babelOutput);
+		const babelSecondPass = await format(babelOutput, babelOptions);
+		expect(babelSecondPass).toBe(babelOutput);
+		await expect(format(oxcOutput, oxcOptions)).resolves.toBe(
+			babelSecondPass
+		);
+
+		const tsOptions = { ...options, parser: 'typescript' };
+		const oxcTsOptions = { ...options, parser: 'oxc-ts' };
+		const tsOutput = await format(input, tsOptions);
+		const oxcTsOutput = await format(input, oxcTsOptions);
+
+		expect(oxcTsOutput).toBe(tsOutput);
+		await expect(format(oxcTsOutput, oxcTsOptions)).resolves.toBe(
+			await format(tsOutput, tsOptions)
+		);
+	}
+);
+
 test.each([
 	{
 		input: '<script>\n// foo bar baz qux quux corge\nfoo();\n</script>\n',

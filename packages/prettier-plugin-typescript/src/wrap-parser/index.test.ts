@@ -2,7 +2,7 @@ import type { Parser, ParserOptions } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import { printers as estreePrinters } from 'prettier/plugins/estree';
 import { expect, test } from 'vite-plus/test';
-import createParser from './index.ts';
+import wrapParser from './index.ts';
 
 const TEST_SHEBANG = '#!/usr/bin/env node\nfoo(  bar  )';
 
@@ -23,7 +23,7 @@ async function preprocess(
 	text: string,
 	options: ParserOptions = createOptions(text)
 ): Promise<string> {
-	const parser: Parser = createParser('babel', babelParsers.babel);
+	const parser: Parser = wrapParser('babel', babelParsers.babel);
 	const output = await parser.preprocess!(text, options);
 	return output;
 }
@@ -36,7 +36,7 @@ test('adds an empty line after a shebang', async () => {
 
 test('preserves the syntax error message and location when adding an empty line after a shebang', async () => {
 	const input = '#!/usr/bin/env node\nconst foo = ;\n';
-	const parser = createParser('babel', babelParsers.babel);
+	const parser = wrapParser('babel', babelParsers.babel);
 	const options = createOptions(input);
 	const errors: unknown[] = [];
 
@@ -83,7 +83,7 @@ test.each([
 ])(
 	'reports a parse failure in the edited code when the parser throws $kind',
 	async ({ error, suffix }) => {
-		const parser = createParser('babel', {
+		const parser = wrapParser('babel', {
 			...babelParsers.babel,
 			parse(text) {
 				if (text !== TEST_SHEBANG) {

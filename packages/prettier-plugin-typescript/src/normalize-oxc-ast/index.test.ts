@@ -76,6 +76,57 @@ test('replaces parenthesized expressions with the expression they hold', () => {
 	});
 });
 
+test('marks JavaScript optional chains through their unparenthesized calls and members', () => {
+	const [continued, grouped, nested] = getStatements(
+		normalize(
+			'foo?.bar(baz).qux;\n' +
+				'(foo?.bar)(baz).qux?.quux;\n' +
+				'foo.bar?.(baz?.[0]).qux;\n'
+		)
+	);
+
+	expect(continued!.expression).toMatchObject({
+		object: {
+			callee: { optional: true, type: 'OptionalMemberExpression' },
+			optional: false,
+			type: 'OptionalCallExpression',
+		},
+		optional: false,
+		type: 'OptionalMemberExpression',
+	});
+	expect(grouped!.expression).toMatchObject({
+		object: {
+			object: {
+				callee: {
+					extra: { parenthesized: true },
+					optional: true,
+					type: 'OptionalMemberExpression',
+				},
+				type: 'CallExpression',
+			},
+			type: 'MemberExpression',
+		},
+		optional: true,
+		type: 'OptionalMemberExpression',
+	});
+	expect(nested!.expression).toMatchObject({
+		object: {
+			arguments: [
+				{
+					computed: true,
+					optional: true,
+					type: 'OptionalMemberExpression',
+				},
+			],
+			callee: { type: 'MemberExpression' },
+			optional: true,
+			type: 'OptionalCallExpression',
+		},
+		optional: false,
+		type: 'OptionalMemberExpression',
+	});
+});
+
 test('keeps parenthesized expressions after type cast comments in JavaScript', () => {
 	const input = 'foo = /** @type {Bar} */ (baz);\n';
 

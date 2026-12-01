@@ -26,6 +26,11 @@ const CONTENT_END_TYPES = new Set([
 	'ThrowStatement',
 ]);
 
+const OPTIONAL_CHAIN_VISITOR_KEYS: Record<string, ReadonlyArray<string>> = {
+	OptionalCallExpression: visitorKeys.CallExpression!,
+	OptionalMemberExpression: visitorKeys.MemberExpression!,
+};
+
 const TYPE_CAST_PATTERN = /@(?:type|satisfies)\b/;
 
 /**
@@ -94,7 +99,9 @@ function visit(node: OxcNode, context: Context): OxcNode {
 		return visit(replacement, context);
 	}
 
-	for (const key of visitorKeys[node.type] ?? []) {
+	for (const key of visitorKeys[node.type] ??
+		OPTIONAL_CHAIN_VISITOR_KEYS[node.type] ??
+		[]) {
 		const child = node[key];
 
 		if (Array.isArray(child)) {
@@ -122,6 +129,21 @@ function enter(node: OxcNode, context: Context): OxcNode {
 	}
 
 	switch (node.type) {
+		case 'ChainExpression': {
+			if (context.language === 'ts') {
+				return node;
+			}
+
+			const expression = node.expression as OxcNode;
+			normalizeOptionalChain(expression);
+
+			if (node.extra) {
+				expression.extra = node.extra;
+			}
+
+			return expression;
+		}
+
 		case 'ParenthesizedExpression': {
 			if (follows(node, context.castCommentEnds, context.text)) {
 				return node;
@@ -165,6 +187,29 @@ function enter(node: OxcNode, context: Context): OxcNode {
 
 			return node;
 	}
+}
+
+/**
+ * Marks the optional part of a JavaScript member and call chain for Prettier.
+ * The chain starts at its first optional operation and stops at parentheses.
+ */
+function normalizeOptionalChain(node: OxcNode): boolean {
+	const isCall = node.type === 'CallExpression';
+
+	if (!isCall && node.type !== 'MemberExpression') {
+		return false;
+	}
+
+	const receiver = (isCall ? node.callee : node.object) as OxcNode;
+	const continuesChain = normalizeOptionalChain(receiver);
+
+	if (node.optional !== true && !continuesChain) {
+		return false;
+	}
+
+	node.type = isCall ? 'OptionalCallExpression' : 'OptionalMemberExpression';
+
+	return true;
 }
 
 /**

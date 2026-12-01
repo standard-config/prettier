@@ -4,7 +4,7 @@ import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginEstree from 'prettier/plugins/estree';
 import { parsers as typescriptParsers } from 'prettier/plugins/typescript';
 import createOxcParser from './create-oxc-parser/index.ts';
-import createParser from './create-parser/index.ts';
+import wrapParser from './wrap-parser/index.ts';
 
 const OXC_PARSER_NAMES: Partial<Record<string, ParserName>> = {
 	JavaScript: 'oxc',
@@ -50,10 +50,10 @@ export const options: Plugin['options'] = {
 };
 
 export const parsers: Plugin['parsers'] = {
-	'babel': createParser('babel', babelParsers.babel),
-	'oxc': createParser('oxc', createOxcParser('js')),
-	'oxc-ts': createParser('oxc-ts', createOxcParser('ts')),
-	'typescript': createParser('typescript', typescriptParsers.typescript),
+	'babel': wrapParser('babel', babelParsers.babel),
+	'oxc': wrapParser('oxc', createOxcParser('js')),
+	'oxc-ts': wrapParser('oxc-ts', createOxcParser('ts')),
+	'typescript': wrapParser('typescript', typescriptParsers.typescript),
 };
 
 export type { PluginOptions };

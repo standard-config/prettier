@@ -12,12 +12,11 @@ import {
 import wrapComments from '../wrap-comments/index.ts';
 
 /**
- * Creates a parser that defers to the prior compatible parser before the
- * supplied base parser. After earlier plugins preprocess the source, it reflows
- * comments and separates the shebang before parsing. For invalid input, it
- * preserves the wrapped parser’s syntax error.
+ * Wraps a base parser and gives a compatible prior parser precedence. It
+ * reflows comments and separates the shebang after earlier preprocessing. For
+ * invalid input, it preserves the syntax error from the prior or base parser.
  */
-export default function createParser(
+export default function wrapParser(
 	name: ParserName,
 	baseParser: Parser
 ): Parser {
