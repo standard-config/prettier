@@ -13,13 +13,14 @@ test('returns a Prettier config', () => {
 	expectTypeOf(transformConfig).returns.toEqualTypeOf<PrettierConfig>();
 });
 
-test('returns an empty config for an empty input', () => {
-	expect(transformConfig({})).toStrictEqual({});
+test('registers shipped options with no global `plugins` list', () => {
+	expect(transformConfig({})).toStrictEqual({ plugins: [OPTIONS_PLUGIN] });
 });
 
 test('keeps `overrides` set to `undefined`', () => {
 	expect(transformConfig({ overrides: undefined })).toStrictEqual({
 		overrides: undefined,
+		plugins: [OPTIONS_PLUGIN],
 	});
 });
 
@@ -48,6 +49,7 @@ test('doesn’t mutate the input config', () => {
 	expect(result).toStrictEqual({
 		jsonSortOrder: prioritizeKeys('name', 'version'),
 		plugins: [
+			OPTIONS_PLUGIN,
 			expect.stringContaining('node_modules'),
 			'prettier-plugin-foo',
 		],
@@ -92,6 +94,7 @@ test('resolves `jsonSortOrder` to a Prettier-compatible format', () => {
 
 	expect(result).toStrictEqual({
 		jsonSortOrder: prioritizeKeys('$schema'),
+		plugins: [OPTIONS_PLUGIN],
 		overrides: [
 			{
 				files: ['*.json'],
@@ -134,6 +137,7 @@ test('resolves `plugins` to a Prettier-compatible format', () => {
 
 	expect(transformConfig(config)).toStrictEqual({
 		plugins: [
+			OPTIONS_PLUGIN,
 			expect.stringContaining('node_modules'),
 			'prettier-plugin-foo',
 		],
@@ -152,8 +156,10 @@ test('resolves `plugins` to a Prettier-compatible format', () => {
 	});
 });
 
-test('keeps empty `plugins` lists', () => {
-	expect(transformConfig({ plugins: [] })).toStrictEqual({ plugins: [] });
+test('registers shipped options with an empty global `plugins` list', () => {
+	expect(transformConfig({ plugins: [] })).toStrictEqual({
+		plugins: [OPTIONS_PLUGIN],
+	});
 });
 
 test('keeps plugin objects as provided', () => {
@@ -161,8 +167,8 @@ test('keeps plugin objects as provided', () => {
 
 	const result = transformConfig({ plugins: [plugin] });
 
-	expect(result.plugins).toHaveLength(1);
-	expect(result.plugins?.[0]).toBe(plugin);
+	expect(result.plugins).toHaveLength(2);
+	expect(result.plugins?.[1]).toBe(plugin);
 });
 
 test('prepends only option definitions in overrides that set `plugins`', () => {
@@ -176,6 +182,12 @@ test('prepends only option definitions in overrides that set `plugins`', () => {
 				},
 			},
 			{
+				files: ['*.jsonc'],
+				options: {
+					plugins: undefined,
+				},
+			},
+			{
 				files: ['*.yaml'],
 				options: {
 					tabWidth: 2,
@@ -185,10 +197,16 @@ test('prepends only option definitions in overrides that set `plugins`', () => {
 	} as const satisfies StandardConfig;
 
 	expect(transformConfig(config)).toStrictEqual({
-		plugins: ['prettier-plugin-foo'],
+		plugins: [OPTIONS_PLUGIN, 'prettier-plugin-foo'],
 		overrides: [
 			{
 				files: ['*.json'],
+				options: {
+					plugins: [OPTIONS_PLUGIN],
+				},
+			},
+			{
+				files: ['*.jsonc'],
 				options: {
 					plugins: [OPTIONS_PLUGIN],
 				},
@@ -206,7 +224,7 @@ test('prepends only option definitions in overrides that set `plugins`', () => {
 test('resolves `prettier-plugin-shell` to the bundled plugin', () => {
 	expect(
 		transformConfig({ plugins: ['prettier-plugin-shell'] })
-	).toStrictEqual({ plugins: [pluginShell] });
+	).toStrictEqual({ plugins: [OPTIONS_PLUGIN, pluginShell] });
 });
 
 test('normalizes `jsonSortOrder` arrays on config and overrides', () => {
@@ -224,6 +242,7 @@ test('normalizes `jsonSortOrder` arrays on config and overrides', () => {
 
 	expect(transformConfig(config)).toStrictEqual({
 		jsonSortOrder: prioritizeKeys('name', 'version'),
+		plugins: [OPTIONS_PLUGIN],
 		overrides: [
 			{
 				files: ['*.json'],

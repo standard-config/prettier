@@ -1,4 +1,3 @@
-import type { PrettierPlugins } from '@standard-config/utilities/types';
 import type {
 	Plugin,
 	Config as PrettierConfig,
@@ -29,8 +28,7 @@ const PLUGINS = new Map([
 ]);
 
 /**
- * Declares the shipped plugins’ options so an override can replace the plugin
- * list without losing option definitions or inheriting parsers and printers.
+ * Registers shipped options independently of their parsers and printers.
  */
 const OPTIONS_PLUGIN = { options: {} } satisfies Plugin;
 
@@ -44,28 +42,25 @@ for (const { options } of PLUGINS.values()) {
 export default function transformConfig(
 	config: StandardConfig
 ): PrettierConfig {
-	const { overrides } = config;
+	const { plugins = [], overrides } = config;
 
 	return {
-		...transformOptions(config),
+		...transformOptions({ ...config, plugins }),
 		...(overrides && {
 			/* oxlint-disable-next-line oxc/no-map-spread */
 			overrides: overrides.map((override) => ({
 				...override,
-				options: transformOptions(override.options, [OPTIONS_PLUGIN]),
+				options: transformOptions(override.options),
 			})),
 		}),
 	};
 }
 
 /**
- * Converts options to a Prettier-compatible format. Prepends `fallbackPlugins`
- * to any `plugins` list so its plugins can override the fallback declarations.
+ * Converts options to a Prettier-compatible format. Active plugins take
+ * precedence over the fallback option declarations.
  */
-function transformOptions(
-	options: StandardOptions,
-	fallbackPlugins: PrettierPlugins = []
-): PrettierOptions {
+function transformOptions(options: StandardOptions): PrettierOptions {
 	const { plugins, jsonSortOrder } = options;
 
 	return {
@@ -73,10 +68,10 @@ function transformOptions(
 		...(jsonSortOrder !== undefined && {
 			jsonSortOrder: transformJSONSortOrder(jsonSortOrder),
 		}),
-		...(plugins && {
+		...('plugins' in options && {
 			plugins: [
-				...fallbackPlugins,
-				...plugins.map((plugin) =>
+				OPTIONS_PLUGIN,
+				...(plugins ?? []).map((plugin) =>
 					typeof plugin === 'string'
 						? (PLUGINS.get(plugin)?.plugin ?? plugin)
 						: plugin

@@ -9,6 +9,7 @@ import { expect, test } from 'vite-plus/test';
 const PRETTIER_BIN = fileURLToPath(
 	import.meta.resolve('prettier/bin/prettier.cjs')
 );
+const TEST_TYPESCRIPT = 'const foo: number = 1;\n';
 const TEST_YAML = '{ foo: bar }\n';
 const execFileAsync = promisify(execFile);
 
@@ -62,27 +63,44 @@ test.each([
 	}
 );
 
-test.each(['foo.json', 'package.json'])(
-	'recognizes options from inactive shipped plugins when formatting `%s`',
-	async (filepath) => {
+test.each([
+	{
+		filepath: 'foo.json',
+		input: '{"name":"foo"}',
+		output: '{\n\t"name": "foo"\n}\n',
+	},
+	{
+		filepath: 'foo.ts',
+		input: 'const foo:number=1',
+		output: TEST_TYPESCRIPT,
+	},
+	{
+		filepath: 'package.json',
+		input: '{"name":"foo"}',
+		output: '{\n\t"name": "foo"\n}\n',
+	},
+])(
+	'recognizes options from inactive shipped plugins when formatting `$filepath`',
+	async ({ filepath, input, output: expectedOutput }) => {
 		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
 		writeConfig(directory.path, {
 			htmlFragmentPrintWidth: 40,
 			jsonSortArrays: true,
+			jsonSortOrder: ['name'],
 			packageIgnoreSort: ['foo'],
 			shUseTabs: false,
 			tsCommentWrap: 'none',
 			yamlCollectionStyle: 'block',
 		});
 		const path = join(directory.path, filepath);
-		const input = '{"name":"foo"}';
 
 		const { stderr, stdout } = await runPrettier(path, input);
 
 		expect(stderr).toBe('');
-		expect(stdout).toBe('{\n\t"name": "foo"\n}\n');
-		const { stdout: secondPass } = await runPrettier(path, stdout);
-		expect(secondPass).toBe(stdout);
+		expect(stdout).toBe(expectedOutput);
+		const secondPass = await runPrettier(path, stdout);
+		expect(secondPass.stdout).toBe(stdout);
+		expect(secondPass.stderr).toBe('');
 	}
 );
 
@@ -106,28 +124,45 @@ test('recognizes shipped options and warns about unknown options with an empty r
 	expect(stdout).toBe(TEST_YAML);
 });
 
-test('uses the option declaration from a plugin resolved relative to the consumer config', async () => {
-	using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
-	writeFileSync(
-		join(directory.path, 'foo.mjs'),
-		`
+test.each([
+	{
+		filepath: 'foo.ts',
+		input: TEST_TYPESCRIPT,
+		options: { plugins: ['./foo.mjs'], yamlCollectionStyle: 'foo' },
+	},
+	{
+		filepath: 'foo.yaml',
+		input: TEST_YAML,
+		options: {
+			overrides: [
+				{
+					files: ['foo.yaml'],
+					options: {
+						plugins: ['./foo.mjs'],
+						yamlCollectionStyle: 'foo',
+					},
+				},
+			],
+		},
+	},
+])(
+	'uses the option declaration from a plugin resolved relative to the consumer config when formatting `$filepath`',
+	async ({ filepath, input, options }) => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeFileSync(
+			join(directory.path, 'foo.mjs'),
+			`
 export const options = {
 	yamlCollectionStyle: { category: 'YAML', type: 'choice', choices: [{ value: 'foo' }] },
 };
 `
-	);
-	writeConfig(directory.path, {
-		overrides: [
-			{
-				files: ['foo.yaml'],
-				options: { plugins: ['./foo.mjs'], yamlCollectionStyle: 'foo' },
-			},
-		],
-	});
-	const path = join(directory.path, 'foo.yaml');
+		);
+		writeConfig(directory.path, options);
+		const path = join(directory.path, filepath);
 
-	const { stderr, stdout } = await runPrettier(path, TEST_YAML);
+		const { stderr, stdout } = await runPrettier(path, input);
 
-	expect(stderr).toBe('');
-	expect(stdout).toBe(TEST_YAML);
-});
+		expect(stderr).toBe('');
+		expect(stdout).toBe(input);
+	}
+);
