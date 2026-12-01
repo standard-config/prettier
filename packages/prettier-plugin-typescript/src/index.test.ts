@@ -670,6 +670,48 @@ test('keeps comments around other tools’ directives in place', async () => {
 });
 
 test.each(OXC_PARSER_NAMES)(
+	'keeps punctuation next to inline tags at the start of JSDoc tag text with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * @see {@link A}, {@link B}
+ * @deprecated {@link Other}.
+ * @returns {@link C}.
+ * @param {{label: string}} [foo] - See {@link D}, then
+ *     use the label.
+ */
+export function bar(foo) {}
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 65 };
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+
+		const output = await format(input, options);
+		const referenceOutput = await format(input, reference);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * @see {@link A}, {@link B}
+ *
+ * @deprecated {@link Other}.
+ *
+ * @returns {@link C}.
+ *
+ * @param {{label: string}} [foo] - See {@link D}, then use the
+ *     label.
+ */
+export function bar(foo) {}
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(output).toBe(referenceOutput);
+		await expect(format(referenceOutput, reference)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
 	'keeps an empty comment covered by a TSLint enable-next-line directive with the `%s` parser',
 	async (parser) => {
 		const input = `// tslint:disable:no-console
@@ -3735,6 +3777,1183 @@ qux();
 );
 
 test.each(OXC_PARSER_NAMES)(
+	'keeps code spans on one line when backslashes precede backticks with the `%s` parser',
+	async (parser) => {
+		const input = `// foo \\\` bar \`baz qux quux corge\` grault garply waldo fred
+foo();
+
+// foo \\\\\`\`bar baz \`qux\` quux corge\\\`\` grault garply waldo fred
+bar();
+
+// foo \`\`\` \\\\\\\`\`bar baz \\\`\`qux quux corge\` grault garply waldo fred
+baz();
+
+// foo bar baz qux quux corge grault garply waldo fred
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 28 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+		const referenceOutput = await format(input, referenceOptions);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// foo \\\` bar
+// \`baz qux quux corge\`
+// grault garply waldo fred
+foo();
+
+// foo
+// \\\\\`\`bar baz \`qux\` quux corge\\\`\`
+// grault garply waldo fred
+bar();
+
+// foo \`\`\`
+// \\\\\\\`\`bar baz \\\`\`qux quux corge\`
+// grault garply waldo fred
+baz();
+
+// foo bar baz qux quux
+// corge grault garply waldo
+// fred
+qux();
+`);
+		expect(output).toBe(referenceOutput);
+		const secondPass = format(output, options);
+		await expect(secondPass).resolves.toBe(output);
+		await expect(secondPass).resolves.toBe(
+			await format(referenceOutput, referenceOptions)
+		);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'distinguishes JSDoc pipes inside and outside code spans near escaped backticks with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * \\\` foo | bar \`baz\` qux quux corge grault garply
+ */
+foo();
+
+/**
+ * foo \\\`\`bar baz | qux quux corge\\\` grault garply waldo fred
+ */
+bar();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 28 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+		const referenceOutput = await format(input, referenceOptions);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * \\\` foo | bar \`baz\` qux quux corge grault garply
+ */
+foo();
+
+/**
+ * foo
+ * \\\`\`bar baz | qux quux corge\\\`
+ * grault garply waldo fred
+ */
+bar();
+`);
+		expect(output).toBe(referenceOutput);
+		const secondPass = format(output, options);
+		await expect(secondPass).resolves.toBe(output);
+		await expect(secondPass).resolves.toBe(
+			await format(referenceOutput, referenceOptions)
+		);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves multi-line code spans that touch JSDoc pipe rows with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * foo \\\`\`bar  baz\`\`
+ * qux\` | quux
+ * Ordinary words still wrap across comment lines
+ */
+foo();
+
+/**
+ * foo | \`bar
+ * baz  qux\` quux
+ * Ordinary words still wrap across comment lines
+ */
+bar();
+
+/**
+ * foo \`bar\` | baz
+ * qux \`quux  corge
+ * grault\` garply waldo fred
+ * Ordinary words still wrap across comment lines
+ */
+baz();
+
+/**
+ * @remarks foo | \`bar
+ *     baz  qux\` quux
+ *
+ *     Ordinary words following the example should wrap to the configured width.
+ * @returns Ordinary words still wrap across comment lines
+ */
+qux();
+
+/**
+ * @remarks
+ * Use \`foo  bar
+ * baz\` | qux
+ *
+ * Ordinary words following the example should wrap to the configured width.
+ */
+quux();
+
+/**
+ * @remarks foo
+ *
+ *     Ordinary words preceding the example should wrap to the configured width.
+ *
+ *     Use \`foo  bar
+ *     baz\` | qux
+ */
+corge();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * foo \\\`\`bar  baz\`\`
+ * qux\` | quux
+ * Ordinary words still wrap
+ * across comment lines
+ */
+foo();
+
+/**
+ * foo | \`bar
+ * baz  qux\` quux
+ * Ordinary words still wrap
+ * across comment lines
+ */
+bar();
+
+/**
+ * foo \`bar\` | baz
+ * qux \`quux  corge grault\`
+ * garply waldo fred Ordinary
+ * words still wrap across
+ * comment lines
+ */
+baz();
+
+/**
+ * @remarks foo | \`bar baz  qux\`
+ *     quux
+ *
+ *     Ordinary words following
+ *     the example should wrap
+ *     to the configured width.
+ *
+ * @returns Ordinary words still
+ *     wrap across comment lines
+ */
+qux();
+
+/**
+ * @remarks
+ * Use \`foo  bar
+ * baz\` | qux
+ *
+ * Ordinary words following the
+ * example should wrap to the
+ * configured width.
+ */
+quux();
+
+/**
+ * @remarks foo
+ *
+ *     Ordinary words preceding
+ *     the example should wrap
+ *     to the configured width.
+ *
+ *     Use \`foo  bar
+ *     baz\` | qux
+ */
+corge();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves code spans that share a line with a span crossing a JSDoc pipe row with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * foo \`bar  baz
+ * qux\` quux \`corge
+ * grault\` | garply
+ * Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * @remarks
+ * foo | \`bar
+ * baz\` qux \`quux
+ * corge  grault\` garply
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+bar();
+
+/**
+ * @remarks foo \`bar  baz
+ *     qux\` | quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+baz();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * foo \`bar  baz
+ * qux\` quux \`corge
+ * grault\` | garply
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+foo();
+
+/**
+ * @remarks
+ * foo | \`bar
+ * baz\` qux \`quux
+ * corge  grault\` garply
+ *
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+bar();
+
+/**
+ * @remarks foo \`bar  baz
+ *     qux\` | quux
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+baz();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'keeps the first blank line inside a JSDoc tag fence with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * @returns \`\`\`ts
+ *
+ * foo();
+ */
+export const foo = 1;
+`;
+		const options = { parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * @returns \`\`\`ts
+ *
+ *     foo();
+ */
+export const foo = 1;
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'wraps JSDoc tag text and separate list items near code spans and pipes with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * @param {string | number} foo Pass a value such as \`bar
+ *     baz\` to the function and it will return the normalized value.
+ */
+function baz(foo) {}
+
+/**
+ * - foo bar baz qux quux corge grault garply waldo \`fred
+ * - plugh\` | xyzzy
+ * - Use \`foo  bar
+ *   baz\` | qux
+ * - Ordinary prose can still wrap in its own list item.
+ */
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * @param {string | number} foo Pass a
+ *     value such as \`bar baz\` to the
+ *     function and it will return the
+ *     normalized value.
+ */
+function baz(foo) {}
+
+/**
+ * - foo bar baz qux quux corge grault
+ *   garply waldo \`fred
+ * - plugh\` | xyzzy
+ * - Use \`foo  bar
+ *   baz\` | qux
+ * - Ordinary prose can still wrap in
+ *   its own list item.
+ */
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'keeps JSDoc tag lists separate from heading text beside preserved code spans with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * @returns some ordinary words here
+ * 1. a genuinely longer list item
+ * foo \`a  b
+ * foo | bar\`
+ */
+foo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * @returns some ordinary
+ *     words here
+ *     1. a genuinely
+ *        longer list
+ *        item
+ * foo \`a  b
+ * foo | bar\`
+ */
+foo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves code spans across JSDoc tag quote continuations with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * @returns hi
+ *     > quote \`span
+ *     foo    bar\`
+ */
+function foo(foo) {}
+
+/**
+ * @returns some ordinary words here
+ *     > outer
+ *     > >inner \`span
+ *     foo    bar\`
+ *
+ *     Ordinary prose still wraps here.
+ */
+function bar(bar) {}
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * @returns hi
+ *     > quote \`span
+ *     foo    bar\`
+ */
+function foo(foo) {}
+
+/**
+ * @returns some ordinary
+ *     words here
+ *     > outer
+ *     > >inner \`span
+ *     foo    bar\`
+ *
+ *     Ordinary prose
+ *     still wraps here.
+ */
+function bar(bar) {}
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'reflows JSDoc without breaking paragraphs at list and quote markers with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * foo \`bar  baz
+ * 2. qux\` quux
+ * corge grault garply waldo fred
+ */
+foo();
+
+/**
+ * foo \`bar  baz
+ * 10) qux\` quux
+ *
+ * foo \`bar  baz
+ * 1234567890. qux\` quux
+ */
+bar();
+
+/**
+ * foo \`bar  baz
+ * +
+ * qux\` quux
+ *
+ * foo \`bar  baz
+ * 1.
+ * qux\` quux
+ *
+ * foo bar
+ * *
+ * baz qux
+ *
+ * foo | \`bar
+ * 2. baz\` qux
+ */
+baz();
+
+/**
+ * foo bar
+ * 01) baz
+ * 2) qux quux corge grault garply waldo
+ * 3)
+ *
+ * 4. fred
+ *
+ * +
+ * plugh
+ */
+qux();
+
+/**
+ * foo bar
+ * -
+ * baz qux
+ */
+quux();
+
+/**
+ * > foo \`bar
+ * baz  qux\` quux
+ *
+ * > > foo \`bar
+ * > baz
+ * qux  quux\` corge
+ *
+ * foo \`bar  baz
+ * > qux\` quux
+ *
+ * > foo \`bar
+ *
+ * baz  qux\` quux
+ *
+ * > foo
+ * baz  \`qux
+ * > > quux\` corge
+ *
+ * > foo
+ * bar
+ * 2. baz qux quux corge grault garply waldo
+ *
+ * >
+ * foo \`bar  baz
+ * 2. qux\` quux
+ */
+corge();
+
+/**
+ * foo \`bar  baz
+ * 2. ~~~ qux\` quux
+ * @remarks foo bar baz qux quux corge grault garply
+ */
+grault();
+
+/**
+ * - ~~~
+ *   foo  bar
+ *   ~~~
+ *
+ * foo bar baz qux quux corge grault garply
+ */
+garply();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 36 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * foo \`bar  baz 2. qux\` quux corge
+ * grault garply waldo fred
+ */
+foo();
+
+/**
+ * foo \`bar  baz 10) qux\` quux
+ *
+ * foo \`bar  baz 1234567890. qux\`
+ * quux
+ */
+bar();
+
+/**
+ * foo \`bar  baz + qux\` quux
+ *
+ * foo \`bar  baz 1. qux\` quux
+ *
+ * foo bar * baz qux
+ *
+ * foo | \`bar
+ * 2. baz\` qux
+ */
+baz();
+
+/**
+ * foo bar
+ * 01) baz
+ * 2) qux quux corge grault garply
+ *    waldo
+ * 3)
+ *
+ * 4. fred
+ *
+ * +
+ * plugh
+ */
+qux();
+
+/**
+ * foo bar
+ * -
+ * baz qux
+ */
+quux();
+
+/**
+ * > foo \`bar
+ * baz  qux\` quux
+ *
+ * > > foo \`bar
+ * > baz
+ * qux  quux\` corge
+ *
+ * foo \`bar baz
+ * > qux\` quux
+ *
+ * > foo \`bar
+ *
+ * baz qux\` quux
+ *
+ * > foo
+ * baz \`qux
+ * > > quux\` corge
+ *
+ * > foo
+ * bar
+ * 2. baz qux quux corge grault
+ *    garply waldo
+ *
+ * >
+ * foo \`bar  baz 2. qux\` quux
+ */
+corge();
+
+/**
+ * foo \`bar  baz 2. ~~~ qux\` quux
+ *
+ * @remarks foo bar baz qux quux
+ *     corge grault garply
+ */
+grault();
+
+/**
+ * - ~~~
+ *   foo  bar
+ *   ~~~
+ *
+ * foo bar baz qux quux corge grault
+ * garply
+ */
+garply();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves multi-line code spans across JSDoc indentation outside list continuations with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * Ordinary words still wrap across comment lines.
+ *
+ * foo \`bar  baz
+ *     qux\` quux
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * - foo \`bar  baz
+ *   qux\` quux corge grault garply waldo
+ */
+bar();
+
+/**
+ * @remarks foo
+ *
+ *     foo \`bar  baz
+ *       qux\` quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+baz();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * Ordinary words still wrap
+ * across comment lines.
+ *
+ * foo \`bar  baz
+ *     qux\` quux
+ *
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+foo();
+
+/**
+ * - foo \`bar  baz qux\` quux
+ *   corge grault garply waldo
+ */
+bar();
+
+/**
+ * @remarks foo
+ *
+ *     foo \`bar  baz
+ *       qux\` quux
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+baz();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves multi-line JSDoc code spans across CSpell settings and suppressed lines with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * - foo \`bar  baz
+ *   qux\` quux cspell:disable-line
+ *   Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * cspell:disable-next-line
+ * foo \`bar
+ * baz  qux\` quux
+ */
+bar();
+
+/** foo \`bar cspell:ignoreRegExp /foo  bar/
+ * baz  qux\` quux
+ */
+baz();
+
+/**
+ * foo \`bar  baz
+ * cspell:disable-next-line
+ * qux\` quux */
+qux();
+
+/**
+ * @remarks foo \`bar  baz
+ *     qux\` quux cspell:disable-line
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+quux();
+
+// cspell:disable-next-line
+
+/** foo \`bar
+ * baz  qux\` quux
+ */
+corge();
+
+// cspell:disable-next-line
+/** @remarks foo \`bar
+ *     baz  qux\` quux
+ */
+grault();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * - foo \`bar  baz
+ *   qux\` quux cspell:disable-line
+ *   Ordinary words still wrap
+ *   across comment lines.
+ */
+foo();
+
+/**
+ * cspell:disable-next-line
+ * foo \`bar
+ * baz  qux\` quux
+ */
+bar();
+
+/** foo \`bar cspell:ignoreRegExp /foo  bar/
+ * baz  qux\` quux
+ */
+baz();
+
+/**
+ * foo \`bar  baz
+ * cspell:disable-next-line
+ * qux\` quux */
+qux();
+
+/**
+ * @remarks foo \`bar  baz
+ *     qux\` quux cspell:disable-line
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+quux();
+
+// cspell:disable-next-line
+
+/** foo \`bar
+ * baz  qux\` quux
+ */
+corge();
+
+// cspell:disable-next-line
+/** @remarks foo \`bar
+ *     baz  qux\` quux
+ */
+grault();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves JSDoc code spans across TruffleHog suppression lines with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * Ordinary words still wrap across comment lines.
+ *
+ * foo \`bar  baz
+ * qux\` trufflehog:ignore
+ */
+foo();
+
+/** foo \`bar trufflehog:ignore
+ * baz  qux\` quux
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+bar();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * Ordinary words still wrap
+ * across comment lines.
+ *
+ * foo \`bar  baz
+ * qux\` trufflehog:ignore
+ */
+foo();
+
+/** foo \`bar trufflehog:ignore
+ * baz  qux\` quux
+ *
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+bar();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves JSDoc code spans across Codespell markers and covered lines with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * foo \`bar  baz
+ * qux\` # codespell:ignore-next-line wrod
+ * wrod
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * codespell:ignore-next-line wrod
+ * foo \`bar wrod
+ * baz  qux\` quux
+ */
+bar();
+
+/**
+ * foo \`bar  baz
+ * quux # codespell:ignore-next-line wrod
+ * qux\` wrod */
+baz();
+
+// codespell:ignore-next-line wrod
+/** @remarks foo \`bar wrod
+ *     baz  qux\` quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * foo \`bar  baz
+ * qux\` # codespell:ignore-next-line wrod
+ * wrod
+ *
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+foo();
+
+/**
+ * codespell:ignore-next-line wrod
+ * foo \`bar wrod
+ * baz  qux\` quux
+ */
+bar();
+
+/**
+ * foo \`bar  baz
+ * quux # codespell:ignore-next-line wrod
+ * qux\` wrod */
+baz();
+
+// codespell:ignore-next-line wrod
+/** @remarks foo \`bar wrod
+ *     baz  qux\` quux
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves JSDoc code spans where joining lines would create a CSpell directive with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * foo \`bar  baz cspell:
+ * words qux\` quux
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * @remarks foo
+ *
+ *     foo \`bar  baz cspell:
+ *     words qux\` quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+bar();
+
+/**
+ * @remarks foo \`bar  baz cspell:
+ *     words qux\` quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+baz();
+
+/**
+ * - foo \`bar  baz cspell:
+ *   words qux\` quux
+ * - Ordinary words still wrap across comment lines.
+ */
+qux();
+
+/*
+ * foo \`bar  baz
+ * qux\` | quux
+ *
+ * foo \`bar  baz
+ * qux\` quux corge grault garply waldo
+ */
+quux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * foo \`bar  baz cspell:
+ * words qux\` quux
+ *
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+foo();
+
+/**
+ * @remarks foo
+ *
+ *     foo \`bar  baz cspell:
+ *     words qux\` quux
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+bar();
+
+/**
+ * @remarks foo \`bar  baz cspell:
+ *     words qux\` quux
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+baz();
+
+/**
+ * - foo \`bar  baz cspell:
+ *   words qux\` quux
+ * - Ordinary words still wrap
+ *   across comment lines.
+ */
+qux();
+
+/*
+ * foo \`bar  baz
+ * qux\` | quux
+ *
+ * foo \`bar  baz qux\` quux corge
+ * grault garply waldo
+ */
+quux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
 	'keeps wrapping from creating source-map, source URL, and debug ID directives with the `%s` parser',
 	async (parser) => {
 		const input = `// foo  bar baz #sourceMappingURL\t= foo.js.map
@@ -4260,6 +5479,348 @@ bar(); /* eslint-enable no-warning-comments */ // TODO: fix this
 		expect(output)
 			.toBe(`${preserved}// Plain prose can still move to a line of its own.
 baz();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'wraps line prose without creating blockquotes or headings with the `%s` parser',
+	async (parser) => {
+		const markup = `// ## Actual heading
+// > Actual quote
+baz();
+`;
+		const input = `// When a value is strictly > 0 it stays positive and continues cleanly across lines here
+foo();
+
+// When a heading marker is ## foo it stays inline and continues cleanly across lines here
+bar();
+
+${markup}`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 27 };
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// When a value is strictly >
+// 0 it stays positive and
+// continues cleanly across
+// lines here
+foo();
+
+// When a heading marker is ##
+// foo it stays inline and
+// continues cleanly across
+// lines here
+bar();
+
+${markup}`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, reference)).resolves.toBe(output);
+		await expect(format(output, reference)).resolves.toBe(output);
+	}
+);
+
+test.each(JAVASCRIPT_PARSER_NAMES)(
+	'joins plain block comment lines with trailing spaces with the `%s` parser',
+	async (parser) => {
+		const plain = `/*
+ * First line${'  '}
+ * Second line
+ */
+foo();
+
+/*
+ * - First line${'  '}
+ *   Second line
+ */
+bar();
+
+`;
+		const doc = `/**
+ * First line${'  '}
+ * Second line
+ */
+baz();
+`;
+		const input = plain + doc;
+		const options = { parser, plugins: [pluginTypeScript] };
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+		const expectedWithoutWrapping = plain.replaceAll('  \n', '\n') + doc;
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expectedWithoutWrapping);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(expectedWithoutWrapping);
+		expect(output).toBe(`/*
+ * First line Second line
+ */
+foo();
+
+/*
+ * - First line Second line
+ */
+bar();
+
+${doc}`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, reference)).resolves.toBe(output);
+		await expect(format(output, reference)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves Markdown blocks and hard breaks in JSDoc with the `%s` parser',
+	async (parser) => {
+		const preserved = `/**
+ * See [foo] and [bar].
+ *
+ * [foo]: /foo
+ * [bar]: /bar
+ *
+ * Example:
+ * <pre>
+ * foo();
+ *
+ * bar();
+ * </pre>
+ *
+ * Usage: run the command\\
+ * Output: the result${'  '}
+ * The following code uses both results.
+ *
+ * - ## Configuration options for the parser module
+ *
+ * - > {@link https://example.com/some/really/long/path}
+ *
+ * - - \`someVeryLongIdentifierName.withProperty\`
+ *
+ * -     const foo = 1;
+ *       const bar = 2;
+ *
+ * \`\`\`md
+ *     \`\`\`
+ * line one inside the fence
+ * line two inside the fence
+ * \`\`\`
+ *
+ *     \`\`\`
+ * \`\`\`md
+ * foo();
+ * bar();
+ * \`\`\`
+ *
+ * \`\`\` marks a fence, not \`code\` here at all
+ *
+ * Render the settings within <section> elements with **bold** text.
+ *
+ * Some prose cspell:disable-line
+ * -- https://example.com/a/long/path/here
+ *
+`;
+		const input = `${preserved} * Ordinary prose wraps below those Markdown examples.
+ */
+foo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`${preserved.replace(
+			' * The following code uses both results.',
+			' * The following code uses\n * both results.'
+		)} * Ordinary prose wraps below
+ * those Markdown examples.
+ */
+foo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves CommonMark HTML block boundaries while reflowing inline HTML with the `%s` parser',
+	async (parser) => {
+		const preserved = `/**
+ * Example:
+ * <pre>foo    bar</pre>
+ *
+ * <!-- begin
+ * the first line
+ * the next line
+ * end -->
+ *
+ * <Widget id="foo">
+ * foo();
+ * bar();
+ * </Widget>
+ *
+ * Preface.
+ * <?markdown
+ * keep this processing instruction
+ * ?>
+ *
+ * Preface.
+ * <!DECLARATION
+ * example content
+ * >
+ *
+ * Preface.
+ * <![CDATA[
+ *   one
+ *   two
+ * ]]>
+ *
+`;
+		const suffix = ` *
+ * Preface.
+ * <!-- note
+ * the first line
+ * the next line
+ */
+foo();
+`;
+		const input = `${preserved} * The inline element
+ * <Widget>
+ * is part of this paragraph.
+${suffix}`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 42 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output)
+			.toBe(`${preserved} * The inline element <Widget> is part of
+ * this paragraph.
+${suffix}`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves raw HTML in a JSDoc tag while wrapping its prose with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * @returns Example:
+ * <pre>
+ * foo();
+ *
+ * bar();
+ * </pre>
+ * Some ordinary words wrap here.
+ */
+function foo() {}
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * @returns Example:
+ *     <pre>
+ *     foo();
+ *
+ *     bar();
+ *     </pre>
+ *     Some ordinary words
+ *     wrap here.
+ */
+function foo() {}
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves Markdown blocks in line comments with the `%s` parser',
+	async (parser) => {
+		const preserved = `// See [foo] and [bar].
+//
+// [foo]: /foo
+// [bar]: /bar
+//
+// Example:
+// <pre>
+// foo();
+// bar();
+// </pre>
+//
+// Usage: run the command\\
+// Output: the result
+//
+// - ## Configuration options for the parser module
+//
+// \`\`\`md
+//     \`\`\`
+// foo();
+// bar();
+// \`\`\`
+//
+`;
+		const input = `${preserved}// Plain prose below the snippets still wraps here.
+foo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`${preserved}// Plain prose below the
+// snippets still wraps here.
+foo();
 `);
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, referenceOptions)).resolves.toBe(output);

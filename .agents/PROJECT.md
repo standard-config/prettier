@@ -108,6 +108,6 @@ Flux requires the same directive sentinel on every line of a triple-quoted value
 
 The following limitations are accepted:
 
-- A doc comment line containing `|` outside code spans and inline tags counts as a Markdown table row. Prose containing a bare `|` therefore isn’t reflowed.
+- In the body of a doc comment, a line containing `|` outside code spans and inline tags counts as a Markdown table row. Prose on that line stays as written. A block tag’s opening line follows the tag’s own formatting rules, so the description after `@param {string | number}` can wrap.
 - Comments in indented embeds, such as code blocks in Markdown list items, are measured from column 0 of the embedded code. The surrounding indentation can make the final lines exceed the requested print width.
 - With `insertPragma`, when Prettier merges the pragma into an existing docblock, comment reflow waits until the next run.

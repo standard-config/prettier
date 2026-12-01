@@ -896,6 +896,48 @@ test('keeps code spans with matching backtick runs on one line', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('keeps code spans on one line when backslashes precede backticks', async () => {
+	const input = `# foo \\\` bar \`baz qux quux corge\` grault garply waldo fred
+foo
+
+# foo \\\\\`\`bar baz \`qux\` quux corge\\\`\` grault garply waldo fred
+bar
+
+# foo \`\`\` \\\\\\\`\`bar baz \\\`\`qux quux corge\` grault garply waldo fred
+baz
+
+# foo bar baz qux quux corge grault garply waldo fred
+qux
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 28 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# foo \\\` bar
+# \`baz qux quux corge\`
+# grault garply waldo fred
+foo
+
+# foo
+# \\\\\`\`bar baz \`qux\` quux corge\\\`\`
+# grault garply waldo fred
+bar
+
+# foo \`\`\`
+# \\\\\\\`\`bar baz \\\`\`qux quux corge\`
+# grault garply waldo fred
+baz
+
+# foo bar baz qux quux corge
+# grault garply waldo fred
+qux
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('keeps code fences in comments as written', async () => {
 	const options = {
 		parser: 'sh',
@@ -911,6 +953,72 @@ test('keeps code fences in comments as written', async () => {
 	expect(output).toBe(
 		'# foo:\n#\n# ```sh\n# bar  baz\n# ```\n# qux quux corge\n# grault\nfoo\n'
 	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('preserves Markdown blocks in line comments', async () => {
+	const preserved = `# See [foo] and [bar].
+#
+# [foo]: /foo
+# [bar]: /bar
+#
+# Example:
+# <pre>
+# foo();
+# bar();
+# </pre>
+#
+# Usage: run the command\\
+# Output: the result
+#
+# - ## Configuration options for the parser module
+#
+# \`\`\`md
+#     \`\`\`
+# foo();
+# bar();
+# \`\`\`
+#
+`;
+	const input = `${preserved}# Plain prose below the snippets still wraps here.
+echo foo
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 30 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`${preserved}# Plain prose below the
+# snippets still wraps here.
+echo foo
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('wraps prose without creating a blockquote', async () => {
+	const markup = `# ## Actual heading
+# > Actual quote
+echo two
+`;
+	const input = `# When a value is strictly > 0 it stays positive and continues cleanly across lines here
+echo one
+
+${markup}`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 26 };
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# When a value is strictly >
+# 0 it stays positive and
+# continues cleanly across
+# lines here
+echo one
+
+${markup}`);
 	await expect(format(output, options)).resolves.toBe(output);
 });
 

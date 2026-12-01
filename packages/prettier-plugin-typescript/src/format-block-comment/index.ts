@@ -4,8 +4,14 @@ import type {
 } from '@standard-config/utilities/types';
 import formatCommentBlock, {
 	fillCommentText,
-	findFencedLines,
+	findLiteralBlockLines,
+	findMultilineCodeSpanRanges,
+	findReflowBoundaryLines,
 	hasPipeOutsideInlineMarkup,
+	isMarkdownLineKept,
+	isUnsafeMarkdownReflow,
+	LIST_MARKER_PATTERN,
+	MARKDOWN_LIST_MARKER_PATTERN,
 } from '@standard-config/utilities/format-comment-block';
 import {
 	hasCSpellDirective,
@@ -30,6 +36,17 @@ type BlockCommentOptions = {
 	tabWidth: number;
 };
 
+type CodeSpanContext = {
+	isDocComment: boolean;
+	keepFirstLine: boolean;
+	keptCloserContent?: string;
+	keptOpenerContent?: string;
+};
+
+type MarkdownCommentBlockOptions = CommentBlockOptions & {
+	getMarkdownBlock: NonNullable<CommentBlockOptions['getMarkdownBlock']>;
+};
+
 type Section = {
 	lines: string[];
 	tag?: string;
@@ -48,10 +65,9 @@ const DOC_SYNTAX = {
 	isLineKept: (texts, index, lines) =>
 		hasPhysicalNextLineSuppression(lines[index - 1] ?? '') ||
 		isMarkdownBlock(texts, index),
-	// At the start of a line, these words can turn prose into a block tag,
-	// Markdown quote, heading, or rule
+	// Avoid breaks that introduce block tags, Markdown syntax, or suppressions
 	isUnsafeLineStart: (word) =>
-		/^(?:#{1,6}$|>|@|[-=]+$|\*{3,}$|_{3,}$)/.test(word) ||
+		/^(?:@|[-=]+$|\*{3,}$|_{3,}$)/.test(word) ||
 		hasPhysicalLineSuppression(`* ${word}`),
 	isUnsafeParagraphStart: () => false,
 	isUnsafeReflow: (lines) =>
@@ -77,6 +93,10 @@ const HANGING_INDENT = '    ';
 // change how editors render it
 const MARKDOWN_BLOCK_PATTERN =
 	/^(?:#{1,6}(?:[ \t]|$)|(?:[*_-][ \t]*){3,}$|>|[-=]+[ \t]*$)/;
+
+const MARKDOWN_FENCE_START_PATTERN = /^(?:`{3,}(?!.*`)|~{3,})/;
+
+const MARKDOWN_QUOTE_PREFIX_PATTERN = /^(?: {0,3}>[ \t]?)+/;
 
 const NAMED_TAGS = new Set([
 	'arg',
@@ -116,10 +136,6 @@ const TABLE_DELIMITER_PATTERN =
 // Require a tag boundary to avoid treating `@scope/package` and `@decorator()`
 // as block tags
 const TAG_PATTERN = /^@([A-Za-z][\w-]*)(?=[\s{]|$)/;
-
-// A list item or a code fence ends the first paragraph of a tag’s text
-const TAG_TEXT_END_PATTERN =
-	/^(?:(?:[*+-]|\d+[).])(?:[ \t]|$)|`{3,}(?!.*`)|~{3,})/;
 
 // A thematic break uses matching markers and can start inside a list item
 const THEMATIC_BREAK_PATTERN =
@@ -198,6 +214,7 @@ export default function formatBlockComment(
 	}
 
 	// Moving the closer can change how a tool reads or applies a suppression
+	const lineBeforeCloser = commentLines.at(-2) ?? '';
 	const keptCloser =
 		hasCSpellDirective(lastLine) ||
 		hasPhysicalLineSuppression(lastLine) ||
@@ -205,12 +222,13 @@ export default function formatBlockComment(
 			.slice(0, -2)
 			.replace(/^[ \t]*\*/, '')
 			.trim() !== '' &&
-			hasPhysicalNextLineSuppression(commentLines.at(-2) ?? ''))
+			hasPhysicalNextLineSuppression(lineBeforeCloser))
 			? ` ${lastLine.trimStart()}`
 			: undefined;
+	let keptCloserContent: string | undefined;
 
 	if (keptCloser !== undefined) {
-		contents.pop();
+		keptCloserContent = contents.pop();
 
 		if (contents.length === 0) {
 			return undefined;
@@ -221,9 +239,10 @@ export default function formatBlockComment(
 	// Keep the first tag in its section so its type or example stays intact
 	const keepTagOpener =
 		keepOpener && isDocComment && TAG_PATTERN.test(contents[0]!);
+	let keptOpenerContent: string | undefined;
 
 	if (keepOpener && !keepTagOpener) {
-		contents.splice(0, keptOpenerLines.length);
+		const [opener] = contents.splice(0, keptOpenerLines.length);
 		const firstBodyLine = contents.findIndex((content) => content !== '');
 
 		if (firstBodyLine === -1) {
@@ -233,6 +252,8 @@ export default function formatBlockComment(
 		if (firstBodyLine > 0) {
 			contents.splice(0, firstBodyLine);
 			lines.push('*');
+		} else {
+			keptOpenerContent = opener;
 		}
 	}
 
@@ -264,11 +285,18 @@ export default function formatBlockComment(
 		}
 
 		const keepFirstTagLine = keepTagOpener && index === 0;
-		const formatted = formatSection(
-			section,
-			blockOptions,
-			keepFirstTagLine || followsSuppression
-		);
+		const formatted = formatSection(section, blockOptions, {
+			isDocComment,
+			keepFirstLine: keepFirstTagLine || followsSuppression,
+			keptCloserContent:
+				isDocComment && index === sections.length - 1
+					? keptCloserContent
+					: undefined,
+			keptOpenerContent:
+				isDocComment && index === 0 && section.tag === undefined
+					? keptOpenerContent
+					: undefined,
+		});
 		lines.push(...(keepFirstTagLine ? formatted.slice(1) : formatted));
 
 		if (
@@ -333,6 +361,7 @@ function countLintArgumentLines(content: string): number {
 
 /**
  * Strips comment delimiters and gutters, leaving blank lines as empty strings.
+ * Prettier strips trailing whitespace from plain block comments when printing.
  * Trims outer blank lines except for a trailing line covered by a suppression.
  */
 function getContents(comment: string, isDocComment: boolean): string[] {
@@ -344,7 +373,9 @@ function getContents(comment: string, isDocComment: boolean): string[] {
 				index === 0 ? line : line.replace(/^[ \t]*\*/, '')
 			).replace(/^ /, '');
 
-			return content.trim() === '' ? '' : content;
+			return isDocComment && content.trim() !== ''
+				? content
+				: content.trimEnd();
 		});
 
 	while (contents[0] === '') {
@@ -368,16 +399,17 @@ function getContents(comment: string, isDocComment: boolean): string[] {
 
 /**
  * Splits the lines of a doc comment into its description and block tags,
- * skipping code fences.
+ * skipping literal Markdown blocks.
  */
 function splitSections(contents: ReadonlyArray<string>): Section[] {
-	const fencedLines = findFencedLines(toCommentLines(contents), '*');
+	const getMarkdownBlock = findMarkdownBlocks(contents, true);
 	const sections: Section[] = [{ lines: [] }];
 
 	for (const [index, content] of contents.entries()) {
-		const tag = fencedLines.has(index)
-			? undefined
-			: TAG_PATTERN.exec(content)?.[1];
+		const tag =
+			getMarkdownBlock(index) === 'literal'
+				? undefined
+				: TAG_PATTERN.exec(content)?.[1];
 
 		if (tag) {
 			sections.push({ lines: [content], tag });
@@ -397,11 +429,173 @@ function isMarkdownBlock(texts: ReadonlyArray<string>, index: number): boolean {
 	const text = texts[index]!;
 
 	return (
-		MARKDOWN_BLOCK_PATTERN.test(text) ||
-		THEMATIC_BREAK_PATTERN.test(text) ||
+		isMarkdownBoundary(text) ||
 		hasPipeOutsideInlineMarkup(text) ||
 		isInTable(texts, index)
 	);
+}
+
+/**
+ * Checks for a Markdown block that ends the current paragraph.
+ */
+function isMarkdownBoundary(text: string): boolean {
+	return (
+		MARKDOWN_BLOCK_PATTERN.test(text) || THEMATIC_BREAK_PATTERN.test(text)
+	);
+}
+
+/**
+ * Identifies literal Markdown lines and list item starts before reflow. When
+ * splitting block tags, it tracks paragraph starts within each tag description.
+ */
+function findMarkdownBlocks(
+	contents: ReadonlyArray<string>,
+	splitTags = false
+): MarkdownCommentBlockOptions['getMarkdownBlock'] {
+	const items = new Set<number>();
+	let paragraph: 'none' | 'plain' | 'quote' = 'none';
+	let itemContentIndentation = 0;
+	let previous = -1;
+
+	const literalLines = findLiteralBlockLines(
+		toCommentLines(contents),
+		'*',
+		(index) => {
+			// Lines inside a literal block skip this callback
+			if (index !== previous + 1) {
+				paragraph = 'none';
+				itemContentIndentation = 0;
+			}
+
+			previous = index;
+			const line = contents[index]!;
+			const text = line.trimStart();
+			const tag = splitTags ? TAG_PATTERN.exec(line)?.[1] : undefined;
+
+			if (tag !== undefined) {
+				const [, description] = splitTagText(
+					tag,
+					line.slice(tag.length + 1).trim()
+				);
+				paragraph = description === '' ? 'none' : 'plain';
+				itemContentIndentation = 0;
+				return false;
+			}
+
+			const quote = MARKDOWN_QUOTE_PREFIX_PATTERN.exec(line);
+
+			if (quote) {
+				const quotedText = line.slice(quote[0].length).trimStart();
+				paragraph =
+					quotedText !== '' &&
+					!isMarkdownBoundary(quotedText) &&
+					!MARKDOWN_FENCE_START_PATTERN.test(quotedText)
+						? 'quote'
+						: 'none';
+				itemContentIndentation = 0;
+				return false;
+			}
+
+			if (text === '' || isMarkdownBoundary(text)) {
+				paragraph = 'none';
+				itemContentIndentation = 0;
+				return false;
+			}
+
+			let indentation = 0;
+
+			for (const whitespace of line.slice(0, line.length - text.length)) {
+				indentation += whitespace === '\t' ? 4 - (indentation % 4) : 1;
+			}
+
+			const marker = MARKDOWN_LIST_MARKER_PATTERN.exec(text);
+			const isSibling = indentation < itemContentIndentation;
+			const relativeIndentation = indentation - itemContentIndentation;
+			const hasText =
+				marker !== null && marker[0].length < text.trimEnd().length;
+
+			// A list can start outside a quotation or beside another item. To
+			// interrupt a paragraph, both kinds of list need item content, and
+			// ordered lists must start at 1
+			if (
+				marker &&
+				relativeIndentation < 4 &&
+				(paragraph !== 'plain' ||
+					isSibling ||
+					(hasText && /^(?:[*+-]|0*1[.)])$/.test(marker[1]!)))
+			) {
+				items.add(index);
+				const labelWidth = marker[1]!.length;
+				const padding = marker[0].length - labelWidth;
+				itemContentIndentation =
+					indentation +
+					labelWidth +
+					(hasText && padding <= 4 ? padding : 1);
+				paragraph = hasText && padding <= 4 ? 'plain' : 'none';
+				return true;
+			}
+
+			if (relativeIndentation < 4 && paragraph !== 'quote') {
+				paragraph = 'plain';
+			}
+
+			return false;
+		}
+	);
+
+	return (index) => {
+		if (literalLines.has(index)) {
+			return 'literal';
+		}
+
+		return items.has(index) ? 'item' : undefined;
+	};
+}
+
+/**
+ * Maps body line numbers to Markdown blocks, accounting for a preserved opener.
+ */
+function getMarkdownOptions(
+	options: CommentBlockOptions,
+	contents: ReadonlyArray<string>,
+	context: CodeSpanContext
+): MarkdownCommentBlockOptions {
+	const getMarkdownBlock = findMarkdownBlocks(
+		getSpanContents(contents, context)
+	);
+	const offset = context.keptOpenerContent === undefined ? 0 : 1;
+
+	return {
+		...options,
+		getMarkdownBlock: (index) => getMarkdownBlock(index + offset),
+	};
+}
+
+/**
+ * Shifts the Markdown block lookup to the first line of a subsection.
+ */
+function offsetMarkdownBlocks(
+	options: MarkdownCommentBlockOptions,
+	offset: number
+): MarkdownCommentBlockOptions {
+	return {
+		...options,
+		getMarkdownBlock: (index) => options.getMarkdownBlock(index + offset),
+	};
+}
+
+/**
+ * Includes any preserved opener or closer text when scanning the comment body.
+ */
+function getSpanContents(
+	contents: ReadonlyArray<string>,
+	{ keptCloserContent, keptOpenerContent }: CodeSpanContext
+): string[] {
+	return [
+		...(keptOpenerContent === undefined ? [] : [keptOpenerContent]),
+		...contents,
+		...(keptCloserContent === undefined ? [] : [keptCloserContent]),
+	];
 }
 
 /**
@@ -427,20 +621,143 @@ function isInTable(texts: ReadonlyArray<string>, index: number): boolean {
 }
 
 /**
+ * Keeps multi-line code spans intact where reflow meets a preserved line.
+ */
+function findProtectedCodeSpanLines(
+	contents: ReadonlyArray<string>,
+	context: CodeSpanContext,
+	findReflowBoundaries: () => ReadonlySet<number>,
+	getMarkdownBlock: CommentBlockOptions['getMarkdownBlock'],
+	tag?: { line: string; markdownContents: ReadonlyArray<string> }
+): Set<number> {
+	const kept = new Set<number>();
+	const { isDocComment, keepFirstLine, keptOpenerContent } = context;
+	const offset = keptOpenerContent === undefined ? 0 : 1;
+	const endOfContents = contents.length + offset;
+	const scanned = getSpanContents(contents, context);
+	const firstBacktick = scanned.findIndex((text) => text.includes('`'));
+
+	if (
+		firstBacktick === -1 ||
+		firstBacktick === scanned.findLastIndex((text) => text.includes('`'))
+	) {
+		return kept;
+	}
+
+	const lines = toCommentLines(scanned);
+	const literalLines = getMarkdownBlock
+		? undefined
+		: findLiteralBlockLines(lines, '*');
+
+	if (tag !== undefined) {
+		lines[offset] = toCommentLine(tag.line);
+	}
+
+	const keptLines = new Set<number>();
+	const paragraphLines: string[] = [];
+	let reflowBoundaries: ReadonlySet<number> | undefined;
+	let quoteDepth = 0;
+	let start = 0;
+
+	for (let index = 0; index <= scanned.length; index += 1) {
+		const line =
+			tag?.markdownContents[index - offset] ?? scanned[index] ?? '';
+		const quote = isDocComment
+			? MARKDOWN_QUOTE_PREFIX_PATTERN.exec(line)
+			: null;
+		const depth = quote?.[0].replaceAll(/[ \t]/g, '').length ?? 0;
+		const content = line.slice(quote?.[0].length ?? 0);
+		const text = content.trim();
+		paragraphLines.push(content);
+
+		const block = getMarkdownBlock?.(index - offset);
+		const isParagraphLine =
+			text !== '' &&
+			block !== 'literal' &&
+			literalLines?.has(index) !== true &&
+			!isMarkdownBoundary(text) &&
+			(!quote || !MARKDOWN_FENCE_START_PATTERN.test(text));
+		const startsList = getMarkdownBlock
+			? block === 'item'
+			: LIST_MARKER_PATTERN.test(text);
+
+		// A quote can omit outer or inner markers on paragraph continuations
+		if (!isParagraphLine || startsList || depth > quoteDepth) {
+			if (keptLines.size > 0 || isDocComment) {
+				for (const [first, last] of findMultilineCodeSpanRanges(
+					paragraphLines.slice(start, index).join('\n')
+				)) {
+					if (isDocComment) {
+						reflowBoundaries ??= findReflowBoundaries();
+					}
+
+					const end = start + last;
+					let row = start + first;
+
+					while (
+						row <= end &&
+						!keptLines.has(row) &&
+						reflowBoundaries?.has(row - offset) !== true
+					) {
+						row += 1;
+					}
+
+					if (row > end) {
+						continue;
+					}
+
+					for (
+						let line = Math.max(start + first, offset);
+						line <= end && line < endOfContents;
+						line += 1
+					) {
+						kept.add(line - offset);
+					}
+				}
+			}
+
+			keptLines.clear();
+			start = isParagraphLine ? index : index + 1;
+			quoteDepth = isParagraphLine ? depth : 0;
+		}
+
+		if (!isParagraphLine) {
+			continue;
+		}
+
+		const isTagLine = index === offset && tag !== undefined;
+		const isLineKept =
+			isDocComment &&
+			(index < offset ||
+				index >= endOfContents ||
+				(index === offset
+					? keepFirstLine
+					: hasPhysicalNextLineSuppression(lines[index - 1]!)) ||
+				hasBlockLineSensitiveMarker(lines[index]!));
+
+		// Tag headings follow their own wrapping rules even with a bare pipe
+		if (
+			isLineKept ||
+			(!isTagLine && (quote !== null || hasPipeOutsideInlineMarkup(text)))
+		) {
+			keptLines.add(index);
+		}
+	}
+
+	return kept;
+}
+
+/**
  * Formats the description or one block tag of a comment as lines that start
  * with `*`.
  */
 function formatSection(
 	{ lines: contents, tag }: Section,
 	options: CommentBlockOptions,
-	followsSuppression: boolean
+	spanContext: CodeSpanContext
 ): string[] {
 	if (tag === undefined) {
-		return formatBody(
-			toCommentLines(contents),
-			options,
-			followsSuppression
-		);
+		return formatSectionBody(contents, options, spanContext);
 	}
 
 	const [tagLine = '', ...rest] = contents;
@@ -462,7 +779,10 @@ function formatSection(
 		return rest.length > 0
 			? [
 					`* @${tag}`,
-					...formatCommentBlock(toCommentLines(rest), options),
+					...formatSectionBody(rest, options, {
+						...spanContext,
+						keepFirstLine: false,
+					}),
 				]
 			: [`* @${tag}`];
 	}
@@ -485,22 +805,67 @@ function formatSection(
 	}
 
 	const [prefix, text] = splitTagText(tag, tagText);
+	const markdownContents = [text, ...getTagMarkdownContents(rest)];
+	const markdownOptions = getMarkdownOptions(
+		options,
+		markdownContents,
+		spanContext
+	);
 	const tagPrefix = prefix === '' ? `* @${tag} ` : `* @${tag} ${prefix} `;
 	const restTexts = rest.map((line) => line.trim());
 	const restLines = toCommentLines(rest);
 	const firstLine = toCommentLine(tagLine);
-	const firstLineKept =
-		followsSuppression ||
+	const keepHeading =
+		spanContext.keepFirstLine ||
 		hasBlockLineSensitiveMarker(firstLine) ||
+		isMarkdownLineKept(tagLine) ||
+		isMarkdownLineKept(text) ||
+		markdownOptions.getMarkdownBlock(0) === 'literal' ||
 		THEMATIC_BREAK_PATTERN.test(text);
-	const paragraphEnd = firstLineKept
+	const bodyStart = keepHeading
 		? 0
 		: restTexts.findIndex(
 				(text, index) =>
 					text === '' ||
+					isMarkdownLineKept(rest[index]!) ||
 					hasBlockLineSensitiveMarker(restLines[index]!) ||
 					DOC_SYNTAX.isLineKept(restTexts, index, restLines) ||
-					TAG_TEXT_END_PATTERN.test(text)
+					markdownOptions.getMarkdownBlock(index + 1) !== undefined
+			);
+	const spanLines = findProtectedCodeSpanLines(
+		[text, ...rest],
+		spanContext,
+		() => {
+			const body =
+				bodyStart === -1
+					? undefined
+					: getHangingContents(rest.slice(bodyStart));
+			return body === undefined
+				? new Set<number>()
+				: new Set(
+						findReflowBoundaryLines(
+							toCommentLines(body),
+							getBodyOptions(
+								offsetMarkdownBlocks(
+									markdownOptions,
+									bodyStart + 1
+								),
+								bodyStart === 0 &&
+									hasPhysicalNextLineSuppression(firstLine)
+							)
+						)
+							.values()
+							.map((index) => bodyStart + index + 1)
+					);
+		},
+		markdownOptions.getMarkdownBlock,
+		{ line: tagLine, markdownContents }
+	);
+	const firstLineKept = keepHeading || spanLines.has(0);
+	const paragraphEnd = firstLineKept
+		? 0
+		: rest.findIndex(
+				(_, index) => index === bodyStart || spanLines.has(index + 1)
 			);
 	const paragraph = paragraphEnd === -1 ? rest : rest.slice(0, paragraphEnd);
 	const remainder = paragraphEnd === -1 ? [] : rest.slice(paragraphEnd);
@@ -515,18 +880,56 @@ function formatSection(
 	return [
 		...(firstLineKept ||
 		DOC_SYNTAX.isUnsafeReflow(formatted) ||
+		isUnsafeMarkdownReflow([
+			formatted[0]!.slice(tagPrefix.length),
+			...formatted.slice(1).map((line) => line.slice(1)),
+		]) ||
 		THEMATIC_BREAK_PATTERN.test(formatted[0]!.slice(tagPrefix.length))
 			? toCommentLines([tagLine, ...paragraph])
 			: formatted),
 		...(remainder.some((line) => line !== '')
 			? formatHangingBlock(
 					remainder,
-					options,
+					offsetMarkdownBlocks(markdownOptions, paragraphEnd + 1),
 					paragraphEnd === 0 &&
-						hasPhysicalNextLineSuppression(firstLine)
+						hasPhysicalNextLineSuppression(firstLine),
+					spanLines.size > 0
+						? (index) => spanLines.has(paragraphEnd + index + 1)
+						: undefined
 				)
 			: []),
 	];
+}
+
+/**
+ * Reflows the description or block below a standalone tag.
+ */
+function formatSectionBody(
+	contents: ReadonlyArray<string>,
+	options: CommentBlockOptions,
+	spanContext: CodeSpanContext
+): string[] {
+	const lines = toCommentLines(contents);
+	const markdownOptions = spanContext.isDocComment
+		? getMarkdownOptions(options, contents, spanContext)
+		: options;
+	const spanLines = findProtectedCodeSpanLines(
+		contents,
+		spanContext,
+		() =>
+			findReflowBoundaryLines(
+				lines,
+				getBodyOptions(markdownOptions, spanContext.keepFirstLine)
+			),
+		markdownOptions.getMarkdownBlock
+	);
+
+	return formatBody(
+		lines,
+		markdownOptions,
+		spanContext.keepFirstLine,
+		spanLines.size > 0 ? (index) => spanLines.has(index) : undefined
+	);
 }
 
 /**
@@ -535,44 +938,132 @@ function formatSection(
  */
 function formatHangingBlock(
 	contents: ReadonlyArray<string>,
-	options: CommentBlockOptions,
-	followsSuppression: boolean
+	options: MarkdownCommentBlockOptions,
+	followsSuppression: boolean,
+	isSpanLine?: (index: number) => boolean
 ): string[] {
-	const nonEmptyContents = contents.filter((content) => content !== '');
-	const indentedCount = nonEmptyContents.filter((content) =>
-		content.startsWith(HANGING_INDENT)
-	).length;
+	const body = getHangingContents(contents);
 
-	// Lines that mix the hanging indent with the gutter stay as written, since
-	// the extra indentation can be a hanging indent or Markdown nesting
-	if (indentedCount > 0 && indentedCount < nonEmptyContents.length) {
+	if (body === undefined) {
 		return toCommentLines(contents);
+	}
+
+	if (isSpanLine && contents.some((_, index) => isSpanLine(index))) {
+		return formatHangingBlockAroundSpans(
+			contents,
+			options,
+			followsSuppression,
+			isSpanLine
+		);
 	}
 
 	// Lines that all have the hanging indent lose it while they’re formatted,
 	// keeping nested lists and fenced code indented relative to each other
 	const lines = formatBody(
-		toCommentLines(
-			indentedCount > 0
-				? contents.map((content) =>
-						content.slice(HANGING_INDENT.length)
-					)
-				: contents
-		),
+		toCommentLines(body),
 		{ ...options, indentation: options.indentation + HANGING_INDENT },
 		followsSuppression
 	);
 
-	// Formatting removes the empty line that can separate these lines from the
-	// tag text. A tab after the gutter follows the hanging indent
+	// Restore a separator dropped during reflow. A fence already keeps its
+	// blank lines. A tab after the gutter follows the hanging indent
 	return [
-		...(contents[0] === '' ? ['*'] : []),
+		...(contents[0] === '' && lines[0] !== '*' ? ['*'] : []),
 		...lines.map((line) =>
 			line === '*'
 				? line
 				: `* ${HANGING_INDENT}${line.replace(/^\* ?/, '')}`
 		),
 	];
+}
+
+/**
+ * Removes the tag’s hanging indent when all nonempty lines share it. Mixed
+ * indentation stays as written because it could be Markdown nesting.
+ */
+function getHangingContents(
+	contents: ReadonlyArray<string>
+): ReadonlyArray<string> | undefined {
+	const nonEmptyContents = contents.filter((content) => content !== '');
+	const indentedCount = nonEmptyContents.filter((content) =>
+		content.startsWith(HANGING_INDENT)
+	).length;
+
+	if (indentedCount === 0) {
+		return contents;
+	}
+
+	return indentedCount === nonEmptyContents.length
+		? contents.map((content) => content.slice(HANGING_INDENT.length))
+		: undefined;
+}
+
+/**
+ * Reads leading hanging lines as part of the tag description even when
+ * preserved lines later return to the gutter.
+ */
+function getTagMarkdownContents(
+	contents: ReadonlyArray<string>
+): ReadonlyArray<string> {
+	const body = getHangingContents(contents);
+
+	if (body !== undefined) {
+		return body;
+	}
+
+	const end = contents.findIndex((line) => !line.startsWith(HANGING_INDENT));
+
+	return contents.map((line, index) =>
+		index < end ? line.slice(HANGING_INDENT.length) : line
+	);
+}
+
+/**
+ * Adds the hanging indent to reflowable lines without changing the gutter
+ * inside a code span that crosses a preserved line.
+ */
+function formatHangingBlockAroundSpans(
+	contents: ReadonlyArray<string>,
+	options: MarkdownCommentBlockOptions,
+	followsSuppression: boolean,
+	isSpanLine: (index: number) => boolean
+): string[] {
+	const formatted: string[] = [];
+	let start = 0;
+
+	for (let index = 0; index <= contents.length; index += 1) {
+		if (index < contents.length && !isSpanLine(index)) {
+			continue;
+		}
+
+		const prose = contents.slice(start, index);
+
+		if (prose.some((line) => line !== '')) {
+			formatted.push(
+				...formatHangingBlock(
+					prose,
+					offsetMarkdownBlocks(options, start),
+					start === 0
+						? followsSuppression
+						: hasPhysicalNextLineSuppression(
+								toCommentLine(contents[start - 1]!)
+							)
+				)
+			);
+		}
+
+		if (index < contents.length) {
+			if (contents[index - 1] === '' && formatted.at(-1) !== '*') {
+				formatted.push('*');
+			}
+
+			formatted.push(toCommentLine(contents[index]!));
+		}
+
+		start = index + 1;
+	}
+
+	return formatted;
 }
 
 /**
@@ -595,16 +1086,32 @@ function toCommentLine(text: string): string {
 }
 
 /**
- * Reflows a body and preserves its first line when it follows a suppression.
+ * Reflows the body while keeping protected lines as written.
  */
 function formatBody(
 	lines: ReadonlyArray<string>,
 	options: CommentBlockOptions,
-	followsSuppression: boolean
+	followsSuppression: boolean,
+	isSpanLine?: (index: number) => boolean
 ): string[] {
+	return formatCommentBlock(
+		lines,
+		getBodyOptions(options, followsSuppression, isSpanLine)
+	);
+}
+
+/**
+ * Combines the body’s keep rules for finding boundaries and reflowing text.
+ */
+function getBodyOptions(
+	options: CommentBlockOptions,
+	followsSuppression: boolean,
+	isSpanLine?: (index: number) => boolean
+): CommentBlockOptions {
 	const { syntax } = options;
-	return formatCommentBlock(lines, {
+	return {
 		...options,
+		keepCodeSpanLine: isSpanLine,
 		syntax: followsSuppression
 			? {
 					...syntax,
@@ -612,7 +1119,7 @@ function formatBody(
 						index === 0 || syntax.isLineKept(texts, index, lines),
 				}
 			: syntax,
-	});
+	};
 }
 
 /**
@@ -624,14 +1131,14 @@ function splitTagText(tag: string, tagText: string): [string, string] {
 	const prefixes: string[] = [];
 
 	// The caller keeps tags as written when their type doesn’t close
-	if (rest.startsWith('{')) {
+	if (rest.startsWith('{') && !rest.startsWith('{@')) {
 		const end = findClosingBracket(rest);
 
 		prefixes.push(rest.slice(0, end + 1));
 		rest = rest.slice(end + 1).trimStart();
 	}
 
-	if (NAMED_TAGS.has(tag)) {
+	if (NAMED_TAGS.has(tag) && !rest.startsWith('{@')) {
 		const name = findTagName(tag, rest);
 
 		if (name) {

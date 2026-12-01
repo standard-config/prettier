@@ -9,7 +9,7 @@ import type {
 } from '../types/index.d.ts';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
 import formatCommentBlock, {
-	findFencedLines,
+	findLiteralBlockLines,
 } from '@standard-config/utilities/format-comment-block';
 import {
 	hasCSpellDirective,
@@ -232,11 +232,12 @@ function createEdits(
 		),
 		...blockComments.map(({ end, indentation, start }) => {
 			const comment = text.slice(start, end);
+			const lineStart = text.lastIndexOf('\n', start - 1) + 1;
 			const formatted = formatBlockComment(comment, {
 				indentation,
 				keepFirstLine: isBlockOpenerCovered(
 					text,
-					start,
+					lineStart,
 					context.found,
 					options.endOfLine
 				),
@@ -297,12 +298,10 @@ function createEdits(
  */
 function isBlockOpenerCovered(
 	text: string,
-	start: number,
+	lineStart: number,
 	found: FoundComments,
 	endOfLine: ParserOptions['endOfLine']
 ): boolean {
-	const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-
 	return (
 		isBelowPhysicalSuppression(text, lineStart, endOfLine) ||
 		findDirectiveAbove(text, lineStart, found, isBlockOpenerDirective) !==
@@ -554,7 +553,7 @@ function formatGroup(
 		};
 	}
 
-	const fencedLines = findFencedLines(lines, syntax.marker);
+	const literalLines = findLiteralBlockLines(lines, syntax.marker);
 	const lastIndex = lines.length - 1;
 	const endsWithEmptyComment = EMPTY_LINE_PATTERN.test(lines[lastIndex]!);
 	const formattedLines: string[] = [];
@@ -574,7 +573,7 @@ function formatGroup(
 		: lines.findIndex(
 				(line, index) =>
 					index < lines.length - 1 &&
-					!fencedLines.has(index) &&
+					!literalLines.has(index) &&
 					isContinuedDirective(line, lines[index + 1]!)
 			);
 
@@ -610,13 +609,12 @@ function formatGroup(
 			? isBelowPhysical
 			: hasPhysicalNextLineSuppression(lines[index - 1]!);
 
-	// Only directives after exactly two slashes and outside code fences are
-	// eligible for conversion
+	// Conversion requires exactly two leading slashes outside a literal block
 	const canConvertSource = (index: number): boolean => {
 		const line = lines[index]!;
 
 		return (
-			!fencedLines.has(index) &&
+			!literalLines.has(index) &&
 			!keptStarts.has(group[index]!.start) &&
 			!followsSuppression(index) &&
 			canConvertLine(line)

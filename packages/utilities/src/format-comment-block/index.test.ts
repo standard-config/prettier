@@ -2,7 +2,7 @@ import type { CommentSyntax } from '../types/index.d.ts';
 import { expect, test } from 'vite-plus/test';
 import formatCommentBlock, {
 	fillCommentText,
-	findFencedLines,
+	findLiteralBlockLines,
 } from './index.ts';
 
 const TEST_SYNTAX: CommentSyntax = {
@@ -360,7 +360,10 @@ test('keeps words that would open a code fence with the word before them', () =>
 
 test('finds the lines of code fences', () => {
 	expect(
-		findFencedLines(['# foo', '# ```', '# bar', '# ```', '# baz'], '#')
+		findLiteralBlockLines(
+			['# foo', '# ```', '# bar', '# ```', '# baz'],
+			'#'
+		)
 	).toStrictEqual(new Set([1, 2, 3]));
 });
 
