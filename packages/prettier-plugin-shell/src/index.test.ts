@@ -1022,6 +1022,46 @@ ${markup}`);
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('preserves editor modelines and file variables while wrapping prose', async () => {
+	const input = `#!/usr/bin/env bash
+# Helper script for building the project -*- mode: sh; sh-basic-offset: 2 -*-
+foo
+
+# Ordinary text near a short explanation still wraps here.
+bar
+
+# Helper script formatting defaults vim: set sw=2 ts=4:
+
+# Local Variables:
+# mode: sh
+# sh-basic-offset: 2
+# End:
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 40 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`#!/usr/bin/env bash
+# Helper script for building the project -*- mode: sh; sh-basic-offset: 2 -*-
+foo
+
+# Ordinary text near a short explanation
+# still wraps here.
+bar
+
+# Helper script formatting defaults vim: set sw=2 ts=4:
+
+# Local Variables:
+# mode: sh
+# sh-basic-offset: 2
+# End:
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('respects `printWidth`', async () => {
 	const options = {
 		parser: 'sh',

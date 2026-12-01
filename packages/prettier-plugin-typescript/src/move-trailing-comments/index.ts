@@ -5,6 +5,7 @@ import {
 	NEXT_LINE_DIRECTIVE_PATTERN,
 	SUPPRESSION_PATTERN,
 } from '@standard-config/utilities/constants';
+import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import formatCommentBlock from '@standard-config/utilities/format-comment-block';
 import {
 	hasCSpellDirective,
@@ -23,6 +24,7 @@ import {
 	UNFINISHED_SETTING_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
+	hasJetBrainsDirective,
 	hasJSHintConfiguration,
 	hasLineSensitiveMarker,
 	hasReactRefreshReset,
@@ -64,6 +66,9 @@ export default function moveTrailingComments(
 		found;
 	const edits: CommentEdit[] = [];
 	const syntax = createCommentSyntax();
+	const jetBrainsDirectives = getAllComments(found).filter(({ end, start }) =>
+		hasJetBrainsDirective(text.slice(start, end))
+	);
 
 	const movedTargets = new Set<number>();
 
@@ -81,6 +86,8 @@ export default function moveTrailingComments(
 			code.trim() === '' ||
 			!commentText.startsWith('//') ||
 			hasCSpellDirective(line) ||
+			hasEditorModeline(line) ||
+			hasJetBrainsDirective(commentText) ||
 			overlapsCoverage(coverageRanges, lineStart, comment.end) ||
 			hasPhysicalLineSuppression(commentText) ||
 			hasPhysicalLineSuppression(line) ||
@@ -207,6 +214,11 @@ export default function moveTrailingComments(
 				options.endOfLine
 			) ||
 			findDirectiveAbove(text, targetLineStart, found) !== undefined ||
+			jetBrainsDirectives.some(
+				({ end }) =>
+					end <= targetCodeStart &&
+					text.slice(end, targetCodeStart).trim() === ''
+			) ||
 			blockCommentRanges.some(
 				({ end, start }) =>
 					start >= targetCodeStart &&
@@ -503,6 +515,7 @@ function isNextLineDirective(comment: string): boolean {
 
 	return (
 		NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
+		hasJetBrainsDirective(comment) ||
 		hasTSLintNextLineDirective(comment) ||
 		(comment.startsWith('//')
 			? hasTypeScriptLineSuppression(comment)

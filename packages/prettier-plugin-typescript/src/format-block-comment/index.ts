@@ -2,6 +2,10 @@ import type {
 	CommentBlockOptions,
 	CommentSyntax,
 } from '@standard-config/utilities/types';
+import {
+	hasEditorModeline,
+	hasEmacsLocalVariables,
+} from '@standard-config/utilities/editor-directives';
 import formatCommentBlock, {
 	fillCommentText,
 	findLiteralBlockLines,
@@ -23,6 +27,7 @@ import {
 	COVERAGE_RANGE_PATTERN,
 } from '../constants/index.ts';
 import {
+	hasJetBrainsDirective,
 	hasJSHintConfiguration,
 	hasLineSensitiveMarker,
 	hasReactRefreshReset,
@@ -75,6 +80,7 @@ const DOC_SYNTAX = {
 			(line) =>
 				COVERAGE_RANGE_PATTERN.test(line) ||
 				hasCSpellDirective(line) ||
+				hasEditorModeline(line) ||
 				hasPhysicalLineSuppression(line) ||
 				hasReactRefreshReset(line) ||
 				THEMATIC_BREAK_PATTERN.test(line.replace(/^\*[ \t]*/, ''))
@@ -165,6 +171,9 @@ export default function formatBlockComment(
 		comment.endsWith('**/') ||
 		/@(?:license|preserve)\b/.test(comment) ||
 		/^[ \t]*[*/]*\s*@ts-(?:expect-error|ignore)/.test(lastLine) ||
+		commentLines.some(hasEditorModeline) ||
+		hasEmacsLocalVariables(commentLines) ||
+		hasJetBrainsDirective(comment) ||
 		hasReactRefreshReset(comment) ||
 		(!isDocComment && commentLines.length === 1) ||
 		commentLines.slice(1).some((line) => !line.trimStart().startsWith('*'))
@@ -332,6 +341,7 @@ export default function formatBlockComment(
 function hasBlockLineSensitiveMarker(line: string): boolean {
 	return (
 		hasCSpellDirective(line) ||
+		hasEditorModeline(line) ||
 		hasLineSensitiveMarker(line) ||
 		hasReactRefreshReset(line) ||
 		hasPhysicalLineSuppression(line)

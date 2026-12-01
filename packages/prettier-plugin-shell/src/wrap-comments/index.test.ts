@@ -8,6 +8,12 @@ test('leaves text without comments unchanged', async () => {
 	await expect(wrapComments('foo\n', OPTIONS)).resolves.toBe('foo\n');
 });
 
+test('wraps a final comment without adding a trailing newline', async () => {
+	await expect(wrapComments('# foo bar baz qux', OPTIONS)).resolves.toBe(
+		'# foo bar baz\n# qux'
+	);
+});
+
 test('removes empty lines that end comments after prose that ends in a backslash', async () => {
 	await expect(wrapComments('# see C:\\\n#\nx\n', OPTIONS)).resolves.toBe(
 		'# see C:\\\nx\n'

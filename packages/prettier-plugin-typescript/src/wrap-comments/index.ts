@@ -9,6 +9,14 @@ import type {
 	TextRange,
 } from '../types/index.d.ts';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
+import {
+	createVimModelineGuard,
+	hasEditorModeline,
+	hasEffectfulVimModeline,
+	hasEmacsLocalVariables,
+	keepVimModelineChanges,
+	splitVimModelineReflow,
+} from '@standard-config/utilities/editor-directives';
 import formatCommentBlock, {
 	findLiteralBlockLines,
 } from '@standard-config/utilities/format-comment-block';
@@ -23,6 +31,7 @@ import {
 	FALL_THROUGH_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
+	hasJetBrainsDirective,
 	hasLineSuppression,
 	hasSameLineLintDirective,
 	hasTSLintNextLineDirective,
@@ -84,6 +93,7 @@ export default async function wrapComments(
 		found.hasRelocatedOwnLineComment ||
 		coverageRanges.length > 0 ||
 		hasLineCoverageHint(text, found) ||
+		hasEffectfulVimModeline(text) ||
 		((options as PluginOptions).tsCommentWrap !== 'full-line' &&
 			found.hasRewrittenLines) ||
 		(options.endOfLine !== 'crlf' && hasUnnormalizedCSpellGap(text))
@@ -123,17 +133,35 @@ export default async function wrapComments(
 			options,
 			{ found, keptStarts }
 		);
+	const preservesModelines = createVimModelineGuard(text);
 
-	const createAllEdits = () => {
-		const edits = createEditsOutside(coverageRanges);
+	const createEditsWithConversions = (ranges: ReadonlyArray<TextRange>) => {
+		const edits = createEditsOutside(ranges);
 		const convertedRanges = findConvertedCoverageRanges(text, edits);
 
 		return convertedRanges.length > 0
-			? createEditsOutside([...coverageRanges, ...convertedRanges])
+			? createEditsOutside([...ranges, ...convertedRanges])
 			: edits;
 	};
 
-	let edits = createAllEdits();
+	const createAllEdits = async () => {
+		const edits = createEditsWithConversions(coverageRanges);
+
+		return preservesModelines
+			? keepModelineEdits(text, edits, async (candidate) => {
+					const output = applyEdits(text, candidate);
+
+					if (!preservesModelines(output)) {
+						return false;
+					}
+
+					const printed = await formatCode(output, name, options);
+					return preservesModelines(printed.text);
+				})
+			: edits;
+	};
+
+	let edits = await createAllEdits();
 
 	// Prettier can print a block comment inline in an otherwise empty object,
 	// or join the lines around one that follows code, which may change the code
@@ -186,7 +214,7 @@ export default async function wrapComments(
 		}
 
 		if (keptStarts.size > 0 || indentations.size > 0) {
-			edits = createAllEdits();
+			edits = await createAllEdits();
 		}
 
 		// Rejecting a coverage conversion can uncover another hint that now
@@ -203,6 +231,63 @@ export default async function wrapComments(
 	);
 
 	return applyEdits(text, edits);
+}
+
+/**
+ * Keeps each moved comment and its deletion together when testing edits.
+ */
+async function keepModelineEdits(
+	text: string,
+	commentEdits: CommentEdit[],
+	preservesModelines: (edits: CommentEdit[]) => Promise<boolean>
+): Promise<CommentEdit[]> {
+	const edits = commentEdits.flatMap<CommentEdit>((edit) => {
+		const source = text.slice(edit.start, edit.end);
+
+		if (edit.source !== undefined || !hasEffectfulVimModeline(source)) {
+			return edit;
+		}
+
+		return splitVimModelineReflow(source, edit.text).map((part) => {
+			const start = edit.start + part.start;
+			const end = edit.start + part.end;
+			const lineOffset =
+				edit.text.slice(0, part.outputStart).split('\n').length - 1;
+			const conversions = edit.conversions
+				.filter(
+					(conversion) =>
+						start <= conversion.start && conversion.start < end
+				)
+				.map(({ isTrailing, line, start }) => ({
+					isTrailing,
+					line: line - lineOffset,
+					start,
+				}));
+
+			return { conversions, end, start, text: part.text };
+		});
+	});
+	const moveEnds = new Set(
+		edits.flatMap(({ source }) => (source ? [source.end] : []))
+	);
+	const groups = Map.groupBy(
+		edits,
+		(edit) =>
+			edit.source?.end ??
+			(edit.text === '' && moveEnds.has(edit.end) ? edit.end : edit)
+	);
+
+	const select = (changes: ReadonlyArray<CommentEdit[]>) => {
+		const kept = new Set(changes.flat());
+		return edits.filter((edit) => kept.has(edit));
+	};
+
+	const kept = await keepVimModelineChanges(
+		[...groups.values()],
+		async (changes) => preservesModelines(select(changes))
+	);
+
+	return select(kept);
 }
 
 /**
@@ -602,6 +687,8 @@ function canConvertLine(line: string): boolean {
 
 	return (
 		!hasLineSuppression(line) &&
+		!hasEditorModeline(line) &&
+		!hasJetBrainsDirective(line) &&
 		/^\/\/(?!\/)/.test(line) &&
 		!line.includes('*/') &&
 		!hasCSpellDirective(block) &&
@@ -630,7 +717,10 @@ function formatGroup(
 	const conversions: Conversion[] = [];
 	const syntax = createCommentSyntax();
 
-	if (lines.some((line) => syntax.isBlockKept(line))) {
+	if (
+		lines.some((line) => syntax.isBlockKept(line)) ||
+		hasEmacsLocalVariables(lines)
+	) {
 		return {
 			conversions,
 			text: text.slice(group[0]!.start, group.at(-1)!.end),
@@ -687,6 +777,7 @@ function formatGroup(
 	let isBelowDirective =
 		isBelowPhysical ||
 		NEXT_LINE_DIRECTIVE_PATTERN.test(getCommentText(above)) ||
+		hasJetBrainsDirective(above) ||
 		hasTSLintNextLineDirective(above);
 	const followsSuppression = (index: number): boolean =>
 		index === 0
@@ -765,6 +856,7 @@ function formatGroup(
 		return (
 			conversions.at(-1)?.line === index ||
 			hasPhysicalNextLineSuppression(line) ||
+			hasJetBrainsDirective(line) ||
 			hasTSLintNextLineDirective(line) ||
 			syntax.isDirective(line.replace(/^\/+[ \t]*/, ''))
 		);

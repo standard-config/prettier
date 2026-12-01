@@ -3,6 +3,7 @@ import {
 	GITLEAKS_ALLOW_MARKER,
 	NEXT_LINE_DIRECTIVE_PATTERN,
 } from '@standard-config/utilities/constants';
+import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import {
 	hasCSpellDirective,
 	hasPhysicalLineSuppression,
@@ -41,6 +42,8 @@ export default function createCommentSyntax(): CommentSyntax {
 		hasLineSensitiveMarker: (line) =>
 			hasLineSensitiveMarker(line) ||
 			hasLineSuppression(line) ||
+			hasEditorModeline(line) ||
+			hasJetBrainsDirective(line) ||
 			hasJSHintConfiguration(line) ||
 			hasReactRefreshReset(line) ||
 			hasSameLineLintDirective(line) ||
@@ -92,6 +95,8 @@ export default function createCommentSyntax(): CommentSyntax {
 				(line) =>
 					COVERAGE_RANGE_PATTERN.test(line) ||
 					hasLineSuppression(line) ||
+					hasEditorModeline(line) ||
+					hasJetBrainsDirective(line) ||
 					hasJSHintConfiguration(line) ||
 					hasReactRefreshReset(line) ||
 					hasSameLineLintDirective(line) ||
@@ -131,6 +136,27 @@ export function hasTypeScriptLineSuppression(comment: string): boolean {
  */
 export function hasReactRefreshReset(text: string): boolean {
 	return text.includes('@refresh reset');
+}
+
+/**
+ * Checks the raw line comment for an inspection suppression read by JetBrains.
+ */
+export function hasJetBrainsInspectionSuppression(comment: string): boolean {
+	return /^\/\/(?:file:)?\s*noinspection\s+[\w.-]+/.test(comment);
+}
+
+/**
+ * Checks whether a raw JetBrains suppression or injection starts a comment.
+ * IntelliLang reads the trimmed line or block comment body before its options.
+ */
+export function hasJetBrainsDirective(comment: string): boolean {
+	return (
+		hasJetBrainsInspectionSuppression(comment) ||
+		(/^(?:\/\/|\/\*)/.test(comment) &&
+			/^\s*language=(?:"[^"\n]+"|[^\s"])/.test(
+				comment.slice(2, comment.startsWith('/*') ? -2 : undefined)
+			))
+	);
 }
 
 /**

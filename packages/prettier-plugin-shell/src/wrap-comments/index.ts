@@ -1,5 +1,11 @@
 import type { ParserOptions } from 'prettier';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
+import {
+	createVimModelineGuard,
+	hasEmacsLocalVariables,
+	keepVimModelineChanges,
+	splitVimModelineReflow,
+} from '@standard-config/utilities/editor-directives';
 import formatCommentBlock from '@standard-config/utilities/format-comment-block';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { LEADING_TRIVIA_LINE_PATTERN } from '../constants/index.ts';
@@ -8,6 +14,8 @@ import findComments, {
 	isBelowNextLineDirective,
 } from '../find-comments/index.ts';
 import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.ts';
+
+type Reflow = { end: number; start: number; text: string };
 
 /**
  * Wraps comments on their own lines using the print width as a target.
@@ -29,19 +37,23 @@ export default async function wrapComments(
 		(line) => !LEADING_TRIVIA_LINE_PATTERN.test(line)
 	);
 	const leadingEnd = firstCodeIndex === -1 ? lines.length : firstCodeIndex;
-	const outputLines: string[] = [];
+	const reflows: Reflow[] = [];
+	const preservesModelines = createVimModelineGuard(text);
+	const lineStarts = [0];
+
+	for (const line of lines) {
+		lineStarts.push(lineStarts.at(-1)! + line.length + 1);
+	}
+
 	let index = 0;
 
 	while (index < lines.length) {
-		const line = lines[index]!;
-
 		if (!commentLines.has(index)) {
-			outputLines.push(line);
 			index += 1;
 			continue;
 		}
 
-		const indentation = getIndentation(line);
+		const indentation = getIndentation(lines[index]!);
 		const isLeading = index < leadingEnd;
 		const isBelowDirective = isBelowNextLineDirective(
 			lines,
@@ -50,6 +62,7 @@ export default async function wrapComments(
 			options.endOfLine
 		);
 		const block: string[] = [];
+		const start = index;
 
 		while (
 			commentLines.has(index) &&
@@ -60,6 +73,11 @@ export default async function wrapComments(
 		}
 
 		const syntax = createCommentSyntax(isLeading);
+
+		if (hasEmacsLocalVariables(block)) {
+			continue;
+		}
+
 		const formattedBlock = formatCommentBlock(block, {
 			indentation,
 			printWidth: options.printWidth,
@@ -112,12 +130,48 @@ export default async function wrapComments(
 			formattedBlock.push('#');
 		}
 
-		outputLines.push(
-			...formattedBlock.map((commentLine) => indentation + commentLine)
-		);
+		const offset = lineStarts[start]!;
+		const end = Math.min(lineStarts[index]!, text.length);
+		const output =
+			formattedBlock.map((line) => indentation + line).join('\n') +
+			(formattedBlock.length > 0 && index < lines.length ? '\n' : '');
+
+		if (preservesModelines) {
+			for (const part of splitVimModelineReflow(
+				text.slice(offset, end),
+				output
+			)) {
+				reflows.push({
+					end: offset + part.end,
+					start: offset + part.start,
+					text: part.text,
+				});
+			}
+		} else {
+			reflows.push({ end, start: offset, text: output });
+		}
 	}
 
-	return outputLines.join('\n');
+	const applyReflows = (changes: ReadonlyArray<Reflow>): string => {
+		let offset = 0;
+		const parts: string[] = [];
+
+		for (const change of changes) {
+			parts.push(text.slice(offset, change.start), change.text);
+			offset = change.end;
+		}
+
+		parts.push(text.slice(offset));
+		return parts.join('');
+	};
+
+	const safeReflows = preservesModelines
+		? await keepVimModelineChanges(reflows, (changes) =>
+				preservesModelines(applyReflows(changes))
+			)
+		: reflows;
+
+	return applyReflows(safeReflows);
 }
 
 /**

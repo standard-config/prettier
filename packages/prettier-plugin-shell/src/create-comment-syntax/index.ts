@@ -3,6 +3,7 @@ import {
 	GITLEAKS_ALLOW_MARKER,
 	NEXT_LINE_DIRECTIVE_PATTERN,
 } from '@standard-config/utilities/constants';
+import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import {
 	hasCSpellDirective,
 	hasPhysicalLineSuppression,
@@ -31,6 +32,7 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 		hasLineSensitiveMarker: (line) =>
 			line.includes(GITLEAKS_ALLOW_MARKER) ||
 			hasCSpellDirective(line) ||
+			hasEditorModeline(line) ||
 			hasPhysicalLineSuppression(line),
 		// Keep blocks with a `#!` line as written in case they hold license
 		// text, as with JavaScript’s `/*! */` comments
@@ -61,6 +63,7 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 			lines.some(
 				(line) =>
 					hasCSpellDirective(line) ||
+					hasEditorModeline(line) ||
 					hasPhysicalLineSuppression(line) ||
 					(isLeading && PRAGMA_PATTERN.test(line.slice(1).trim()))
 			),

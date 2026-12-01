@@ -177,10 +177,10 @@ test('treats other tool directives like `shellcheck` directives', () => {
 		'# SPDX-License-Identifier: MIT\n#\n# foo'
 	);
 	expect(formatComment('# foo\n# vim: set filetype=sh:')).toBe(
-		'# foo\n#\n# vim: set filetype=sh:'
+		'# foo\n# vim: set filetype=sh:'
 	);
 	expect(formatComment('# -*- mode: sh -*-\n# foo')).toBe(
-		'# -*- mode: sh -*-\n#\n# foo'
+		'# -*- mode: sh -*-\n# foo'
 	);
 });
 
@@ -263,7 +263,7 @@ test('keeps directives that cover the next line right above it', () => {
 });
 
 test('treats lines that only resemble directives as text', () => {
-	expect(formatComment('# foo\n# ex: bar')).toBe('# foo ex: bar');
+	expect(formatComment('# foo\n# nvim: bar')).toBe('# foo nvim: bar');
 	expect(formatComment('# foo\n# bats bar')).toBe('# foo bats bar');
 	expect(formatComment('# foo\n# SBATCH bar')).toBe('# foo SBATCH bar');
 	expect(formatComment('# foo\n# $HOME bar')).toBe('# foo $HOME bar');

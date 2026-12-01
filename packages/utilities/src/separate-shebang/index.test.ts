@@ -17,6 +17,7 @@ test('leaves a file that only holds a shebang unchanged', () => {
 	const input = '#!/usr/bin/env node\n';
 
 	expect(separateShebang(input)).toBe(input);
+	expect(separateShebang(input.trimEnd())).toBe(input.trimEnd());
 });
 
 test('keeps `#!` lines below a shebang together', () => {

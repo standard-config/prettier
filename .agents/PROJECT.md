@@ -111,3 +111,9 @@ The following limitations are accepted:
 - In the body of a doc comment, a line containing `|` outside code spans and inline tags counts as a Markdown table row. Prose on that line stays as written. A block tag’s opening line follows the tag’s own formatting rules, so the description after `@param {string | number}` can wrap.
 - Comments in indented embeds, such as code blocks in Markdown list items, are measured from column 0 of the embedded code. The surrounding indentation can make the final lines exceed the requested print width.
 - With `insertPragma`, when Prettier merges the pragma into an existing docblock, comment reflow waits until the next run.
+
+### Vim Modelines
+
+Vim scans the first `modelines` lines from the top, then the remaining lines in its bottom window from the end. The shell and TypeScript plugins preserve which settings Vim reads and their order for every positive window size. With two modelines at the end of a file, an earlier comment may stay long because wrapping it could reverse the order of the two lines. Vim exposes that order through the [`OptionSet` event](https://vimhelp.org/autocmd.txt.html#OptionSet).
+
+Vim also reads modeline prefixes in ordinary prose. Moving `For ex: one setting.` into the scan window can produce an unknown-option error. A line ending in `For ex:` supplies no option, so its position leaves earlier comments free to wrap. See [Vim’s modeline syntax](https://vimhelp.org/options.txt.html#modeline).

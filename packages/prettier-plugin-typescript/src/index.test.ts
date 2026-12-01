@@ -712,6 +712,171 @@ export function bar(foo) {}
 );
 
 test.each(OXC_PARSER_NAMES)(
+	'preserves JetBrains inspection and language injection comments with the `%s` parser',
+	async (parser) => {
+		const input = `// The reason for the
+// unused function.
+//noinspection JSUnusedGlobalSymbols, JSUnresolvedReference
+function foo() {} // Comment 1
+
+// The query used for
+// the report.
+// language=SQL prefix="SELECT  " suffix=" FROM reports"
+const query = 'id'; // Comment 2
+
+const bar = 'foo'; // language=HTML
+const baz = '<b>foo</b>';
+
+/* language=SQL prefix="SELECT  "
+ * suffix=" FROM reports" */
+const qux = 'id';
+
+// noinspection: a phrase that still
+// joins with ordinary prose.
+
+// Mention language=SQL in prose
+// without injecting it.
+foo();
+`;
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 65,
+			singleQuote: true,
+		};
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+
+		const output = await format(input, options);
+		const referenceOutput = await format(input, reference);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// The reason for the unused function.
+//noinspection JSUnusedGlobalSymbols, JSUnresolvedReference
+function foo() {} // Comment 1
+
+// The query used for the report.
+// language=SQL prefix="SELECT  " suffix=" FROM reports"
+const query = 'id'; // Comment 2
+
+const bar = 'foo'; // language=HTML
+const baz = '<b>foo</b>';
+
+/* language=SQL prefix="SELECT  "
+ * suffix=" FROM reports" */
+const qux = 'id';
+
+// noinspection: a phrase that still joins with ordinary prose.
+
+// Mention language=SQL in prose without injecting it.
+foo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(output).toBe(referenceOutput);
+		await expect(format(referenceOutput, reference)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'doesn’t create JetBrains directives from ordinary comments with the `%s` parser',
+	async (parser) => {
+		const input = `// noinspection
+// JSUnusedGlobalSymbols
+foo();
+
+// Explanation of the option language=SQL prefix="SELECT "
+// still belongs to this prose.
+bar();
+
+/// language=SQL
+const foo = 'id';
+
+//noinspection JSUnusedGlobalSymbols
+//
+function bar() {}
+
+// @formatter is an option that ordinary prose can mention.
+baz();
+`;
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 32,
+			singleQuote: true,
+		};
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			input.replace(
+				'// @formatter is an option that ordinary prose can mention.',
+				'// @formatter is an option that\n// ordinary prose can mention.'
+			)
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, reference)).resolves.toBe(output);
+		await expect(format(output, reference)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves comments that separate JetBrains language hints from strings with the `%s` parser',
+	async (parser) => {
+		const input = `// language=SQL
+//
+const foo = 'select 1';
+
+/* language=SQL */
+//
+const bar = 'select 2';
+
+/* language=SQL */
+const baz = 'select 3'; // Comment 1
+const qux = 1; // Comment 2
+
+/// language=SQL
+//
+const quux = 'select 4';
+`;
+		const expectedOutput = input
+			.replace(
+				'const qux = 1; // Comment 2',
+				'// Comment 2\nconst qux = 1;'
+			)
+			.replace('/// language=SQL\n//\n', '/// language=SQL\n');
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+			singleQuote: true,
+		};
+		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...reference, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, reference)).resolves.toBe(output);
+		await expect(format(output, reference)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
 	'keeps an empty comment covered by a TSLint enable-next-line directive with the `%s` parser',
 	async (parser) => {
 		const input = `// tslint:disable:no-console
@@ -1915,6 +2080,45 @@ test.each(JAVASCRIPT_PARSER_NAMES)(
 				plugins: [pluginTypeScript],
 			})
 		).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves editor modelines and file variables while wrapping prose with the `%s` parser',
+	async (parser) => {
+		const input = `#!/usr/bin/env node
+// Helper script for building the project -*- mode: js; indent-tabs-mode: nil -*-
+foo();
+
+// Small prose here can wrap across lines when needed.
+bar();
+
+// Helper script formatting defaults vim: set sw=2 ts=4:
+
+// Local Variables:
+// indent-tabs-mode: nil
+// End:
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			input.replace(
+				'// Small prose here can wrap across lines when needed.',
+				'// Small prose here can wrap across\n// lines when needed.'
+			)
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
 	}
 );
 
