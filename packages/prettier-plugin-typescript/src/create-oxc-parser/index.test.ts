@@ -93,6 +93,7 @@ test('creates parsers for Prettierâ€™s `estree` printer with the `babel` parserâ
 	const parser = createOxcParser('js');
 
 	expectTypeOf(parser).toEqualTypeOf<Parser>();
+
 	expect(parser).toStrictEqual({
 		astFormat: 'estree',
 		hasIgnorePragma: babelParsers.babel.hasIgnorePragma,

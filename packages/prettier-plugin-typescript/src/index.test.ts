@@ -2401,7 +2401,9 @@ test.each(
 
 		expect(babelOutput).toBe(expectedOutput);
 		expect(oxcOutput).toBe(babelOutput);
+
 		const babelSecondPass = await format(babelOutput, babelOptions);
+
 		expect(babelSecondPass).toBe(babelOutput);
 		await expect(format(oxcOutput, oxcOptions)).resolves.toBe(
 			babelSecondPass
@@ -2474,10 +2476,12 @@ test.each(
 		expect(unchanged).toBe(input);
 		expect(output).toBe(expectedOutput);
 		expect(output).toBe(referenceOutput);
+
 		const referenceSecondPass = await format(
 			referenceOutput,
 			referenceOptions
 		);
+
 		expect(referenceSecondPass).toBe(output);
 		await expect(format(output, options)).resolves.toBe(
 			referenceSecondPass
@@ -2523,10 +2527,12 @@ test.each(
 		expect(unchanged).toBe(input);
 		expect(output).toBe(expectedOutput);
 		expect(output).toBe(referenceOutput);
+
 		const referenceSecondPass = await format(
 			referenceOutput,
 			referenceOptions
 		);
+
 		expect(referenceSecondPass).toBe(referenceOutput);
 		await expect(format(output, options)).resolves.toBe(
 			referenceSecondPass
@@ -2564,10 +2570,12 @@ const x = 1;
 		expect(unchanged).toBe(input);
 		expect(output).toBe(expectedOutput);
 		expect(output).toBe(referenceOutput);
+
 		const referenceSecondPass = await format(
 			referenceOutput,
 			referenceOptions
 		);
+
 		expect(referenceSecondPass).toBe(referenceOutput);
 		await expect(format(output, options)).resolves.toBe(
 			referenceSecondPass
@@ -3146,7 +3154,9 @@ grault();
 garply();
 `);
 		expect(output).toBe(referenceOutput);
+
 		const secondPass = format(output, options);
+
 		await expect(secondPass).resolves.toBe(output);
 		await expect(secondPass).resolves.toBe(
 			await format(referenceOutput, referenceOptions)
@@ -3869,7 +3879,9 @@ grault();
 garply();
 `);
 		expect(output).toBe(referenceOutput);
+
 		const secondPass = format(output, options);
+
 		await expect(secondPass).resolves.toBe(output);
 		await expect(secondPass).resolves.toBe(
 			await format(referenceOutput, referenceOptions)
@@ -4304,7 +4316,9 @@ test.each(OXC_PARSER_NAMES)(
 			'// foo bar baz qux\n// ``quux `corge`  grault ```garply``` ``\n// waldo fred plugh xyzzy\n// thud\nfoo();\n'
 		);
 		expect(output).toBe(referenceOutput);
+
 		const secondPass = format(output, options);
+
 		await expect(secondPass).resolves.toBe(output);
 		await expect(secondPass).resolves.toBe(
 			await format(referenceOutput, referenceOptions)
@@ -4378,7 +4392,9 @@ baz();
 qux();
 `);
 		expect(output).toBe(referenceOutput);
+
 		const secondPass = format(output, options);
+
 		await expect(secondPass).resolves.toBe(output);
 		await expect(secondPass).resolves.toBe(
 			await format(referenceOutput, referenceOptions)
@@ -4437,7 +4453,9 @@ baz();
 qux();
 `);
 		expect(output).toBe(referenceOutput);
+
 		const secondPass = format(output, options);
+
 		await expect(secondPass).resolves.toBe(output);
 		await expect(secondPass).resolves.toBe(
 			await format(referenceOutput, referenceOptions)
@@ -4486,7 +4504,9 @@ foo();
 bar();
 `);
 		expect(output).toBe(referenceOutput);
+
 		const secondPass = format(output, options);
+
 		await expect(secondPass).resolves.toBe(output);
 		await expect(secondPass).resolves.toBe(
 			await format(referenceOutput, referenceOptions)
@@ -5637,7 +5657,9 @@ garply();
 waldo();
 `);
 		expect(output).toBe(referenceOutput);
+
 		const secondPass = format(output, options);
+
 		await expect(secondPass).resolves.toBe(output);
 		await expect(secondPass).resolves.toBe(
 			await format(referenceOutput, referenceOptions)

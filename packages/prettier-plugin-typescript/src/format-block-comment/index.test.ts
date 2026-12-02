@@ -538,6 +538,7 @@ test('keeps Markdown table rows on lines of their own', () => {
 	).toBe(
 		'/**\n * @returns foo bar:\n *     Baz\n *     | ---\n *     | Qux\n */'
 	);
+
 	const tableUnderTag =
 		'/**\n * @returns foo bar baz qux\n * | ---\n * | quux\n */';
 

@@ -110,6 +110,7 @@ test('treats fall-through comments elsewhere as text', async () => {
 	await expect(
 		wrap('// foo\n// falls through\nbar();\n', { printWidth: 80 })
 	).resolves.toBe('// foo falls through\nbar();\n');
+
 	const inputBeforeObjectKey =
 		'const foo = {\n// bar falls through\ndefault: 1,\n};\n';
 

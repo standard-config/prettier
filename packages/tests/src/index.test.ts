@@ -404,9 +404,13 @@ test.each(['foo.md', 'foo.mdx', 'foo.sh'])(
 				? expectedOutput
 				: `${SHELL_FENCE_START}${expectedOutput}${SHELL_FENCE_END}`
 		);
+
 		const { stdout: secondPass } = await runPrettier(path, output);
+
 		expect(secondPass).toBe(output);
+
 		const expectedResult = await runBash(input);
+
 		expect(expectedResult).toBe('5\n1\n5\n');
 		await expect(runBash(script)).resolves.toBe(expectedResult);
 	}
@@ -431,6 +435,7 @@ test.each(['foo.md', 'foo.mdx', 'foo.sh'])(
 			: output.slice(SHELL_FENCE_START.length, -SHELL_FENCE_END.length);
 
 		const expectedResult = await runBash(input);
+
 		expect(expectedResult).toBe('2\nfoo\n');
 		await expect(runBash(script)).resolves.toBe(expectedResult);
 		expect(output).toBe(
@@ -438,7 +443,9 @@ test.each(['foo.md', 'foo.mdx', 'foo.sh'])(
 				? expectedOutput
 				: `${SHELL_FENCE_START}${expectedOutput}${SHELL_FENCE_END}`
 		);
+
 		const { stdout: secondPass } = await runPrettier(path, output);
+
 		expect(secondPass).toBe(output);
 	}
 );
@@ -470,7 +477,9 @@ test.each([
 		const { stdout: output } = await runPrettier(path, input);
 
 		expect(output).toBe(expectedOutput);
+
 		const { stdout: secondPass } = await runPrettier(path, output);
+
 		expect(secondPass).toBe(output);
 	}
 );
@@ -510,7 +519,9 @@ test.each([
 
 		expect(stderr).toBe('');
 		expect(stdout).toBe(expectedOutput);
+
 		const secondPass = await runPrettier(path, stdout);
+
 		expect(secondPass.stdout).toBe(stdout);
 		expect(secondPass.stderr).toBe('');
 	}

@@ -1258,6 +1258,7 @@ if true; then
   echo foo
 fi
 `;
+
 	await expect(
 		format(input, { ...options, shCommentWrap: 'none' })
 	).resolves.toBe(expectedOutput);
@@ -1540,6 +1541,7 @@ test('preserves the bytes after a LoadLeveler backslash and the next directive b
 
 	const output = await format(input, options);
 	const expectedOutput = input.replaceAll('echo    ', 'echo ');
+
 	await expect(
 		format(input, { ...options, shCommentWrap: 'none' })
 	).resolves.toBe(expectedOutput);
@@ -1627,6 +1629,7 @@ echo foo
 	const options = { parser: 'sh', plugins: [pluginShell] };
 
 	const output = await format(input, options);
+
 	await expect(
 		format(input, { ...options, shCommentWrap: 'none' })
 	).resolves.toBe(input);
@@ -2590,6 +2593,7 @@ foo bar
 		await expect(format(output, options)).resolves.toBe(output);
 
 		const unformatted = output.replace('\nfoo bar\n', '\nfoo    bar\n');
+
 		await expect(
 			format(unformatted, { ...options, requirePragma: true })
 		).resolves.toBe(unformatted);
