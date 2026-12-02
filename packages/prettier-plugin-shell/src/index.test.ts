@@ -8,6 +8,8 @@ import { ParseError, print } from 'sh-syntax';
 import { expect, expectTypeOf, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginShell from './index.ts';
 
+const MARKDOWN_PARSER_NAMES = ['markdown', 'mdx'];
+const SCRIPT_AND_FENCE_PARSER_NAMES = [...MARKDOWN_PARSER_NAMES, 'sh'];
 const TEST_SHELL = `#!/bin/sh
 
 # shellcheck source=./lib/common.sh
@@ -1035,6 +1037,846 @@ echo foo
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('preserves repeated hash comments and their extracted shell help', async () => {
+	const input = `## Usage: foo [options]
+##
+##   --verbose  Show more information.
+### A heading  with its spacing.
+####Heading without a space.
+# Ordinary prose
+# still joins here.
+echo foo ## Excluded trailing comment.
+
+  ## Excluded by the original indentation.
+if true; then
+## A help line inside a shell block.
+echo bar
+fi
+
+cat << 'EOF'
+## Literal   text in a heredoc.
+EOF
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 45,
+	};
+
+	const outputWithoutReflow = await format(input, {
+		...options,
+		shCommentWrap: 'none',
+	});
+	const output = await format(input, options);
+	const nextOutput = await format(output, options);
+	const help = input.match(/^##[^\n]*/gm);
+
+	expect(outputWithoutReflow).toBe(input.replace('echo bar', '  echo bar'));
+	expect(output).toBe(
+		outputWithoutReflow.replace(
+			'# Ordinary prose\n# still joins here.',
+			'# Ordinary prose still joins here.'
+		)
+	);
+	expect(nextOutput).toBe(output);
+	expect(outputWithoutReflow.match(/^##[^\n]*/gm)).toStrictEqual(help);
+	expect(output.match(/^##[^\n]*/gm)).toStrictEqual(help);
+	expect(nextOutput.match(/^##[^\n]*/gm)).toStrictEqual(help);
+});
+
+test('wraps ordinary prose below repeated hash comments that resemble directives', async () => {
+	const input = `## prettier-ignore
+# Ordinary prose below this marker still wraps.
+echo foo
+
+## c8 ignore next
+# Ordinary prose below this marker still wraps.
+echo bar
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 25 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`## prettier-ignore
+# Ordinary prose below
+# this marker still
+# wraps.
+echo foo
+
+## c8 ignore next
+# Ordinary prose below
+# this marker still
+# wraps.
+echo bar
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('preserves repeated hash lines without opening Markdown blocks around them', async () => {
+	const input = `## <pre>
+# Ordinary prose below this marker still wraps.
+echo foo
+
+## \`\`\`sh
+# Ordinary prose below this marker still wraps.
+echo bar
+
+# \`\`\`sh
+## A protected line within a single hash fence.
+# Ordinary prose inside the real fence stays on this line.
+# \`\`\`
+echo baz
+
+## cspell:disable-next-line
+# The physical CSpell target stays on one line.
+echo qux
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 25 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(
+		input.replaceAll(
+			'# Ordinary prose below this marker still wraps.',
+			'# Ordinary prose below\n# this marker still\n# wraps.'
+		)
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('preserves comment markers attached to shell operators', async () => {
+	const input =
+		"echo    été;## retained\t\necho    two;#: retained\t\nprintf '%s\\n' ';## literal' foo\\;##literal\n";
+	const options = { parser: 'sh', plugins: [pluginShell] };
+
+	const output = await format(input, options);
+	const expectedOutput =
+		"echo été ## retained\t\necho two #: retained\t\nprintf '%s\\n' ';## literal' foo\\;##literal\n";
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(expectedOutput);
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps protected comments trailing at a continued shell operator', async () => {
+	const input = 'echo    one &&## retained\t\necho    two\n';
+	const options = { parser: 'sh', plugins: [pluginShell] };
+
+	const output = await format(input, options);
+	const expectedOutput = 'echo one \\\n  && ## retained\t\n  echo two\n';
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(expectedOutput);
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'preserves repeated hash comments in shell fences with the `%s` parser',
+	async (parser) => {
+		const input = `\`\`\`sh
+## Usage: foo [options]
+##
+###An aligned   heading.
+# Ordinary prose
+# still joins here.
+echo foo ## Excluded trailing comment.
+\`\`\`
+`;
+		const options = { parser, plugins: [pluginShell], printWidth: 45 };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`\`\`\`sh
+## Usage: foo [options]
+##
+###An aligned   heading.
+# Ordinary prose still joins here.
+echo foo ## Excluded trailing comment.
+\`\`\`
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('preserves Homebrew help lines and leaves separated markers as prose', async () => {
+	const input = `#: * brew foo
+#:
+#:   An indented help paragraph with its reader whitespace.
+# Ordinary prose
+# still joins here.
+echo foo #: trailing text
+
+# : a spaced marker
+# joins as prose.
+echo bar
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 45 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`#: * brew foo
+#:
+#:   An indented help paragraph with its reader whitespace.
+# Ordinary prose still joins here.
+echo foo #: trailing text
+
+# : a spaced marker joins as prose.
+echo bar
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('preserves which Homebrew help markers start at column zero', async () => {
+	const input = `  #: This indentation keeps the line out of Homebrew help.
+if true; then
+#: Homebrew reads this line, even inside a shell block.
+echo foo
+fi
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 45 };
+
+	const output = await format(input, options);
+	const expectedOutput = `  #: This indentation keeps the line out of Homebrew help.
+if true; then
+#: Homebrew reads this line, even inside a shell block.
+  echo foo
+fi
+`;
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(expectedOutput);
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each(['#autoload +X', '#compdef foo'])(
+	'preserves `%s` as the first line of a Zsh completion',
+	async (directive) => {
+		const input = `${directive}
+# Ordinary prose
+# still joins here.
+echo foo
+`;
+		const options = {
+			parser: 'sh',
+			plugins: [pluginShell],
+			printWidth: 45,
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`${directive}
+# Ordinary prose still joins here.
+echo foo
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('keeps Zsh completion markers after the first line inactive', async () => {
+	const input = `
+#compdef foo
+echo foo # A trailing comment that moves.
+echo bar #autoload +X
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 45 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`
+#compdef foo
+#
+# A trailing comment that moves.
+echo foo
+echo bar #autoload +X
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps shell scheduler options on separate physical lines', async () => {
+	const directives = `#DW jobdw capacity=1GB type=scratch
+#DW stage_in source=/tmp/a destination=/tmp/b type=file
+#BB create_persistent name=scratch capacity=1GB
+#BB_LUA
+# DW swap  1GiB
+#MSUB -l nodes=1
+# #MSUB --stageinsize=1gb
+# @ job_name = foo
+#@QUEUE
+`;
+	const input = `${directives}# @ the boundary of this comment
+# ordinary prose still joins.
+echo foo #DW swap 1GiB
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 65 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output)
+		.toBe(`${directives}# @ the boundary of this comment ordinary prose still joins.
+echo foo #DW swap 1GiB
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('doesn’t create LoadLeveler keywords by joining or wrapping prose', async () => {
+	const input = `# @ job_name
+# = foo
+
+# Header ends here @ queue
+
+# Ordinary prose should still wrap.
+echo foo
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 18 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# @ job_name
+# = foo
+
+# Header ends here @
+# queue
+
+# Ordinary prose
+# should still
+# wrap.
+echo foo
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('wraps terminal and nonterminal LoadLeveler queue mentions safely', async () => {
+	const input = `# Ordinary prose about the @ queue
+
+# Ordinary prose about the @ queue description
+
+# @ queue
+# #@QUEUE
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 26 };
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# Ordinary prose about the @
+# queue
+
+# Ordinary prose about the
+# @ queue description
+
+# @ queue
+# #@QUEUE
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each([
+	{
+		directive: String.raw`# @ environment = FIRST=1; \
+  SECOND=2; THIRD=3;`,
+		name: 'single continuation line',
+	},
+	{
+		directive: String.raw`#@ ENVIRONMENT=FIRST=1; \
+  SECOND=2; \
+  THIRD=3; FOURTH=4;`,
+		name: 'chain of continuation lines',
+	},
+])('preserves a LoadLeveler directive with a $name', async ({ directive }) => {
+	const input = `${directive}
+# @ queue
+# Ordinary prose
+# still joins here.
+echo    foo
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 45 };
+
+	const outputWithoutReflow = await format(input, {
+		...options,
+		shCommentWrap: 'none',
+	});
+	const output = await format(input, options);
+
+	expect(outputWithoutReflow).toBe(input.replace('echo    foo', 'echo foo'));
+	expect(output).toBe(
+		outputWithoutReflow.replace(
+			'# Ordinary prose\n# still joins here.',
+			'# Ordinary prose still joins here.'
+		)
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'preserves a LoadLeveler continuation at the end of a shell fence with the `%s` parser',
+	async (parser) => {
+		const input = [
+			'```bash',
+			'echo    foo',
+			'#@ environment = FIRST=1; \\',
+			'  SECOND=2; THIRD=3;',
+			'```',
+			'',
+		].join('\n');
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+		const expectedOutput = input.replace('echo    foo', 'echo foo');
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(expectedOutput);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('formats shell code below lines that only resemble LoadLeveler continuations', async () => {
+	const input = String.raw`## @ environment = FIRST=1; \
+  SECOND=2; THIRD=3;
+# Someone wrote # @ environment = FOURTH=4; \
+  FIFTH=5; SIXTH=6;
+echo    foo '# @ environment = SEVENTH=7; \'
+  EIGHTH=8; NINTH=9;
+cat << 'EOF'
+# @ environment = TENTH=10; \
+  ELEVENTH=11; TWELFTH=12;
+EOF
+`;
+	const options = { parser: 'sh', plugins: [pluginShell] };
+
+	const output = await format(input, options);
+	const expectedOutput = String.raw`## @ environment = FIRST=1; \
+SECOND=2
+THIRD=3
+# Someone wrote # @ environment = FOURTH=4; \
+FIFTH=5
+SIXTH=6
+echo foo '# @ environment = SEVENTH=7; \'
+EIGHTH=8
+NINTH=9
+cat << 'EOF'
+# @ environment = TENTH=10; \
+  ELEVENTH=11; TWELFTH=12;
+EOF
+`;
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(expectedOutput);
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps shell comments within LoadLeveler continuation lines', async () => {
+	const continued = String.raw`# @ arguments = first \
+  echo    foo; echo bar # The annotation stays with the continuation.
+# @ arguments = second \
+# The physical continuation stays on a line of its own.
+`;
+	const input = `${continued}echo    baz # This line is outside the continuation.\n`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 48 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(
+		`${continued}echo baz # This line is outside the continuation.\n`
+	);
+	expect(output).toBe(
+		`${continued}# This line is outside the continuation.\necho baz\n`
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps a trailing comment that would move into a LoadLeveler continuation', async () => {
+	const input = String.raw`# @ arguments = first \
+echo foo &&
+echo bar # The left operand is the LoadLeveler continuation.
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 48 };
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(format(input, options)).resolves.toBe(input);
+});
+
+test('preserves the bytes after a LoadLeveler backslash and the next directive boundary', async () => {
+	const input =
+		'# @ environment = FIRST=1; \\ \necho    foo\n# @ arguments = first \\\n# @ queue\necho    bar\n';
+	const options = { parser: 'sh', plugins: [pluginShell] };
+
+	const output = await format(input, options);
+	const expectedOutput = input.replaceAll('echo    ', 'echo ');
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(expectedOutput);
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps an indented Slurm burst buffer option outside column one', async () => {
+	const input = `  #DW jobdw capacity=1GB
+echo foo
+`;
+	const options = { parser: 'sh', plugins: [pluginShell] };
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(format(input, options)).resolves.toBe(input);
+});
+
+test('preserves the Cobalt options immediately below the shebang', async () => {
+	const header = `#!/bin/sh
+#COBALT -t 10
+#COBALT --mode script
+`;
+	const input = `${header}# Ordinary prose
+# still joins here.
+echo foo
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 45 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`${header}# Ordinary prose still joins here.
+echo foo
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each(SCRIPT_AND_FENCE_PARSER_NAMES)(
+	'preserves active and inactive Cobalt headers at end of input with the `%s` parser',
+	async (parser) => {
+		const options = { parser, plugins: [pluginShell] };
+		const wrapOff: Options = { ...options, shCommentWrap: 'none' };
+		const header = '#!/bin/sh\n#COBALT -n 4';
+		const inactiveHeader = '#!/bin/sh\n\n#COBALT -n 4';
+		const document = (script: string) =>
+			parser === 'sh' ? script : `\`\`\`sh\n${script}\n\`\`\`\n`;
+		const input = document(header);
+		const inputWithBlank = document(`${header}\n`);
+		const inactive = document(inactiveHeader);
+		const expectedOutput = parser === 'sh' ? `${input}\n` : input;
+		const expectedInactive = parser === 'sh' ? `${inactive}\n` : inactive;
+
+		const output = await format(input, options);
+		const outputWithBlank = await format(inputWithBlank, options);
+		const inactiveOutput = await format(inactive, options);
+
+		await expect(format(input, wrapOff)).resolves.toBe(expectedOutput);
+		await expect(format(inputWithBlank, wrapOff)).resolves.toBe(
+			expectedOutput
+		);
+		await expect(format(inactive, wrapOff)).resolves.toBe(expectedInactive);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(outputWithBlank).toBe(expectedOutput);
+		await expect(format(outputWithBlank, options)).resolves.toBe(
+			outputWithBlank
+		);
+		expect(inactiveOutput).toBe(expectedInactive);
+		await expect(format(inactiveOutput, options)).resolves.toBe(
+			inactiveOutput
+		);
+	}
+);
+
+test('keeps an indented Cobalt option outside the script header', async () => {
+	const input = `#!/bin/sh
+#COBALT -t 10
+  #COBALT -t 20
+echo foo
+`;
+	const options = { parser: 'sh', plugins: [pluginShell] };
+
+	const output = await format(input, options);
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(input);
+});
+
+test.each(SCRIPT_AND_FENCE_PARSER_NAMES)(
+	'keeps empty Cobalt options while formatting shell code with the `%s` parser',
+	async (parser) => {
+		const empty = '#COBALT ';
+		const input = `#!/bin/sh
+${empty}
+#COBALT -n 4
+${empty}
+#COBALT -t 10
+if   true;then
+echo    1
+fi
+${empty}
+foo  &&   bar
+`;
+		const script = (body: string) =>
+			parser === 'sh' ? body : `\`\`\`sh\n${body}\`\`\`\n`;
+		const expectedOutput = script(`#!/bin/sh
+${empty}
+#COBALT -n 4
+${empty}
+#COBALT -t 10
+if true; then
+  echo 1
+fi
+${empty}
+foo && bar
+`);
+		const options = { parser, plugins: [pluginShell] };
+		const output = await format(script(input), options);
+
+		await expect(
+			format(script(input), { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(expectedOutput);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			name: 'an inert bare option',
+			input: '#!/bin/sh\n#COBALT\n#COBALT -n 4\necho    1',
+			output: '#!/bin/sh\n\n# COBALT\n#COBALT -n 4\necho 1',
+			unwrapped: '#!/bin/sh\n\n#COBALT\n#COBALT -n 4\necho 1',
+		},
+		{
+			name: 'an inert tab separator',
+			input: '#!/bin/sh\n#COBALT\t-n 4\n#COBALT -t 10\necho    1',
+			output: '#!/bin/sh\n\n#COBALT\t-n 4\n#COBALT -t 10\necho 1',
+			unwrapped: '#!/bin/sh\n\n#COBALT\t-n 4\n#COBALT -t 10\necho 1',
+		},
+	].flatMap((fixture) =>
+		SCRIPT_AND_FENCE_PARSER_NAMES.map((parser) => ({ ...fixture, parser }))
+	)
+)(
+	'preserves Cobalt header recognition for $name with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser, unwrapped }) => {
+		const script = (body: string) =>
+			parser === 'sh' ? `${body}\n` : `\`\`\`sh\n${body}\n\`\`\`\n`;
+		const options = { parser, plugins: [pluginShell] };
+		const output = await format(script(input), options);
+
+		await expect(
+			format(script(input), { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(script(unwrapped));
+		expect(output).toBe(script(expectedOutput));
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('distinguishes an empty Cobalt option from an unterminated header at EOF', async () => {
+	const input = '#!/bin/sh\n#COBALT ';
+	const options = { parser: 'sh', plugins: [pluginShell] };
+	const output = await format(input, options);
+	const active = `${input}\n`;
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe('#!/bin/sh\n\n#COBALT \n');
+	expect(output).toBe('#!/bin/sh\n\n#COBALT \n');
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(active, options)).resolves.toBe(active);
+});
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'keeps an empty Cobalt option on the final shell line with the `%s` parser',
+	async (parser) => {
+		const options = { parser, plugins: [pluginShell] };
+		const wrapOff: Options = { ...options, shCommentWrap: 'none' };
+		const input = '```sh\n#!/bin/sh\n#COBALT \n```\n';
+		const expectedOutput = '```sh\n#!/bin/sh\n#COBALT \n\n```\n';
+		const script = '```sh\necho    1\n#COBALT \n```\n';
+		const expectedScript = '```sh\necho 1\n#COBALT \n\n```\n';
+		const output = await format(input, options);
+		const scriptOutput = await format(script, options);
+
+		await expect(format(input, wrapOff)).resolves.toBe(expectedOutput);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(script, wrapOff)).resolves.toBe(expectedScript);
+		expect(scriptOutput).toBe(expectedScript);
+		await expect(format(scriptOutput, options)).resolves.toBe(scriptOutput);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'formats a trailing Cobalt label on the first pass with the `%s` parser',
+	async (parser) => {
+		const document = (body: string) => `\`\`\`sh\n${body}\n\`\`\`\n`;
+		const header = '#!/bin/sh\n#COBALT -n 4\n';
+		const input = document(`${header}echo    1 #COBALT \t`);
+		const lookalike = document("echo    '#COBALT ' # Comment #COBALT ");
+		const options = { parser, plugins: [pluginShell] };
+		const wrapOff: Options = { ...options, shCommentWrap: 'none' };
+		const output = await format(input, options);
+		const lookalikeOutput = await format(lookalike, options);
+
+		await expect(format(input, wrapOff)).resolves.toBe(
+			document(`${header}echo 1 #COBALT`)
+		);
+		expect(output).toBe(document(`${header}# COBALT\necho 1`));
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(lookalike, wrapOff)).resolves.toBe(
+			document("echo '#COBALT ' # Comment #COBALT")
+		);
+		expect(lookalikeOutput).toBe(
+			document("# Comment #COBALT\necho '#COBALT '")
+		);
+		await expect(format(lookalikeOutput, options)).resolves.toBe(
+			lookalikeOutput
+		);
+	}
+);
+
+test.each(SCRIPT_AND_FENCE_PARSER_NAMES)(
+	'preserves Torque continuation boundaries with the `%s` parser',
+	async (parser) => {
+		const script = [
+			'  #PBS -l nodes=1 \\   ',
+			'# Loose backslash \\   ',
+			'#PBS -q batch',
+			'#PBS -v FOO=first\\',
+			'#second\\   ',
+			'#PBS -N myjob',
+			'# PBS -l nodes=3 \\   ',
+			'echo    one',
+			'cat <<EOF',
+			'#PBS -l nodes=4 \\   ',
+			'EOF',
+			'',
+		].join('\n');
+		const document = (text: string) =>
+			parser === 'sh' ? text : `\`\`\`sh\n${text}\`\`\`\n`;
+		const input = document(script);
+		const expectedOutput = document(
+			script
+				.replace('Loose backslash \\   ', 'Loose backslash \\')
+				.replace('# PBS -l nodes=3 \\   ', '# PBS -l nodes=3 \\')
+				.replace('echo    one', 'echo one')
+				.replace('cat <<EOF', 'cat << EOF')
+		);
+		const options = { parser, plugins: [pluginShell] };
+		const wrapOff: Options = { ...options, shCommentWrap: 'none' };
+		const output = await format(input, options);
+
+		await expect(format(input, wrapOff)).resolves.toBe(expectedOutput);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('wraps prose mentions without creating scheduler directives', async () => {
+	const input = `# We mention a possible @ job_name = sample setting and continue describing ordinary text for the reader
+echo one
+
+# We mention a possible BB create_persistent name=sample setting and continue describing ordinary text for the reader
+echo one
+
+# We mention a possible BB_LUA setting = sample setting and continue describing ordinary text for the reader
+echo one
+
+# We mention a possible DW jobdw capacity=1GB setting and continue describing ordinary text for the reader
+echo one
+
+# We mention a possible @ mention setting and continue describing ordinary text for the reader
+echo one
+
+# We mention a possible BB words setting and continue describing ordinary text for the reader
+echo one
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 24 };
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# We mention a possible @
+# job_name = sample
+# setting and continue
+# describing ordinary
+# text for the reader
+echo one
+
+# We mention a possible BB
+# create_persistent
+# name=sample setting
+# and continue
+# describing ordinary
+# text for the reader
+echo one
+
+# We mention a possible BB_LUA
+# setting = sample
+# setting and continue
+# describing ordinary
+# text for the reader
+echo one
+
+# We mention a possible DW
+# jobdw capacity=1GB
+# setting and continue
+# describing ordinary
+# text for the reader
+echo one
+
+# We mention a possible
+# @ mention setting and
+# continue describing
+# ordinary text for the
+# reader
+echo one
+
+# We mention a possible
+# BB words setting and
+# continue describing
+# ordinary text for the
+# reader
+echo one
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('wraps prose without creating a blockquote', async () => {
 	const markup = `# ## Actual heading
 # > Actual quote
@@ -1096,6 +1938,40 @@ bar
 # mode: sh
 # sh-basic-offset: 2
 # End:
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('preserves OAR and PJM directives while wrapping prose', async () => {
+	const input = `#!/usr/bin/env bash
+
+#PJM -L "node=1"
+#PJM -L "elapse=1:00:00"
+#OAR -l /nodes=1,walltime=01:00:00
+#OAR -n foo
+echo foo
+
+# Ordinary prose under the OAR and PJM settings still wraps here.
+echo bar
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 40 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`#!/usr/bin/env bash
+
+#PJM -L "node=1"
+#PJM -L "elapse=1:00:00"
+#OAR -l /nodes=1,walltime=01:00:00
+#OAR -n foo
+echo foo
+
+# Ordinary prose under the OAR and PJM
+# settings still wraps here.
+echo bar
 `);
 	await expect(format(output, options)).resolves.toBe(output);
 });

@@ -808,7 +808,11 @@ function fillWords(
 			FENCE_PATTERN.test(word) ||
 			LIST_MARKER_PATTERN.test(word) ||
 			/^(?:>|#{1,6}$)/.test(word) ||
-			syntax.isUnsafeLineStart(word, index === lastWordIndex)
+			syntax.isUnsafeLineStart(
+				word,
+				index === lastWordIndex,
+				words.slice(index + 1, index + 3)
+			)
 		) {
 			line = extendedLine;
 		} else {
@@ -822,10 +826,14 @@ function fillWords(
 }
 
 /**
- * Returns a pattern for the marker that starts a comment line. Repeating its
- * last character, as in `##` or `///`, still reads as one marker.
+ * Returns a pattern for the marker that starts a comment line. Slash and
+ * asterisk gutters can repeat, while a shell comment begins with one `#`.
  */
 function getMarkerPattern(marker: string): RegExp {
+	if (marker === '#') {
+		return /^#/;
+	}
+
 	return new RegExp(
 		`^${RegExp.escape(marker)}${RegExp.escape(marker.at(-1)!)}*`
 	);

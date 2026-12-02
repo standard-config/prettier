@@ -11,8 +11,8 @@ export type CommentBlockOptions = {
 
 export type CommentSyntax = {
 	/**
-	 * Characters that start each comment line, such as `#` or `//`. Parsing
-	 * treats repetitions of the last character as part of the marker.
+	 * Characters that start each comment line, such as `#` or `//`. Repeated
+	 * slashes or asterisks are part of the marker.
 	 */
 	marker: string;
 	/**
@@ -42,9 +42,14 @@ export type CommentSyntax = {
 	/**
 	 * Returns whether a word could start markup or a directive on a new line.
 	 * The formatter checks list and fence markers separately. `isLastWord` is
-	 * true when only whitespace follows the word.
+	 * true when only whitespace follows the word. `followingWords` holds up to
+	 * the next two words.
 	 */
-	isUnsafeLineStart: (word: string, isLastWord: boolean) => boolean;
+	isUnsafeLineStart: (
+		word: string,
+		isLastWord: boolean,
+		followingWords: ReadonlyArray<string>
+	) => boolean;
 	/**
 	 * Returns whether starting a paragraph with this line would change its
 	 * meaning. The line can join the paragraph above but must stay as written

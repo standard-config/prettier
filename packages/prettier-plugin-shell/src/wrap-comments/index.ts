@@ -14,6 +14,9 @@ import findComments, {
 	isBelowNextLineDirective,
 } from '../find-comments/index.ts';
 import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.ts';
+import { getLoadLevelerContinuationLines } from '../preserve-loadleveler-continuations/index.ts';
+
+const EMPTY_COMMENT_PATTERN = /^#[ \t]*$/;
 
 type Reflow = { end: number; start: number; text: string };
 
@@ -32,6 +35,8 @@ export default async function wrapComments(
 		return text;
 	}
 
+	const continuedLines = getLoadLevelerContinuationLines(lines, commentLines);
+
 	// Standalone continuations act like blank lines in the leading comments
 	const firstCodeIndex = lines.findIndex(
 		(line) => !LEADING_TRIVIA_LINE_PATTERN.test(line)
@@ -48,7 +53,7 @@ export default async function wrapComments(
 	let index = 0;
 
 	while (index < lines.length) {
-		if (!commentLines.has(index)) {
+		if (!commentLines.has(index) || continuedLines.has(index)) {
 			index += 1;
 			continue;
 		}
@@ -66,6 +71,7 @@ export default async function wrapComments(
 
 		while (
 			commentLines.has(index) &&
+			!continuedLines.has(index) &&
 			getIndentation(lines[index]!) === indentation
 		) {
 			block.push(lines[index]!.slice(indentation.length));
@@ -97,8 +103,8 @@ export default async function wrapComments(
 		// Removing this empty `#` line would change the directive’s target
 		if (
 			isBelowDirective &&
-			/^#+[ \t]*$/.test(block[0]!) &&
-			!/^#+[ \t]*$/.test(formattedBlock[0]!)
+			EMPTY_COMMENT_PATTERN.test(block[0]!) &&
+			!EMPTY_COMMENT_PATTERN.test(formattedBlock[0]!)
 		) {
 			formattedBlock.unshift('#');
 		}
@@ -108,10 +114,10 @@ export default async function wrapComments(
 		const lastLine = formattedBlock.at(-1)!;
 
 		if (
-			/^#+[ \t]*$/.test(block.at(-1)!) &&
+			EMPTY_COMMENT_PATTERN.test(block.at(-1)!) &&
 			(hasPhysicalNextLineSuppression(lastLine) ||
 				NEXT_LINE_DIRECTIVE_PATTERN.test(
-					lastLine.replace(/^#+[ \t]*/, '')
+					lastLine.replace(/^#[ \t]*/, '')
 				))
 		) {
 			formattedBlock.push('#');
@@ -121,7 +127,7 @@ export default async function wrapComments(
 		// that ends in a backslash, since Torque reads the next line as part of
 		// the directive
 		if (
-			/^#+[ \t]*$/.test(block.at(-1)!) &&
+			EMPTY_COMMENT_PATTERN.test(block.at(-1)!) &&
 			hasTrailingDirectiveMarker(
 				formattedBlock,
 				formattedBlock.length - 1

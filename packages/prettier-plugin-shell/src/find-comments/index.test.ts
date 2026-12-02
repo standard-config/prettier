@@ -88,7 +88,7 @@ test('excludes string lines before trailing comments and continued heredoc lines
 	});
 });
 
-test('ignores source text that resembles a mark', async () => {
+test('finds comments beside strings that resemble markers', async () => {
 	const input = ['# foo', 'bar=prettier_plugin_shell_mark_0_'];
 
 	await expect(findComments(input, OPTIONS)).resolves.toStrictEqual({
@@ -97,7 +97,7 @@ test('ignores source text that resembles a mark', async () => {
 	});
 });
 
-test('keeps marks distinct from digits after `#`', async () => {
+test('ignores hashes followed by a digit in a string', async () => {
 	const input = ["foo='", "#2 bar'"];
 
 	await expect(findComments(input, OPTIONS)).resolves.toStrictEqual({
@@ -116,11 +116,11 @@ test('respects `variant`', async () => {
 	});
 });
 
-test('finds no comments when marking them breaks the code', async () => {
+test('finds comments outside heredocs with a hash-prefixed delimiter', async () => {
 	const input = ['# foo', 'bar() {', "  cat << '#EOF'", 'baz', '#EOF', '}'];
 
 	await expect(findComments(input, OPTIONS)).resolves.toStrictEqual({
-		fullLine: new Set(),
+		fullLine: new Set([0]),
 		trailing: new Map(),
 	});
 });

@@ -12,7 +12,7 @@ const TEST_SYNTAX: CommentSyntax = {
 		texts[index]!.startsWith('| ') ||
 		texts.slice(0, index).includes('| kept'),
 	isUnsafeLineStart: (word) => word === 'directive' || word === 'marker',
-	isUnsafeParagraphStart: (line) => /^##[ \t]*opener/.test(line),
+	isUnsafeParagraphStart: () => false,
 	marker: '#',
 };
 
@@ -84,12 +84,14 @@ test('removes empty comment lines at the edges of a block', () => {
 });
 
 test('keeps one empty comment line for a block without text', () => {
-	expect(formatComment('#\n#########')).toBe('#');
+	expect(formatComment('#\n#')).toBe('#');
 });
 
 test('normalizes comment markers', () => {
-	expect(formatComment('## foo\n#\n#bar\n#\n#########')).toBe(
-		'# foo\n#\n# bar'
+	const syntax = { ...TEST_SYNTAX, marker: '//' };
+
+	expect(formatComment('/// foo\n//\n//bar\n//\n////', { syntax })).toBe(
+		'// foo\n//\n// bar'
 	);
 	expect(formatComment('#- foo')).toBe('# - foo');
 });
@@ -246,20 +248,32 @@ test('keeps lines that the syntax keeps as written on lines of their own', () =>
 });
 
 test('keeps lines that the syntax can’t start a paragraph with as written', () => {
-	const input = '## opener   foo\n# bar';
-	const inputAfterEmptyLine = '# foo\n#\n## opener   bar\n# baz';
-	const inputAfterIndentedLine = '#   foo\n## opener   bar\n# baz';
+	const syntax = {
+		...TEST_SYNTAX,
+		isUnsafeParagraphStart: (line: string) =>
+			/^\/\/\/[ \t]*opener/.test(line),
+		marker: '//',
+	};
+	const input = '/// opener   foo\n// bar';
+	const inputAfterEmptyLine = '// foo\n//\n/// opener   bar\n// baz';
+	const inputAfterIndentedLine = '//   foo\n/// opener   bar\n// baz';
 
-	expect(formatComment(input)).toBe(input);
-	expect(formatComment(inputAfterEmptyLine)).toBe(inputAfterEmptyLine);
-	expect(formatComment(inputAfterIndentedLine)).toBe(inputAfterIndentedLine);
-
-	expect(formatComment('# opener   foo\n# bar')).toBe('# opener foo bar');
-	expect(formatComment('# foo\n## opener   bar\n# baz')).toBe(
-		'# foo opener bar baz'
+	expect(formatComment(input, { syntax })).toBe(input);
+	expect(formatComment(inputAfterEmptyLine, { syntax })).toBe(
+		inputAfterEmptyLine
 	);
-	expect(formatComment('# - foo\n## opener   bar')).toBe(
-		'# - foo opener bar'
+	expect(formatComment(inputAfterIndentedLine, { syntax })).toBe(
+		inputAfterIndentedLine
+	);
+
+	expect(formatComment('// opener   foo\n// bar', { syntax })).toBe(
+		'// opener foo bar'
+	);
+	expect(formatComment('// foo\n/// opener   bar\n// baz', { syntax })).toBe(
+		'// foo opener bar baz'
+	);
+	expect(formatComment('// - foo\n/// opener   bar', { syntax })).toBe(
+		'// - foo opener bar'
 	);
 });
 

@@ -1,9 +1,7 @@
 import type { ParserOptions } from 'prettier';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
-import createMarkPrefix from '@standard-config/utilities/create-mark-prefix';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
-import { MARK_PREFIX } from '../constants/index.ts';
-import printWithoutComments from '../print-without-comments/index.ts';
+import { createSourceIndex, parse, walk } from 'sh-syntax';
 
 export type FoundComments = {
 	/**
@@ -17,110 +15,51 @@ export type FoundComments = {
 	trailing: Map<number, number>;
 };
 
-type Candidate = {
-	column: number;
-	isFullLine: boolean;
-	line: number;
-};
-
 /**
- * Finds comments in printed shell code, excluding the initial shebang.
+ * Finds comments in shell code, excluding the initial shebang.
  */
 export default async function findComments(
 	lines: ReadonlyArray<string>,
 	options: ParserOptions
 ): Promise<FoundComments> {
-	const candidates: Candidate[] = [];
-
-	for (const [index, line] of lines.entries()) {
-		if (index === 0 && line.startsWith('#!')) {
-			continue;
-		}
-
-		const fullLineMatch = /^[ \t]*#/.exec(line);
-
-		if (fullLineMatch) {
-			candidates.push({
-				column: fullLineMatch[0].length - 1,
-				isFullLine: true,
-				line: index,
-			});
-		}
-
-		// A line that starts inside a string can still end with a comment
-		for (const match of line.matchAll(/(?<=[ \t])#/g)) {
-			if (fullLineMatch && match.index < fullLineMatch[0].length) {
-				continue;
-			}
-
-			candidates.push({
-				column: match.index,
-				isFullLine: false,
-				line: index,
-			});
-		}
-	}
-
 	const foundComments: FoundComments = {
 		fullLine: new Set(),
 		trailing: new Map(),
 	};
+	const text = lines.join('\n');
 
-	if (candidates.length === 0) {
+	if (!text.includes('#')) {
 		return foundComments;
 	}
 
-	// The shell parser doesn’t expose nested comments, so mark each candidate
-	// `#` and print without comments. Marks inside heredocs and strings
-	// survive. Marking right after `#` keeps line endings intact
-	const markPrefix = createMarkPrefix(lines.join('\n'), MARK_PREFIX);
-	const markedLines = [...lines];
+	const root = await parse(text, {
+		keepComments: true,
+		variant: options.variant as number | undefined,
+	});
+	const sourceIndex = createSourceIndex(text);
+	const comments: Array<{ line: number; offset: number }> = [];
+	walk(root, (node) => {
+		if (node.type === 'Comment') {
+			comments.push(node.hash);
+		}
+	});
 
-	// Marking from the end keeps the columns of earlier candidates valid
-	for (const [number, { column, line }] of [
-		...candidates.entries(),
-	].toReversed()) {
-		const markedLine = markedLines[line]!;
-		markedLines[line] =
-			`${markedLine.slice(0, column + 1)}${markPrefix}${number}_${markedLine.slice(column + 1)}`;
-	}
-
-	const markedCode = await printWithoutComments(
-		markedLines.join('\n'),
-		options
-	);
-
-	// A mark can change how a line parses, such as a heredoc delimiter that
-	// starts with `#`, so treat every line as code
-	if (markedCode === undefined) {
-		return foundComments;
-	}
-
-	const markedNumbers = new Set(
-		markedCode
-			.matchAll(new RegExp(`${markPrefix}(\\d+)_`, 'g'))
-			.map((match) => Number(match[1]))
-	);
-
-	const foundLines = new Set<number>();
-
-	for (const [number, { column, isFullLine, line }] of candidates.entries()) {
-		if (markedNumbers.has(number)) {
+	// AST parents can hold comments that occur after their children
+	for (const { line, offset } of comments.toSorted(
+		(a, b) => a.offset - b.offset
+	)) {
+		if (offset === 0 && text.startsWith('#!')) {
 			continue;
 		}
 
-		// Marks after the start of a comment vanish with it, so only the first
-		// vanished mark on each line counts
-		if (foundLines.has(line)) {
-			continue;
-		}
+		const index = sourceIndex(offset);
+		const start = text.lastIndexOf('\n', index - 1) + 1;
+		const column = index - start;
 
-		foundLines.add(line);
-
-		if (isFullLine) {
-			foundComments.fullLine.add(line);
+		if (/^[ \t]*$/.test(text.slice(start, index))) {
+			foundComments.fullLine.add(line - 1);
 		} else {
-			foundComments.trailing.set(line, column);
+			foundComments.trailing.set(line - 1, column);
 		}
 	}
 
@@ -145,7 +84,7 @@ export function isBelowNextLineDirective(
 		isBelowPhysicalSuppression(lines, index, endOfLine) ||
 		(column !== undefined &&
 			NEXT_LINE_DIRECTIVE_PATTERN.test(
-				lineAbove.slice(column).replace(/^#+[ \t]*/, '')
+				lineAbove.slice(column).replace(/^#[ \t]*/, '')
 			))
 	);
 }
