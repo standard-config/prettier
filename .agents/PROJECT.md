@@ -54,7 +54,9 @@ The shell plugin maintains its own [`Shell` language entry](../packages/prettier
 
 The plugin omits Nushell and Tcsh because their syntax is incompatible with the Bash parser in `sh-syntax`. Because ksh and Zsh scripts mostly use syntax that Bash also accepts, the plugin keeps their names and [defaults to parsing them as Bash](../packages/prettier-plugin-shell/src/infer-variant/index.ts), though a `#!/bin/mksh` shebang selects mksh for a `.ksh` file. Shell-specific syntax can stop formatting before the script is rewritten. For example, the Bash parser reports a syntax error for Zsh’s `${(j: :)parts}` expansion.
 
-The plugin omits ambiguous extensions such as `.cgi`, which can also identify Perl or Python scripts. It omits generated wrappers such as `gradlew` by name because regeneration overwrites formatting changes. The Husky rule matches only files directly inside `.husky` whose names contain no dot. Matching the whole directory would let shell formatting change patterns in `.husky/.gitignore`. Tool names such as `husky` serve as aliases so existing Markdown code fences still format as shell scripts.
+The plugin omits ambiguous extensions such as `.cgi`, which can also identify Perl or Python scripts. It omits generated wrappers such as `gradlew` by name because regeneration overwrites formatting changes. Tool names such as `husky` serve as aliases so existing Markdown code fences still format as shell scripts.
+
+The hook rule matches dotless filenames directly inside `.hooks`, `.husky`, and `.vite-hooks`, so a `pre-commit` script can format as shell without a shebang. Requiring a dotless name keeps shell formatting from changing patterns in files such as `.husky/.gitignore`. Prettier checks the hook path before the interpreter. Repositories with a non-shell hook at a matching path can set its parser explicitly or exclude it from formatting.
 
 ## Compatibility
 

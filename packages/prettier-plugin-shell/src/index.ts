@@ -1,6 +1,7 @@
 import type { Parser, ParserOptions, Plugin, Printer } from 'prettier';
 import type { File } from 'sh-syntax';
 import type { PluginOptions } from './types/index.d.ts';
+import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { basename, dirname } from 'node:path';
 import { createSourceIndex, ParseError, processor } from 'sh-syntax';
@@ -85,9 +86,8 @@ async function printShell(
 	return wrapComments(text, shOptions);
 }
 
-// One language holds the curated file names, extensions, and interpreters of
-// scripts that `sh-syntax` can format, with aliases for code blocks that name a
-// tool, such as `abuild` or `husky`
+// Shell file names, extensions, and interpreters are curated for `sh-syntax`.
+// Fence aliases include tool names such as `abuild` and `husky`
 export const languages: Plugin['languages'] = [
 	{
 		name: 'Shell',
@@ -162,10 +162,9 @@ export const languages: Plugin['languages'] = [
 			'sh',
 			'zsh',
 		],
-		// Hooks are files without an extension directly inside `.husky`, which
-		// can also hold files such as `.gitignore`
+		// A dot in the name excludes data files such as `.husky/.gitignore`
 		isSupported: ({ filepath }) =>
-			basename(dirname(filepath)) === '.husky' &&
+			SHELL_HOOK_DIRECTORY_NAMES.includes(basename(dirname(filepath))) &&
 			!basename(filepath).includes('.'),
 		parsers: ['sh'],
 		vscodeLanguageIds: ['shellscript'],

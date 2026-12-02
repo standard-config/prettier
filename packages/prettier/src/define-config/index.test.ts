@@ -51,20 +51,24 @@ test('resolves every plugin name in the base config', () => {
 });
 
 test.each([
+	{ filepath: '.hooks/.gitignore', parser: null },
+	{ filepath: '.hooks/pre-commit', parser: 'sh' },
+	{ filepath: '.husky/pre-commit', parser: 'sh' },
+	{ filepath: '.vite-hooks/pre-commit', parser: 'sh' },
 	{ filepath: 'foo.cjs', parser: 'oxc' },
-	{ filepath: 'foo.js', parser: 'oxc' },
-	{ filepath: 'foo.jsx', parser: 'oxc' },
-	{ filepath: 'foo.mjs', parser: 'oxc' },
-	{ filepath: 'Jakefile', parser: 'oxc' },
 	{ filepath: 'foo.cts', parser: 'oxc-ts' },
 	{ filepath: 'foo.d.ts', parser: 'oxc-ts' },
+	{ filepath: 'foo.js', parser: 'oxc' },
+	{ filepath: 'foo.js.flow', parser: 'flow' },
+	{ filepath: 'foo.json', parser: 'json' },
+	{ filepath: 'foo.jsx', parser: 'oxc' },
+	{ filepath: 'foo.mjs', parser: 'oxc' },
 	{ filepath: 'foo.mts', parser: 'oxc-ts' },
 	{ filepath: 'foo.ts', parser: 'oxc-ts' },
 	{ filepath: 'foo.tsx', parser: 'oxc-ts' },
-	{ filepath: 'foo.js.flow', parser: 'flow' },
-	{ filepath: 'foo.json', parser: 'json' },
+	{ filepath: 'Jakefile', parser: 'oxc' },
 ])(
-	'infers the `$parser` parser for `$filepath` from the plugins alone',
+	'reports parser $parser for `$filepath` from the plugins alone',
 	async ({ filepath, parser }) => {
 		const { plugins } = defineConfig();
 

@@ -5,11 +5,11 @@ import {
 } from '../constants/index.ts';
 
 // Like `shfmt`, an extension it recognizes takes precedence over a shebang
-const EXTENSION_PATTERN = /\.(bash|bats|mksh|zsh)$/;
+const EXTENSION_PATTERN = /\.(bash|bats|mksh|zsh)$/i;
 
-// Matches the Bats and mksh shebangs that `shfmt` recognizes
+// Include local interpreters that Prettier uses to infer the shell parser
 const SHEBANG_PATTERN =
-	/^#![ \t]*\/(?:usr\/)?bin\/(?:env[ \t]+)?(bats|mksh)(?:\s|$)/;
+	/^#![ \t]*\/(?:usr\/(?:local\/)?)?bin\/(?:env[ \t]+)?(bats|mksh)(?:\s|$)/;
 
 // Other shells parse as Bash. POSIX parsing would reject the Bash syntax that
 // `sh` scripts often contain, and Zsh support in `mvdan/sh` is experimental
@@ -31,5 +31,5 @@ export default function inferVariant(
 		SHEBANG_PATTERN.exec(text) ??
 		[];
 
-	return VARIANTS.get(shell) ?? BASH_VARIANT;
+	return VARIANTS.get(shell.toLowerCase()) ?? BASH_VARIANT;
 }

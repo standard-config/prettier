@@ -1,9 +1,9 @@
 import type { Options, ParserOptions, Plugin } from 'prettier';
 import type { PluginOptions } from './index.ts';
-import { mkdtempDisposableSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { format } from 'prettier';
+import { dirname, join } from 'node:path';
+import { format, getFileInfo } from 'prettier';
 import { ParseError, print } from 'sh-syntax';
 import { expect, expectTypeOf, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginShell from './index.ts';
@@ -423,6 +423,44 @@ test('formats comments in shell scripts', async () => {
 	const output = await format('# foo bar baz qux quux corge\nfoo\n', options);
 
 	expect(output).toBe('# foo bar baz qux\n# quux corge\nfoo\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each([
+	'.hooks/pre-commit',
+	'.husky/pre-commit',
+	'.vite-hooks/pre-commit',
+	'foo/bar/.hooks/baz',
+])('infers and formats `%s` as shell without a shebang', async (path) => {
+	using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+	const filepath = join(directory.path, path);
+	const input = 'git diff   --cached --check\n';
+	const plugins = [pluginShell];
+	const options = { filepath, plugins };
+	mkdirSync(dirname(filepath), { recursive: true });
+	writeFileSync(filepath, input);
+
+	const { inferredParser } = await getFileInfo(filepath, {
+		plugins,
+		resolveConfig: false,
+	});
+	const output = await format(input, options);
+
+	expect(inferredParser).toBe('sh');
+	expect(output).toBe('git diff --cached --check\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `parser` on a path that would infer shell', async () => {
+	const options = {
+		filepath: '.hooks/pre-commit',
+		parser: 'babel',
+		plugins: [pluginShell],
+	};
+
+	const output = await format('const foo={bar:1}\n', options);
+
+	expect(output).toBe('const foo = { bar: 1 };\n');
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
@@ -1062,6 +1100,42 @@ bar
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test.each([
+	{
+		filename: 'foo',
+		input: '#!/usr/local/bin/bats\n@test "foo" {\n  run bar\n}\n',
+		output: '#!/usr/local/bin/bats\n\n@test "foo" {\n  run bar\n}\n',
+		variant: 'Bats',
+	},
+	{
+		filename: 'foo',
+		input: '#!/usr/local/bin/mksh\nfoo |&\n',
+		output: '#!/usr/local/bin/mksh\n\nfoo |&\n',
+		variant: 'mksh',
+	},
+	{
+		filename: 'foo.BATS',
+		input: '@test "foo" {\nrun bar\n}\n',
+		output: '@test "foo" {\n  run bar\n}\n',
+		variant: 'Bats',
+	},
+])(
+	'formats $variant in a file named $filename with the inferred parser',
+	async ({ filename, input, output: expectedOutput }) => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		const filepath = join(directory.path, filename);
+		const options = { filepath, plugins: [pluginShell] };
+		writeFileSync(filepath, input);
+
+		const info = await getFileInfo(filepath, { plugins: [pluginShell] });
+		const output = await format(input, options);
+
+		expect(info.inferredParser).toBe('sh');
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
 test('respects `printWidth`', async () => {
 	const options = {
 		parser: 'sh',
@@ -1295,18 +1369,29 @@ test('doesn’t format files outside the supported shell names', async () => {
 	).rejects.toThrow('No parser could be inferred');
 });
 
-test('doesn’t format other files in `.husky` directories', async () => {
-	const options = { plugins: [pluginShell] };
+test.each([
+	'.hooks/.gitignore',
+	'.hooks/foo.bar',
+	'.hooks/foo/pre-commit',
+	'.husky/.gitignore',
+	'.husky/foo.bar',
+	'.husky/foo/bar',
+	'.vite-hooks-backup/pre-commit',
+	'.vite-hooks/foo.bar',
+	'.vite-hooks/foo/pre-commit',
+	'foo.hooks/pre-commit',
+	'foo/pre-commit',
+])('infers no parser for `%s`', async (filepath) => {
+	const plugins = [pluginShell];
+	const { inferredParser } = await getFileInfo(filepath, {
+		plugins,
+		resolveConfig: false,
+	});
 
-	await expect(
-		format('foo\n', { ...options, filepath: '.husky/.gitignore' })
-	).rejects.toThrow('No parser could be inferred');
-	await expect(
-		format('foo\n', { ...options, filepath: '.husky/foo.bar' })
-	).rejects.toThrow('No parser could be inferred');
-	await expect(
-		format('foo\n', { ...options, filepath: '.husky/foo/bar' })
-	).rejects.toThrow('No parser could be inferred');
+	expect(inferredParser).toBeNull();
+	await expect(format('foo\n', { filepath, plugins })).rejects.toThrow(
+		'No parser could be inferred'
+	);
 });
 
 test('doesn’t format `.flaskenv` files', async () => {

@@ -10,6 +10,12 @@ export const SEMGREP_MARKER_PATTERN = /(?:^[^a-z0-9]*| )nosem/i;
 
 export const SEMGREP_PREVIOUS_LINE_PATTERN = /^[^a-z0-9]*nosem/i;
 
+export const SHELL_HOOK_DIRECTORY_NAMES: ReadonlyArray<string> = [
+	'.hooks',
+	'.husky',
+	'.vite-hooks',
+];
+
 // Moving these suppression markers can change which code tools ignore
 export const SUPPRESSION_PATTERN =
 	/\b(?:gitleaks:allow|jshint ignore:line|NOSONAR|tslint:disable-line)\b/;
