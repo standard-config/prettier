@@ -1,20 +1,16 @@
-import type { Doc, Parser, ParserOptions, Plugin, Printer } from 'prettier';
+import type { Parser, ParserOptions, Plugin, Printer } from 'prettier';
 import type { File } from 'sh-syntax';
 import type { PluginOptions } from './types/index.d.ts';
 import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { basename, dirname } from 'node:path';
-import { doc } from 'prettier';
 import { createSourceIndex, ParseError, processor } from 'sh-syntax';
 import {
-	COBALT_HEADER_PATTERN,
 	LEADING_TRIVIA_LINE_PATTERN,
 	PRAGMA_PATTERN,
-	ZSH_COMPLETION_HEADER_PATTERN,
 } from './constants/index.ts';
 import inferVariant from './infer-variant/index.ts';
 import moveTrailingComments from './move-trailing-comments/index.ts';
-import preserveLoadLevelerContinuations from './preserve-loadleveler-continuations/index.ts';
 import preservePrefixedComments from './preserve-prefixed-comments/index.ts';
 import wrapComments from './wrap-comments/index.ts';
 
@@ -56,15 +52,14 @@ function getShOptions<T>(options: ParserOptions<T>): ParserOptions<T> {
  */
 async function printShell(
 	...[, options]: Parameters<Printer<File>['print']>
-): Promise<Doc> {
+): Promise<string> {
 	const shOptions: ShellOptions = {
 		...getShOptions(options),
 		variant: inferVariant(options.originalText, options.filepath),
 	};
-	const isMarkdownFence =
-		options.parentParser === 'markdown' || options.parentParser === 'mdx';
-	const printCode = async (text: string) =>
-		processor(text, {
+
+	const printText = async (text: string) => {
+		const printed = await processor(text, {
 			filepath: shOptions.filepath,
 			print: true,
 			simplify: false,
@@ -73,38 +68,14 @@ async function printShell(
 			variant: shOptions.variant,
 		});
 
-	const printText = async (text: string) => {
-		const printed = await printCode(text);
-		const restored = await preservePrefixedComments(
-			text,
-			printed,
-			shOptions,
-			isMarkdownFence
-		);
-		const continued = await preserveLoadLevelerContinuations(
-			text,
-			restored,
-			shOptions,
-			printCode
-		);
-		return preserveZshCompletionPosition(text, continued);
+		return preservePrefixedComments(text, printed, shOptions);
 	};
 
-	const printed = await printText(options.originalText);
-	// Markdown omits the final line ending from the fenced shell source
-	const headerSource = isMarkdownFence
-		? `${options.originalText}\n`
-		: options.originalText;
-
-	// Separate the shebang for first-pass wrapping unless Cobalt options must
-	// stay directly below it
-	const separated = COBALT_HEADER_PATTERN.test(headerSource)
-		? printed
-		: separateShebang(printed);
+	const separated = separateShebang(await printText(options.originalText));
 	const { shCommentWrap } = options as PluginOptions;
 
 	if (shCommentWrap === 'none') {
-		return isMarkdownFence ? preserveCobaltFenceEnd(separated) : separated;
+		return separated;
 	}
 
 	const text =
@@ -112,44 +83,7 @@ async function printShell(
 			? await moveTrailingComments(separated, shOptions, printText)
 			: separated;
 
-	const wrapped = await wrapComments(text, shOptions);
-	const output = preserveZshCompletionPosition(options.originalText, wrapped);
-
-	return isMarkdownFence ? preserveCobaltFenceEnd(output) : output;
-}
-
-/**
- * Keeps the literal space on an empty Cobalt option at the end of a fence.
- */
-function preserveCobaltFenceEnd(text: string): Doc {
-	if (!/(?:^|\n)[ \t]*#COBALT [ \t]*\n*$/.test(text)) {
-		return text;
-	}
-
-	let end = text.length;
-
-	// A `/\n+$/` search can rescan long runs of newlines before the marker
-	while (text[end - 1] === '\n') {
-		end--;
-	}
-
-	// Markdown trims spaces before the hard line that ends a fence. A literal
-	// line preserves the space after the Cobalt marker
-	return [text.slice(0, end), doc.builders.literallineWithoutBreakParent];
-}
-
-/**
- * Keeps a completion marker that started below the first line from becoming
- * active when the shell printer removes leading blank lines.
- */
-function preserveZshCompletionPosition(
-	original: string,
-	printed: string
-): string {
-	return ZSH_COMPLETION_HEADER_PATTERN.test(printed) &&
-		!ZSH_COMPLETION_HEADER_PATTERN.test(original)
-		? `\n${printed}`
-		: printed;
+	return wrapComments(text, shOptions);
 }
 
 // Shell file names, extensions, and interpreters are curated for `sh-syntax`.

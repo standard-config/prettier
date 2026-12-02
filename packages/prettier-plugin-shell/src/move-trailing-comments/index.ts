@@ -11,15 +11,12 @@ import {
 	hasPhysicalLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
 import {
-	BURST_BUFFER_DIRECTIVE_PATTERN,
-	COBALT_DIRECTIVE_PATTERN,
 	DIRECTIVE_PATTERN,
 	IGNORE_MARKER_PATTERN,
 	MARK_PREFIX,
 	PRAGMA_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,
 	SCHEDULER_DIRECTIVE_PATTERN,
-	ZSH_COMPLETION_HEADER_PATTERN,
 } from '../constants/index.ts';
 import { isSchedulerDirectiveLine } from '../create-comment-syntax/index.ts';
 import findComments, {
@@ -27,7 +24,6 @@ import findComments, {
 	isBelowPhysicalSuppression,
 } from '../find-comments/index.ts';
 import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.ts';
-import { getLoadLevelerContinuationLines } from '../preserve-loadleveler-continuations/index.ts';
 import printWithoutComments from '../print-without-comments/index.ts';
 
 type Move = {
@@ -56,7 +52,6 @@ export default async function moveTrailingComments(
 	const lines = text.split('\n');
 	const found = await findComments(lines, options);
 	const { fullLine, trailing } = found;
-	const continuedLines = getLoadLevelerContinuationLines(lines, fullLine);
 	const moves: Move[] = [];
 
 	// A backslash in a comment doesn’t continue a command. In test and
@@ -80,11 +75,8 @@ export default async function moveTrailingComments(
 		// only at the end of the function’s opening line
 		if (
 			comment.startsWith('#!') ||
-			continuedLines.has(index) ||
 			PRESERVED_COMMENT_PREFIX_PATTERN.test(comment) ||
 			commentText === '@test' ||
-			BURST_BUFFER_DIRECTIVE_PATTERN.test(comment) ||
-			COBALT_DIRECTIVE_PATTERN.test(comment) ||
 			DIRECTIVE_PATTERN.test(commentText) ||
 			hasEditorModeline(line) ||
 			comment.includes(GITLEAKS_ALLOW_MARKER) ||
@@ -96,8 +88,7 @@ export default async function moveTrailingComments(
 			hasPhysicalLineSuppression(comment) ||
 			hasPhysicalLineSuppression(line) ||
 			isBelowPhysicalSuppression(lines, index, options.endOfLine) ||
-			SUPPRESSION_PATTERN.test(comment) ||
-			ZSH_COMPLETION_HEADER_PATTERN.test(comment)
+			SUPPRESSION_PATTERN.test(comment)
 		) {
 			continue;
 		}
@@ -109,10 +100,6 @@ export default async function moveTrailingComments(
 		// would break a `\` continuation
 		while (target > 0 && continuesOnNextLine(target - 1)) {
 			target -= 1;
-		}
-
-		if (continuedLines.has(target)) {
-			continue;
 		}
 
 		const command = [...lines.slice(target, index), code]

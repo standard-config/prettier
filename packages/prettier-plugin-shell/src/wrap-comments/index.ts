@@ -8,7 +8,6 @@ import findComments, {
 	isBelowNextLineDirective,
 } from '../find-comments/index.ts';
 import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.ts';
-import { getLoadLevelerContinuationLines } from '../preserve-loadleveler-continuations/index.ts';
 
 const EMPTY_COMMENT_PATTERN = /^#[ \t]*$/;
 
@@ -27,8 +26,6 @@ export default async function wrapComments(
 		return text;
 	}
 
-	const continuedLines = getLoadLevelerContinuationLines(lines, commentLines);
-
 	// Standalone continuations act like blank lines in the leading comments
 	const firstCodeIndex = lines.findIndex(
 		(line) => !LEADING_TRIVIA_LINE_PATTERN.test(line)
@@ -45,7 +42,7 @@ export default async function wrapComments(
 	let index = 0;
 
 	while (index < lines.length) {
-		if (!commentLines.has(index) || continuedLines.has(index)) {
+		if (!commentLines.has(index)) {
 			index += 1;
 			continue;
 		}
@@ -63,7 +60,6 @@ export default async function wrapComments(
 
 		while (
 			commentLines.has(index) &&
-			!continuedLines.has(index) &&
 			getIndentation(lines[index]!) === indentation
 		) {
 			block.push(lines[index]!.slice(indentation.length));

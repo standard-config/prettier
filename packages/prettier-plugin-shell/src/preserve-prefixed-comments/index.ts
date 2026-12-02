@@ -1,7 +1,5 @@
 import type { ParserOptions } from 'prettier';
 import {
-	BURST_BUFFER_DIRECTIVE_PATTERN,
-	COBALT_DIRECTIVE_PATTERN,
 	PBS_DIRECTIVE_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,
 } from '../constants/index.ts';
@@ -24,10 +22,9 @@ const INDENTATION_PATTERN = /^[ \t]*$/;
 export default async function preservePrefixedComments(
 	original: string,
 	printed: string,
-	options: ParserOptions,
-	isMarkdownFence = false
+	options: ParserOptions
 ): Promise<string> {
-	if (original === printed || !/#(?:[#:]|BB|COBALT |DW|PBS)/.test(original)) {
+	if (original === printed || !/#(?:[#:]|PBS)/.test(original)) {
 		return printed;
 	}
 
@@ -48,10 +45,6 @@ export default async function preservePrefixedComments(
 		return original;
 	}
 
-	const fenceEnd = isMarkdownFence
-		? printedLines.findLastIndex((line) => line !== '')
-		: -1;
-
 	for (const [index, { line, prefix }] of [
 		...output.entries(),
 	].toReversed()) {
@@ -65,16 +58,8 @@ export default async function preservePrefixedComments(
 		const outputIsFullLine = INDENTATION_PATTERN.test(prefix);
 
 		if (sourceIsFullLine === outputIsFullLine) {
-			// A trailing label is never a Cobalt option. At the end of a fence,
-			// drop the space now so the label can wrap on the first pass
-			const text =
-				line === fenceEnd &&
-				!sourceIsFullLine &&
-				comment.text.trimEnd() === '#COBALT'
-					? '#COBALT'
-					: comment.text;
 			printedLines[line] =
-				(sourceIsFullLine ? comment.prefix : prefix) + text;
+				(sourceIsFullLine ? comment.prefix : prefix) + comment.text;
 			continue;
 		}
 
@@ -136,18 +121,9 @@ async function getPrefixedComments(
 			continue;
 		}
 
-		const keepsPrefix =
-			PRESERVED_COMMENT_PREFIX_PATTERN.test(text) ||
-			BURST_BUFFER_DIRECTIVE_PATTERN.test(text) ||
-			COBALT_DIRECTIVE_PATTERN.test(text);
+		const keepsPrefix = PRESERVED_COMMENT_PREFIX_PATTERN.test(text);
 
-		// The printer trims the space after an empty Cobalt option. Match the
-		// trimmed marker but leave a bare source marker inactive
-		if (
-			keepsPrefix ||
-			text.trimEnd() === '#COBALT' ||
-			(isFullLine && endsInBackslash)
-		) {
+		if (keepsPrefix || (isFullLine && endsInBackslash)) {
 			comments.push({
 				keep: keepsPrefix || activePBS,
 				line: index,

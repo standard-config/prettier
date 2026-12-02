@@ -42,14 +42,9 @@ export type CommentSyntax = {
 	/**
 	 * Returns whether a word could start markup or a directive on a new line.
 	 * The formatter checks list and fence markers separately. `isLastWord` is
-	 * true when only whitespace follows the word. `followingWords` holds up to
-	 * the next two words.
+	 * true when only whitespace follows the word.
 	 */
-	isUnsafeLineStart: (
-		word: string,
-		isLastWord: boolean,
-		followingWords: ReadonlyArray<string>
-	) => boolean;
+	isUnsafeLineStart: (word: string, isLastWord: boolean) => boolean;
 	/**
 	 * Returns whether starting a paragraph with this line would change its
 	 * meaning. The line can join the paragraph above but must stay as written

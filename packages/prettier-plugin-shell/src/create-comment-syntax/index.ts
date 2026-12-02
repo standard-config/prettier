@@ -10,14 +10,11 @@ import {
 	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
 import {
-	BURST_BUFFER_DIRECTIVE_PATTERN,
-	COBALT_DIRECTIVE_PATTERN,
 	DIRECTIVE_PATTERN,
 	IGNORE_MARKER_PATTERN,
 	PRAGMA_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,
 	SCHEDULER_DIRECTIVE_PATTERN,
-	ZSH_COMPLETION_HEADER_PATTERN,
 } from '../constants/index.ts';
 import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.ts';
 
@@ -25,7 +22,7 @@ import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.t
 // complete into a directive, and words that already start one, such as `$-cwd`,
 // `SBATCH--time`, or `flux:`
 const UNSAFE_LINE_START_PATTERN =
-	/^(?:#|\$-[A-Za-z]|-\*-|(?:BSUB|COBALT|MSUB|OAR|PBS|PJM|SBATCH)["']?-|(?:cSpell|cspell|spell-?checker):|dotenv-linter:|(?:flux|FLUX):|pragma:|shellcheck|SPDX-|vi:|vim:|(?:\$|bats|BSUB|c8|COBALT|endregion|istanbul|MSUB|OAR|PBS|PJM|prettier-ignore|region|SBATCH|v8)$)/;
+	/^(?:#|\$-[A-Za-z]|-\*-|(?:BSUB|MSUB|OAR|PBS|PJM|SBATCH)["']?-|(?:cSpell|cspell|spell-?checker):|dotenv-linter:|(?:flux|FLUX):|pragma:|shellcheck|SPDX-|vi:|vim:|(?:\$|bats|BSUB|c8|endregion|istanbul|MSUB|OAR|PBS|PJM|prettier-ignore|region|SBATCH|v8)$)/;
 
 /**
  * Returns the syntax of shell comments, where pragmas count as directives only
@@ -53,25 +50,15 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 		// written without empty lines around them, since they often sit in
 		// groups below short comments
 		isLineKept: (texts, index, lines) =>
-			ZSH_COMPLETION_HEADER_PATTERN.test(lines[index]!) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(texts[index]!) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(texts[index - 1] ?? '') ||
 			hasPhysicalNextLineSuppression(lines[index - 1] ?? '') ||
 			isSchedulerDirectiveLine(lines, index),
-		isUnsafeLineStart: (word, isLastWord, followingWords) => {
-			const schedulerStart = /^(?:@|BB$|DW$)/.test(word)
-				? [word, ...followingWords].join(' ')
-				: '';
-
-			return (
-				NEXT_LINE_DIRECTIVE_PATTERN.test(word) ||
-				hasPhysicalLineSuppression(`# ${word}`) ||
-				UNSAFE_LINE_START_PATTERN.test(word) ||
-				word === 'BB_LUA' ||
-				SCHEDULER_DIRECTIVE_PATTERN.test(schedulerStart) ||
-				(isLeading && isLastWord && PRAGMA_PATTERN.test(word.trim()))
-			);
-		},
+		isUnsafeLineStart: (word, isLastWord) =>
+			NEXT_LINE_DIRECTIVE_PATTERN.test(word) ||
+			hasPhysicalLineSuppression(`# ${word}`) ||
+			UNSAFE_LINE_START_PATTERN.test(word) ||
+			(isLeading && isLastWord && PRAGMA_PATTERN.test(word.trim())),
 		isUnsafeParagraphStart: () => false,
 		// A bare pragma matters only if it takes up the whole rendered line
 		isUnsafeReflow: (lines) =>
@@ -96,8 +83,6 @@ export function isSchedulerDirectiveLine(
 ): boolean {
 	return (
 		SCHEDULER_DIRECTIVE_PATTERN.test(lines[index]!) ||
-		BURST_BUFFER_DIRECTIVE_PATTERN.test(lines[index]!) ||
-		COBALT_DIRECTIVE_PATTERN.test(lines[index]!) ||
 		hasTrailingDirectiveMarker(lines, index - 1)
 	);
 }

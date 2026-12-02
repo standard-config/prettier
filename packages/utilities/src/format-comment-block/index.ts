@@ -762,11 +762,7 @@ function fillWords(
 			FENCE_PATTERN.test(word) ||
 			LIST_MARKER_PATTERN.test(word) ||
 			/^(?:>|#{1,6}$)/.test(word) ||
-			syntax.isUnsafeLineStart(
-				word,
-				index === lastWordIndex,
-				words.slice(index + 1, index + 3)
-			)
+			syntax.isUnsafeLineStart(word, index === lastWordIndex)
 		) {
 			line = extendedLine;
 		} else {
