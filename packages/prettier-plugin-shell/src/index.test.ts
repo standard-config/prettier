@@ -354,7 +354,7 @@ test('keeps wrapped comments from starting lines with directives that cover the 
 test('leaves code formatting to `sh-syntax`', async () => {
 	const input = 'if [ -n "$foo" ]\nthen\n    # bar\n    baz    qux\nfi\n';
 
-	const expectedOutput = await print(input, { simplify: true });
+	const expectedOutput = await print(input, { simplify: false });
 
 	const options = { parser: 'sh', plugins: [pluginShell] };
 
@@ -437,7 +437,7 @@ test.each(['.husky/foo', 'APKBUILD', 'foo.ebuild', 'foo.eclass'])(
 		);
 
 		expect(output).toBe(
-			'# foo bar baz qux\n# quux corge grault\nfoo=$((bar))\n'
+			'# foo bar baz qux\n# quux corge grault\nfoo=$(($bar))\n'
 		);
 		await expect(format(output, options)).resolves.toBe(output);
 	}
@@ -454,7 +454,7 @@ test('formats OpenRC runscripts like shell scripts', async () => {
 	const output = await format(input, options);
 
 	expect(output).toBe(
-		'#!/usr/bin/env openrc-run\n\n# foo bar baz qux\n# quux corge grault\nfoo=$((bar))\n'
+		'#!/usr/bin/env openrc-run\n\n# foo bar baz qux\n# quux corge grault\nfoo=$(($bar))\n'
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 });
@@ -1120,14 +1120,48 @@ test('ignores Prettier’s indentation options', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('simplifies shell scripts', async () => {
+test('formats shell scripts while preserving their expression syntax', async () => {
 	const options = { filepath: 'foo.sh', plugins: [pluginShell] };
 
-	const output = await format('foo=$(( $bar + 1 ))\n', options);
+	const output = await format(
+		'foo=$(( (2 + 3) ))\nbar=$(( $1 * 2 ))\nif [[ ! -n "$bar" ]]; then echo ok; fi\n',
+		options
+	);
 
-	expect(output).toBe('foo=$((bar + 1))\n');
+	expect(output).toBe(
+		'foo=$(((2 + 3)))\nbar=$(($1 * 2))\nif [[ ! -n "$bar" ]]; then echo ok; fi\n'
+	);
 	await expect(format(output, options)).resolves.toBe(output);
 });
+
+test.each([
+	{
+		input: `# 🍏\n(( out = \${n} * 2 ))\n`,
+		output: `# 🍏\n((out = \${n} * 2))\n`,
+	},
+	{
+		input: 'for (( i = $n * 2; i < 7; i++ )); do echo "$i"; done\n',
+		output: 'for ((i = $n * 2; i < 7; i++)); do echo "$i"; done\n',
+	},
+	{
+		input: `printf "%s" "\${text:$n:1}"\n`,
+		output: `printf "%s" "\${text:$n:1}"\n`,
+	},
+	{
+		input: `printf "%s" "\${text:0:$n}"\n`,
+		output: `printf "%s" "\${text:0:$n}"\n`,
+	},
+])(
+	'preserves parameter expansions in arithmetic expressions: $input',
+	async ({ input, output: expectedOutput }) => {
+		const options = { filepath: 'foo.sh', plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
 
 test('formats shell scripts whose names start with `.env.`', async () => {
 	const options = { filepath: '.env.sh', plugins: [pluginShell] };
@@ -1137,7 +1171,7 @@ test('formats shell scripts whose names start with `.env.`', async () => {
 		options
 	);
 
-	expect(output).toBe('#!/bin/sh\n\n# foo bar\n#\n# quux\nbaz=$((qux))\n');
+	expect(output).toBe('#!/bin/sh\n\n# foo bar\n#\n# quux\nbaz=$(($qux))\n');
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
@@ -1298,7 +1332,7 @@ test('formats shell code in Markdown like shell scripts', async () => {
 		options
 	);
 
-	expect(output).toBe('```sh\nfoo() {\n  bar=$((baz))\n}\n```\n');
+	expect(output).toBe('```sh\nfoo() {\n  bar=$(($baz))\n}\n```\n');
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
@@ -1702,7 +1736,7 @@ test('supports `shCommentWrap`', async () => {
 	expect(outputs).toStrictEqual({
 		'all': '# foo bar baz qux\n#\n# grault\ncorge\n',
 		'full-line': '# foo bar baz qux\ncorge # grault\n',
-		'none': await print(input, { simplify: true }),
+		'none': await print(input, { simplify: false }),
 	});
 	await expect(format(outputs.all, options)).resolves.toBe(outputs.all);
 	await expect(

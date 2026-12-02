@@ -11,6 +11,8 @@ import { defineConfig } from '../../prettier/src/index.ts';
 const PRETTIER_BIN = fileURLToPath(
 	import.meta.resolve('prettier/bin/prettier.cjs')
 );
+const SHELL_FENCE_END = '```\n';
+const SHELL_FENCE_START = '```bash\n';
 const TEST_TYPESCRIPT = 'const foo: number = 1;\n';
 const TEST_YAML = '{ foo: bar }\n';
 const execFileAsync = promisify(execFile);
@@ -80,6 +82,15 @@ async function runPrettier(path: string, input: string) {
 	writeFileSync(path, input);
 
 	return execFileAsync(process.execPath, [PRETTIER_BIN, path], { env });
+}
+
+async function runBash(script: string): Promise<string> {
+	const { stdout } = await execFileAsync(
+		'bash',
+		['--noprofile', '--norc', '-c', script],
+		{ env: { ...process.env, BASH_ENV: '' } }
+	);
+	return stdout;
 }
 
 function writeConfig(directory: string, options: object = {}): void {
@@ -355,6 +366,80 @@ test.each([
 		await expect(format(output.formatted, paired)).resolves.toBe(
 			expectedOutput
 		);
+	}
+);
+
+test.each(['foo.md', 'foo.mdx', 'foo.sh'])(
+	'preserves arithmetic expansions when formatting `%s` with the resolved config',
+	{ timeout: 30_000 },
+	async (filepath) => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path);
+		const path = join(directory.path, filepath);
+		const isScript = filepath.endsWith('.sh');
+		const input = [
+			"n='1 + 2'",
+			'  printf \'%s\\n\' "$(( $n * 2 ))"',
+			"n='1 || 2'",
+			'  printf \'%s\\n\' "$(( $n + 1 ))" "$(( 2 + 3 ))"',
+			'',
+		].join('\n');
+		const expectedOutput = [
+			"n='1 + 2'",
+			'printf \'%s\\n\' "$(($n * 2))"',
+			"n='1 || 2'",
+			'printf \'%s\\n\' "$(($n + 1))" "$((2 + 3))"',
+			'',
+		].join('\n');
+		const { stdout: output } = await runPrettier(
+			path,
+			isScript ? input : `${SHELL_FENCE_START}${input}${SHELL_FENCE_END}`
+		);
+		const script = isScript
+			? output
+			: output.slice(SHELL_FENCE_START.length, -SHELL_FENCE_END.length);
+
+		expect(output).toBe(
+			isScript
+				? expectedOutput
+				: `${SHELL_FENCE_START}${expectedOutput}${SHELL_FENCE_END}`
+		);
+		const { stdout: secondPass } = await runPrettier(path, output);
+		expect(secondPass).toBe(output);
+		const expectedResult = await runBash(input);
+		expect(expectedResult).toBe('5\n1\n5\n');
+		await expect(runBash(script)).resolves.toBe(expectedResult);
+	}
+);
+
+test.each(['foo.md', 'foo.mdx', 'foo.sh'])(
+	'preserves Bash subshell depth when formatting `%s` with the resolved config',
+	{ timeout: 30_000 },
+	async (filepath) => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path);
+		const path = join(directory.path, filepath);
+		const isScript = filepath.endsWith('.sh');
+		const input = '( (echo "$BASH_SUBSHELL") )\necho    foo\n';
+		const expectedOutput = '( (echo "$BASH_SUBSHELL") )\necho foo\n';
+		const { stdout: output } = await runPrettier(
+			path,
+			isScript ? input : `${SHELL_FENCE_START}${input}${SHELL_FENCE_END}`
+		);
+		const script = isScript
+			? output
+			: output.slice(SHELL_FENCE_START.length, -SHELL_FENCE_END.length);
+
+		const expectedResult = await runBash(input);
+		expect(expectedResult).toBe('2\nfoo\n');
+		await expect(runBash(script)).resolves.toBe(expectedResult);
+		expect(output).toBe(
+			isScript
+				? expectedOutput
+				: `${SHELL_FENCE_START}${expectedOutput}${SHELL_FENCE_END}`
+		);
+		const { stdout: secondPass } = await runPrettier(path, output);
+		expect(secondPass).toBe(output);
 	}
 );
 

@@ -60,7 +60,7 @@ async function printShell(
 		processor(text, {
 			filepath: shOptions.filepath,
 			print: true,
-			simplify: true,
+			simplify: false,
 			tabWidth: shOptions.tabWidth,
 			useTabs: shOptions.useTabs,
 			variant: shOptions.variant,

@@ -40,6 +40,10 @@ The shell and TypeScript plugins import shared patterns from `@standard-config/u
 
 The config builds `GLOB_SET_SHELL` from the languages exported by `prettier-plugin-shell`. Moving that lookup into utilities would create a workspace dependency cycle because the shell plugin already depends on utilities.
 
+### Shell Code Simplification
+
+The shell plugin leaves `sh-syntax` simplification off in scripts and shell code fences because its rewrites can change Bash output. With `n='1 + 2'`, removing the `$` from `$(( $n * 2 ))` changes the result from `5` to `6`. Collapsing the nested subshell in `( (echo "$BASH_SUBSHELL") )` changes its output from `2` to `1`.
+
 ### Shell Indentation
 
 Shell scripts can’t be reliably identified by file name alone because Prettier also recognizes them by their shebang. `prettier-plugin-shell` therefore applies `shTabWidth` and `shUseTabs` in its printer, allowing the config’s global indentation defaults to serve other languages without relying on file name overrides to identify shell scripts.
