@@ -13,11 +13,19 @@ import {
 	BLOCK_DIRECTIVE_PATTERN,
 	CONFIGURATION_COMMENT_PATTERN,
 	COVERAGE_RANGE_PATTERN,
+	FALL_THROUGH_PATTERN,
 	LINE_DIRECTIVE_PATTERN,
 	TYPESCRIPT_DIRECTIVE_PATTERN,
+	TYPESCRIPT_SUPPRESSION_PATTERN,
 	UNFINISHED_SETTING_PATTERN,
 } from '../constants/index.ts';
 
+const COVERAGE_DIRECTIVE_PREFIX =
+	/^(?:(?:c8|istanbul|v8)\s+ignore\b|node:coverage\b)/;
+const COVERAGE_NEXT_LINE_PATTERN =
+	/^(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:else|if|next)\b/;
+const ESLINT_DIRECTIVE_PATTERN =
+	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
 const FLOW_HEADER_TOKEN_PATTERN =
 	/\s*(?:(?<comment>\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)|^#![^\n\r]*|"(?:\\[\s\S]|[^"\\\n\r])*"|'(?:\\[\s\S]|[^'\\\n\r])*'|;)/gy;
 
@@ -31,6 +39,8 @@ const JSHINT_LABEL_PATTERN = /^jshint(?:\.unstable)?(?=[ \t\n])/;
 // JSHint uses the first value after a colon in each comma-separated option
 const JSHINT_LINE_OPTION_PATTERN =
 	/(?:^|,)\s*ignore\s*:\s*line(?=\s*(?:[,:]|$))/;
+const NEXT_LINE_LINT_PATTERN =
+	/^(?:\s*eslint-disable-next-line(?=\s|$)|\p{White_Space}*(?:eslint|oxlint)-disable-next-line(?=\p{White_Space}|$))/u;
 const SAME_LINE_LINT_PATTERN =
 	/^\s*(?:(?:eslint|oxlint)-disable-line\b|tslint:(?:disable|enable)-line(?=:\s*\S|\s|$))/;
 const TSLINT_DIRECTIVE_PATTERN =
@@ -71,10 +81,9 @@ export default function createCommentSyntax(): CommentSyntax {
 			TYPESCRIPT_DIRECTIVE_PATTERN.test(text),
 		// A directive that covers the next line stays right above that line,
 		// and a comment there stays as written
-		isLineKept: (texts, index, lines) =>
-			NEXT_LINE_DIRECTIVE_PATTERN.test(texts[index]!) ||
-			NEXT_LINE_DIRECTIVE_PATTERN.test(texts[index - 1] ?? '') ||
-			hasTSLintNextLineDirective(lines[index - 1] ?? '') ||
+		isLineKept: (_, index, lines) =>
+			isNextLineDirective(lines[index]!) ||
+			isNextLineDirective(lines[index - 1] ?? '') ||
 			hasPhysicalNextLineSuppression(lines[index - 1] ?? ''),
 		isUnsafeLineStart: (word) =>
 			BLOCK_DIRECTIVE_PATTERN.test(word) ||
@@ -125,6 +134,43 @@ export function hasFlowPragma(comment: string): boolean {
 }
 
 /**
+ * Checks for ESLint’s default fall-through marker in the raw comment body.
+ */
+export function hasFallThroughMarker(comment: string): boolean {
+	const body = comment.slice(2, comment.startsWith('/*') ? -2 : undefined);
+
+	return (
+		FALL_THROUGH_PATTERN.test(body) &&
+		!ESLINT_DIRECTIVE_PATTERN.test(body.trim())
+	);
+}
+
+/**
+ * Checks for a fall-through marker that is already present or could appear when
+ * reflow removes extra whitespace or leading asterisks.
+ */
+export function hasFallThroughPhrase(comment: string): boolean {
+	return (
+		hasFallThroughMarker(comment) ||
+		hasFallThroughMarker(
+			comment.replaceAll(/\n[ \t]*\*(?!\/)/g, ' ').replaceAll(/\s+/g, ' ')
+		)
+	);
+}
+
+/**
+ * Checks whether a fall-through phrase crosses two line comments.
+ */
+export function hasSplitFallThroughPhrase(
+	first: string,
+	second: string
+): boolean {
+	return (
+		/falls?$/iu.test(first.trimEnd()) && /^\/+[ \t]*through/iu.test(second)
+	);
+}
+
+/**
  * Locates Flow mode pragmas in the first run of header comments. Token
  * positions include preceding strings, semicolons, and the shebang.
  */
@@ -156,6 +202,47 @@ export function getFlowPragmaHeader(text: string): {
 	}
 
 	return { end, positions };
+}
+
+/**
+ * Returns a comment’s text without its markers.
+ */
+export function getCommentText(comment: string): string {
+	return comment
+		.trim()
+		.replace(/^\/\*+\s*|^\/+[ \t]*/, '')
+		.replace(/\s*\*\/$/, '');
+}
+
+/**
+ * Checks for a directive that applies to the next line.
+ */
+export function isNextLineDirective(comment: string): boolean {
+	const commentText = getCommentText(comment);
+	const isBlock = comment.startsWith('/*');
+	const body = comment.slice(2, isBlock ? -2 : undefined);
+
+	if (COVERAGE_DIRECTIVE_PREFIX.test(commentText)) {
+		return COVERAGE_NEXT_LINE_PATTERN.test(commentText);
+	}
+
+	if (/^(?:eslint|oxlint)-/.test(commentText)) {
+		return NEXT_LINE_LINT_PATTERN.test(body);
+	}
+
+	return (
+		NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
+		hasJetBrainsDirective(comment) ||
+		hasTSLintNextLineDirective(comment) ||
+		(isBlock
+			? TYPESCRIPT_SUPPRESSION_PATTERN.test(
+					body
+						.split('\n')
+						.at(-1)!
+						.replace(/^[ \t*]*/, '')
+				)
+			: hasTypeScriptLineSuppression(comment))
+	);
 }
 
 /**

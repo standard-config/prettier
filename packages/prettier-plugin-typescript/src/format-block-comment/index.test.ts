@@ -354,10 +354,10 @@ test('keeps an otherwise empty comment with a Semgrep marker on the closing line
 	expect(formatComment('/*\n * nosemgrep */')).toBeUndefined();
 });
 
-test('keeps the delimiter after an inline Semgrep marker', () => {
+test('keeps a block comment with a Semgrep marker on its closing line', () => {
 	const input = '/*\n * foo   bar\n * TODO nosemgrep: */';
 
-	expect(formatComment(input)).toBe('/*\n * foo bar\n * TODO nosemgrep: */');
+	expect(formatComment(input)).toBeUndefined();
 });
 
 test('avoids creating an inline Semgrep marker when collapsing a tab', () => {
@@ -377,23 +377,19 @@ test('reflows prose with an inactive Semgrep mention', () => {
 	);
 });
 
-test('reflows prose below a coverage range marker on a plain block comment opener', () => {
+test('keeps a plain block comment with a coverage range marker on its opener', () => {
 	const start = 'start';
 	const input = `/* c8 ignore ${start}\n *\n * foo   bar\n */`;
 
-	expect(formatComment(input)).toBe(
-		`/* c8 ignore ${start}\n *\n * foo bar\n */`
-	);
+	expect(formatComment(input)).toBeUndefined();
 	expect(formatComment(`/* c8 ignore ${start}\n */`)).toBeUndefined();
 });
 
-test('keeps a coverage range marker on its original tag continuation line', () => {
+test('keeps a doc comment with a coverage range marker in a tag continuation', () => {
 	const stop = 'stop';
 	const input = `/**\n * @returns foo bar baz\n * qux v8 ignore ${stop} and quux\n * corge   grault\n */`;
 
-	expect(formatComment(input, { printWidth: 31 })).toBe(
-		`/**\n * @returns foo bar baz\n *     qux v8 ignore ${stop} and quux\n *     corge grault\n */`
-	);
+	expect(formatComment(input, { printWidth: 31 })).toBeUndefined();
 });
 
 test('keeps Markdown structure after reflowing prose below protected list lines', () => {

@@ -20,11 +20,6 @@ type BlockNode =
 	| { line: string; type: 'kept' }
 	| { type: 'empty' };
 
-type LastLineReflowCheck = (
-	line: string,
-	countSourceLines: () => number
-) => boolean;
-
 const EMPTY_NODE: BlockNode = { type: 'empty' };
 // An opening backtick fence can’t hold a backtick after its marker
 const FENCE_PATTERN = /^(?:`{3,}(?!.*`)|~{3,})/;
@@ -68,7 +63,7 @@ const SETEXT_UNDERLINE_PATTERN = /^(?:-{2,}|=+)[ \t]*$/;
 export default function formatCommentBlock(
 	lines: ReadonlyArray<string>,
 	options: CommentBlockOptions,
-	isUnsafeLastLine?: LastLineReflowCheck
+	isUnsafeLastLine?: (line: string) => boolean
 ): string[] {
 	if (lines.some((line) => options.syntax.isBlockKept(line))) {
 		return [...lines];
@@ -90,13 +85,7 @@ export default function formatCommentBlock(
 			) ||
 				options.syntax.isUnsafeReflow?.(formatted) === true ||
 				(index === nodes.length - 1 &&
-					isUnsafeLastLine?.(formatted.at(-1)!, () =>
-						countLastLineSources(
-							node,
-							formatted,
-							options.syntax.marker
-						)
-					)))
+					isUnsafeLastLine?.(formatted.at(-1)!)))
 			? node.lines
 			: formatted;
 	});
@@ -258,39 +247,6 @@ export function isUnsafeMarkdownReflow(lines: ReadonlyArray<string>): boolean {
 			SETEXT_UNDERLINE_PATTERN.test(text)
 		);
 	});
-}
-
-/**
- * Counts the original lines that supply words to a node’s last rendered line.
- */
-function countLastLineSources(
-	node: Extract<BlockNode, { texts: string[] }>,
-	formatted: ReadonlyArray<string>,
-	marker: string
-): number {
-	if (formatted.length === 1) {
-		return node.lines.length;
-	}
-
-	const starts: number[] = [];
-	const words = splitWords(node.texts.join(' '), starts);
-	const prefix = node.continuation ?? `${marker} `;
-	let remainingLength = formatted.at(-1)!.length - prefix.length;
-	let wordIndex = words.length - 1;
-
-	// The rendered line contains a suffix of the words, separated by spaces
-	while (remainingLength > words[wordIndex]!.length) {
-		remainingLength -= words[wordIndex]!.length + 1;
-		wordIndex -= 1;
-	}
-
-	let offset = starts[wordIndex]!;
-	const firstSourceIndex = node.texts.findIndex((text) => {
-		offset -= text.length + 1;
-		return offset < 0;
-	});
-
-	return node.lines.length - firstSourceIndex;
 }
 
 /**
@@ -666,7 +622,7 @@ function printNode(node: BlockNode, options: CommentBlockOptions): string[] {
  * Splits text at spaces and tabs outside code spans and inline tags such as
  * `{@link …}`, which stay whole.
  */
-function splitWords(text: string, starts?: number[]): string[] {
+function splitWords(text: string): string[] {
 	const findEnd = createInlineSpanEndFinder(text);
 	const words: string[] = [];
 	let word = '';
@@ -684,7 +640,6 @@ function splitWords(text: string, starts?: number[]): string[] {
 
 		if (character === ' ' || character === '\t') {
 			if (word !== '') {
-				starts?.push(index - word.length);
 				words.push(word);
 				word = '';
 			}
@@ -696,7 +651,6 @@ function splitWords(text: string, starts?: number[]): string[] {
 	}
 
 	if (word !== '') {
-		starts?.push(text.length - word.length);
 		words.push(word);
 	}
 

@@ -254,7 +254,7 @@ test('finds no comments in code that fails to parse', async () => {
 		comments: [],
 		fallThroughOffsets: new Set(),
 		hasRewrittenLines: false,
-		hasRelocatedOwnLineComment: false,
+		hasRelocatedLineComment: false,
 		jsxElementRanges: [],
 		jsxTextRanges: [],
 		lineEndComments: new Map(),

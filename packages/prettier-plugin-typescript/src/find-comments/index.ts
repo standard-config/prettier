@@ -33,7 +33,11 @@ export type FoundComments = {
 	 * consists of one block.
 	 */
 	fallThroughOffsets: Set<number>;
-	hasRelocatedOwnLineComment: boolean;
+	/**
+	 * Whether Prettier moved a `//` comment off a line of code or changed its
+	 * position relative to an opening brace.
+	 */
+	hasRelocatedLineComment: boolean;
 	/**
 	 * Whether the code before a trailing `//` comment differs between its
 	 * source and printed lines, ignoring whitespace.
@@ -111,7 +115,7 @@ export default async function findComments(
 			blockCommentRanges,
 			comments: [],
 			fallThroughOffsets,
-			hasRelocatedOwnLineComment: false,
+			hasRelocatedLineComment: false,
 			hasRewrittenLines: false,
 			jsxElementRanges,
 			jsxTextRanges,
@@ -183,7 +187,7 @@ export default async function findComments(
 			blockCommentRanges,
 			comments: [],
 			fallThroughOffsets,
-			hasRelocatedOwnLineComment: false,
+			hasRelocatedLineComment: false,
 			hasRewrittenLines: false,
 			jsxElementRanges,
 			jsxTextRanges,
@@ -194,7 +198,7 @@ export default async function findComments(
 
 	const comments = new Map<number, FoundComment>();
 	const lineEndComments = new Map<number, LineEndComment>();
-	let hasRelocatedOwnLineComment = false;
+	let hasRelocatedLineComment = false;
 	let hasRewrittenLines = false;
 	let lastLintDirectiveEnd = -1;
 
@@ -239,25 +243,24 @@ export default async function findComments(
 			comment.start
 		);
 
-		if (
-			isTrailing &&
-			text.startsWith('//', comment.start) &&
-			sourcePrefix.replaceAll(/\s/g, '') !==
-				linePrefix.replaceAll(/\s/g, '')
-		) {
-			hasRewrittenLines = true;
-		}
+		if (commentText.startsWith('//')) {
+			if (isTrailing) {
+				hasRewrittenLines ||=
+					sourcePrefix.replaceAll(/\s/g, '') !==
+					linePrefix.replaceAll(/\s/g, '');
 
-		// Prettier can move a comment from a function or class header past the
-		// opening brace, beside the body’s other comments
-		if (
-			!isTrailing &&
-			sourcePrefix.trim() === '' &&
-			commentText.startsWith('//') &&
-			followsOpeningBrace(text, comment.start) !==
-				followsOpeningBrace(markedCode, match.index)
-		) {
-			hasRelocatedOwnLineComment = true;
+				// Prettier can print the brace before the comment on one pass
+				// and move the comment into the body on the next
+				hasRelocatedLineComment ||=
+					linePrefix.trimEnd().endsWith('{') &&
+					!sourcePrefix.trimEnd().endsWith('{');
+			} else {
+				// On its own line, a comment can reflow with a new group
+				hasRelocatedLineComment ||=
+					sourcePrefix.trim() !== '' ||
+					followsOpeningBrace(text, comment.start) !==
+						followsOpeningBrace(markedCode, match.index);
+			}
 		}
 
 		// A block comment can share a line with code on either side, so leave
@@ -278,7 +281,7 @@ export default async function findComments(
 		blockCommentRanges,
 		comments: [...comments.values()].toSorted((a, b) => a.start - b.start),
 		fallThroughOffsets,
-		hasRelocatedOwnLineComment,
+		hasRelocatedLineComment,
 		hasRewrittenLines,
 		jsxElementRanges,
 		jsxTextRanges,
@@ -353,7 +356,7 @@ function collectNodes(
 ): Omit<
 	FoundComments,
 	| 'comments'
-	| 'hasRelocatedOwnLineComment'
+	| 'hasRelocatedLineComment'
 	| 'hasRewrittenLines'
 	| 'lineEndComments'
 > {

@@ -65,13 +65,13 @@ test('separates comment groups at empty lines and code', async () => {
 test('turns directives into block comments', async () => {
 	await expect(
 		wrap('// foo\n//\n// @ts-expect-error\n//\n// bar\nbaz();\n')
-	).resolves.toBe('// foo\n/* @ts-expect-error */\n// bar\nbaz();\n');
+	).resolves.toBe('// foo\n/* @ts-expect-error */\n//\n// bar\nbaz();\n');
 	await expect(
 		wrap('// @ts-expect-error foo,\n// bar\nbaz();\n', { printWidth: 80 })
 	).resolves.toBe('/* @ts-expect-error foo, */\n// bar\nbaz();\n');
 });
 
-test('turns the last comment before a `case` into a fall-through comment', async () => {
+test('converts an exact fall-through marker before a `case`', async () => {
 	await expect(
 		wrap(
 			'switch (foo) {\ncase 1:\n// bar\n// falls through\ncase 2:\n}\n',
@@ -87,7 +87,7 @@ test('turns the last comment before a `case` into a fall-through comment', async
 			printWidth: 80,
 		})
 	).resolves.toBe(
-		'switch (foo) {\ncase 1:\n/* bar fall through */\ncase 2:\n}\n'
+		'switch (foo) {\ncase 1:\n// bar fall\n// through\ncase 2:\n}\n'
 	);
 });
 
@@ -100,6 +100,16 @@ test('keeps fall-through comments at the end of a `case` block apart', async () 
 	).resolves.toBe(
 		'switch (foo) {\ncase 1: {\nbar();\n// baz qux quux corge\n/* falls through */\n}\ndefault:\n}\n'
 	);
+});
+
+test('preserves split or spaced fall-through phrases past the print width', async () => {
+	const split =
+		'switch (foo) {\ncase 1:\n// Execution falls\n// through\ncase 2: // Comment\n}\n';
+	const spaced =
+		'switch (foo) {\ncase 1:\n// falls  through\ncase 2: // Comment\n}\n';
+
+	await expect(wrap(split)).resolves.toBe(split);
+	await expect(wrap(spaced)).resolves.toBe(spaced);
 });
 
 test('treats fall-through comments elsewhere as text', async () => {
@@ -162,17 +172,17 @@ test('keeps directives after a TypeScript suppression as line comments', async (
 	).resolves.toBe('\n/* prettier-ignore */\nfoo();\n');
 });
 
-test('reflows configuration comments that stay line comments', async () => {
+test('preserves covered configuration comments and triple-slash configuration openers', async () => {
 	await expect(
 		wrap('// @ts-expect-error\n// foo\n// global bar\nbaz();\n', {
 			printWidth: 80,
 		})
-	).resolves.toBe('/* @ts-expect-error */\n// foo global bar\nbaz();\n');
+	).resolves.toBe('/* @ts-expect-error */\n// foo\n// global bar\nbaz();\n');
 	await expect(
 		wrap('// @ts-expect-error\n// global foo\n// bar\nbaz();\n', {
 			printWidth: 80,
 		})
-	).resolves.toBe('/* @ts-expect-error */\n// global foo bar\nbaz();\n');
+	).resolves.toBe('/* @ts-expect-error */\n// global foo\n// bar\nbaz();\n');
 	await expect(
 		wrap('/// foo\n/// global bar\nbaz();\n', { printWidth: 80 })
 	).resolves.toBe('// foo global bar\nbaz();\n');
@@ -188,7 +198,7 @@ test('reflows configuration comments that stay line comments', async () => {
 test('moves directives that follow code onto lines of their own', async () => {
 	await expect(
 		wrap('const foo = [ // @ts-expect-error\n1,\n];\n', { printWidth: 80 })
-	).resolves.toBe('const foo = [ \n/* @ts-expect-error */\n1,\n];\n');
+	).resolves.toBe('const foo = [\n  /* @ts-expect-error */\n  1,\n];\n');
 });
 
 test('keeps directives that Prettier would print within a line as line comments', async () => {
@@ -282,11 +292,9 @@ test('keeps directive lists that continue on the next line as written', async ()
 	const inputWithContinuedSetting =
 		"// eslint 'no-console': off,\n//   'no-undef': off\nfoo();\n";
 	const inputWithOpenSetting =
-		'// eslint quotes: [\n//   "error",\n// ]\nfoo();\n';
+		'// eslint quotes: [\n// "error",\n// ]\nfoo();\n';
 	const inputWithOpenObject =
-		'// eslint quotes: ["error", { avoidEscape: true\n// }]\nfoo();\n';
-	const inputWithClosedObject =
-		'// eslint quotes: ["error", { avoidEscape: true }\n// ]\nfoo();\n';
+		'// eslint quotes: ["error", {\n// avoidEscape: true }]\nfoo();\n';
 	const inputWithColon = '// eslint semi: off, quotes:\n// off\nfoo();\n';
 	const inputWithContinuedGlobals =
 		'// global foo,\n// global bar,\n// baz\n// qux quux\n// corge\ngrault();\n';
@@ -311,9 +319,6 @@ test('keeps directive lists that continue on the next line as written', async ()
 	);
 	await expect(wrap(inputWithOpenObject, { printWidth: 80 })).resolves.toBe(
 		inputWithOpenObject
-	);
-	await expect(wrap(inputWithClosedObject, { printWidth: 80 })).resolves.toBe(
-		inputWithClosedObject
 	);
 	await expect(wrap(inputWithColon, { printWidth: 80 })).resolves.toBe(
 		inputWithColon
@@ -494,7 +499,7 @@ test('separates moved comments from the `//` comments above them', async () => {
 		'// foo\n//\n// baz\nbar();\n'
 	);
 	await expect(wrap('if (foo) { // bar\nbaz(); // qux\n}\n')).resolves.toBe(
-		'if (foo) { // bar\n//\n// qux\nbaz();\n}\n'
+		'if (foo) {\n  // bar\n  //\n  // qux\n  baz();\n}\n'
 	);
 	await expect(wrap('//#region\n//\nfoo(); // bar\n')).resolves.toBe(
 		'//#region\n//\n// bar\nfoo();\n'

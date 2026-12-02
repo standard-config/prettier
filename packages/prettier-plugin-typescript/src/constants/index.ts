@@ -11,13 +11,14 @@ export const BLOCK_DIRECTIVE_PATTERN =
 export const CONFIGURATION_COMMENT_PATTERN =
 	/^(?:eslint(?:-env)?|exported|globals?)(?=[ \t]|$)/;
 
-// A trailing comma or colon can continue a directive’s list in a `//` comment
-// on the next line
-export const CONTINUED_DIRECTIVE_PATTERN = /[,:][ \t]*$/;
+// A trailing `,`, `:`, `[`, or `{` can signal that a directive’s list continues
+export const CONTINUED_DIRECTIVE_PATTERN = /[,:[{][ \t]*$/;
 
 // Vitest’s coverage converter reads the first range marker on a source line
 export const COVERAGE_RANGE_PATTERN =
 	/(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:start|stop)(?=\W|$)/;
+
+export const EXACT_FALL_THROUGH_PATTERN = /^falls?\s?through$/iu;
 
 export const FALL_THROUGH_PATTERN = /falls?\s?through/iu;
 

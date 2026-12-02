@@ -19,6 +19,8 @@ import formatCommentBlock, {
 } from '@standard-config/utilities/format-comment-block';
 import {
 	hasCSpellDirective,
+	hasCSpellLineSuppression,
+	hasCSpellNextLineSuppression,
 	hasPhysicalLineSuppression,
 	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
@@ -37,7 +39,6 @@ import {
 
 type BlockCommentOptions = {
 	indentation: string;
-	keepFirstLine?: boolean;
 	printWidth: number;
 	tabWidth: number;
 };
@@ -45,8 +46,6 @@ type BlockCommentOptions = {
 type CodeSpanContext = {
 	isDocComment: boolean;
 	keepFirstLine: boolean;
-	keptCloserContent?: string;
-	keptOpenerContent?: string;
 };
 
 type MarkdownCommentBlockOptions = CommentBlockOptions & {
@@ -89,9 +88,6 @@ const DOC_SYNTAX = {
 	marker: '*',
 } satisfies CommentSyntax;
 
-const ESLINT_ARGUMENT_PATTERN =
-	/^\s*(?:eslint-(?:disable(?:-next-line)?|enable|env)|exported|globals?)(?=\s|$)/u;
-
 // Wrapped tag text gets four extra spaces after the usual `* ` prefix,
 // following Google’s JavaScript style guide
 const HANGING_INDENT = '    ';
@@ -117,16 +113,10 @@ const NAMED_TAGS = new Set([
 	'typedef',
 ]);
 
-const OXLINT_RULE_LIST_PATTERN =
-	/^\p{White_Space}*(?:eslint|oxlint)-(?:disable(?:-(?:next-)?line)?|enable)(?=\p{White_Space}|$)/u;
-
 // Reflowing can stop Babel, Flow, Jest, Prettier, or Vitest from recognizing
 // these pragmas
 const PRAGMA_PATTERN =
 	/^@(?:flow|format|jest-environment|jsx(?:Frag|ImportSource|Runtime)?|noflow|noformat|noprettier|prettier|vitest-environment)\b/;
-
-// v8-to-istanbul reads these markers with the literal `/* ` opener
-const RANGE_OPENER_PATTERN = /^\/\* [cv]8 ignore (?:start|stop)/;
 
 // Deno and TSLint read the directive from the raw comment body
 const RAW_LINT_DIRECTIVE_PATTERN =
@@ -177,6 +167,13 @@ export default function formatBlockComment(
 		hasFlowPragma(comment) ||
 		hasJetBrainsDirective(comment) ||
 		hasReactRefreshReset(comment) ||
+		commentLines.some(
+			(line) =>
+				COVERAGE_RANGE_PATTERN.test(line) ||
+				hasCSpellDirective(line) ||
+				hasCSpellLineSuppression(line) ||
+				hasCSpellNextLineSuppression(line)
+		) ||
 		(!isDocComment && commentLines.length === 1) ||
 		commentLines.slice(1).some((line) => !line.trimStart().startsWith('*'))
 	) {
@@ -187,37 +184,20 @@ export default function formatBlockComment(
 	const firstContent = contents[0]?.trim() ?? '';
 	const rawContent = comment.slice(2, -2);
 	const openerContent = isDocComment ? rawContent.slice(1) : rawContent;
-	const keepOpener =
-		RANGE_OPENER_PATTERN.test(comment) ||
-		hasSonarMarker(rawContent) ||
-		hasCSpellDirective(firstLine) ||
-		hasPhysicalLineSuppression(firstLine) ||
-		(options.keepFirstLine === true &&
-			openerContent.split('\n', 1)[0]!.trim() !== '');
-	const keptOpenerLines = keepOpener
-		? commentLines.slice(
-				0,
-				isDocComment ? 1 : countLintArgumentLines(rawContent)
-			)
-		: [];
-
-	if (keptOpenerLines.length === commentLines.length) {
-		return undefined;
-	}
 
 	// Reflow can give prose a directive’s spelling on its first rendered line.
 	// Check the raw comment for markers whose readers inspect it directly
 	if (
+		hasSonarMarker(rawContent) ||
+		hasPhysicalLineSuppression(firstLine) ||
 		rawContent.trim() === 'prettier-ignore' ||
 		RAW_LINT_DIRECTIVE_PATTERN.test(rawContent) ||
 		hasJSHintConfiguration(comment) ||
 		COVERAGE_HINT_PATTERN.test(openerContent) ||
 		V8_NEXT_OPENER_PATTERN.test(comment) ||
-		(!keepOpener &&
-			BLOCK_DIRECTIVE_PATTERN.test(firstContent) &&
+		(BLOCK_DIRECTIVE_PATTERN.test(firstContent) &&
 			firstContent !== 'prettier-ignore' &&
-			!COVERAGE_HINT_PREFIX_PATTERN.test(firstContent) &&
-			COVERAGE_RANGE_PATTERN.exec(firstContent)?.index !== 0) ||
+			!COVERAGE_HINT_PREFIX_PATTERN.test(firstContent)) ||
 		RULE_SETTING_PATTERN.test(firstContent) ||
 		contents.some((content) => PRAGMA_PATTERN.test(content.trimStart()))
 	) {
@@ -225,48 +205,18 @@ export default function formatBlockComment(
 	}
 
 	// Moving the closer can change how a tool reads or applies a suppression
-	const lineBeforeCloser = commentLines.at(-2) ?? '';
-	const keptCloser =
-		hasCSpellDirective(lastLine) ||
+	if (
 		hasPhysicalLineSuppression(lastLine) ||
 		(lastLine
 			.slice(0, -2)
 			.replace(/^[ \t]*\*/, '')
 			.trim() !== '' &&
-			hasPhysicalNextLineSuppression(lineBeforeCloser))
-			? ` ${lastLine.trimStart()}`
-			: undefined;
-	let keptCloserContent: string | undefined;
-
-	if (keptCloser !== undefined) {
-		keptCloserContent = contents.pop();
-
-		if (contents.length === 0) {
-			return undefined;
-		}
+			hasPhysicalNextLineSuppression(commentLines.at(-2) ?? ''))
+	) {
+		return undefined;
 	}
 
 	const lines: string[] = [];
-	// Keep the first tag in its section so its type or example stays intact
-	const keepTagOpener =
-		keepOpener && isDocComment && TAG_PATTERN.test(contents[0]!);
-	let keptOpenerContent: string | undefined;
-
-	if (keepOpener && !keepTagOpener) {
-		const [opener] = contents.splice(0, keptOpenerLines.length);
-		const firstBodyLine = contents.findIndex((content) => content !== '');
-
-		if (firstBodyLine === -1) {
-			return undefined;
-		}
-
-		if (firstBodyLine > 0) {
-			contents.splice(0, firstBodyLine);
-			lines.push('*');
-		} else {
-			keptOpenerContent = opener;
-		}
-	}
 
 	const blockOptions: CommentBlockOptions = {
 		indentation: `${options.indentation} `,
@@ -281,10 +231,11 @@ export default function formatBlockComment(
 
 	for (const [index, section] of sections.entries()) {
 		const previousSection = sections[index - 1];
-		const previousLine = previousSection
-			? toCommentLine(previousSection.lines.at(-1)!)
-			: (lines.at(-1) ?? keptOpenerLines.at(-1) ?? '');
-		const followsSuppression = hasPhysicalNextLineSuppression(previousLine);
+		const followsSuppression =
+			previousSection !== undefined &&
+			hasPhysicalNextLineSuppression(
+				toCommentLine(previousSection.lines.at(-1)!)
+			);
 
 		if (
 			previousSection &&
@@ -295,20 +246,12 @@ export default function formatBlockComment(
 			lines.push('*');
 		}
 
-		const keepFirstTagLine = keepTagOpener && index === 0;
-		const formatted = formatSection(section, blockOptions, {
-			isDocComment,
-			keepFirstLine: keepFirstTagLine || followsSuppression,
-			keptCloserContent:
-				isDocComment && index === sections.length - 1
-					? keptCloserContent
-					: undefined,
-			keptOpenerContent:
-				isDocComment && index === 0 && section.tag === undefined
-					? keptOpenerContent
-					: undefined,
-		});
-		lines.push(...(keepFirstTagLine ? formatted.slice(1) : formatted));
+		lines.push(
+			...formatSection(section, blockOptions, {
+				isDocComment,
+				keepFirstLine: followsSuppression,
+			})
+		);
 
 		if (
 			section.lines.at(-1) === '' &&
@@ -320,20 +263,10 @@ export default function formatBlockComment(
 		}
 	}
 
-	if (
-		keptCloser !== undefined &&
-		contents.at(-1) === '' &&
-		lines.at(-1) !== '*'
-	) {
-		lines.push('*');
-	}
-
 	const formatted = [
-		...(keepOpener ? keptOpenerLines : [isDocComment ? '/**' : '/*']),
-		...(lines.length > 0 || keepOpener ? lines : ['*']).map(
-			(line) => ` ${line}`
-		),
-		keptCloser ?? ' */',
+		isDocComment ? '/**' : '/*',
+		...(lines.length > 0 ? lines : ['*']).map((line) => ` ${line}`),
+		' */',
 	].join('\n');
 
 	// Prettier trims the line ends when it prints the formatted comment
@@ -353,27 +286,6 @@ function hasBlockLineSensitiveMarker(line: string): boolean {
 		hasReactRefreshReset(line) ||
 		hasPhysicalLineSuppression(line)
 	);
-}
-
-/**
- * Counts the lines to keep when an opener includes multi-line lint arguments.
- */
-function countLintArgumentLines(content: string): number {
-	let separatorIndex: number | undefined;
-
-	// Oxlint also reads ESLint directives. For those both accept, preserve the
-	// arguments through ESLint’s separator, which requires more spacing
-	if (ESLINT_ARGUMENT_PATTERN.test(content)) {
-		separatorIndex = /(?<=\s)-{2,}(?=\s)/u.exec(content)?.index;
-	} else if (OXLINT_RULE_LIST_PATTERN.test(content)) {
-		separatorIndex = /--|(?<=\p{White_Space})-(?=\p{White_Space})/u.exec(
-			content
-		)?.index;
-	} else {
-		return 1;
-	}
-
-	return content.slice(0, separatorIndex).split('\n').length;
 }
 
 /**
@@ -570,21 +482,15 @@ function findMarkdownBlocks(
 }
 
 /**
- * Maps body line numbers to Markdown blocks, accounting for a preserved opener.
+ * Adds a Markdown block lookup to the options used for reflow.
  */
 function getMarkdownOptions(
 	options: CommentBlockOptions,
-	contents: ReadonlyArray<string>,
-	context: CodeSpanContext
+	contents: ReadonlyArray<string>
 ): MarkdownCommentBlockOptions {
-	const getMarkdownBlock = findMarkdownBlocks(
-		getSpanContents(contents, context)
-	);
-	const offset = context.keptOpenerContent === undefined ? 0 : 1;
-
 	return {
 		...options,
-		getMarkdownBlock: (index) => getMarkdownBlock(index + offset),
+		getMarkdownBlock: findMarkdownBlocks(contents),
 	};
 }
 
@@ -599,20 +505,6 @@ function offsetMarkdownBlocks(
 		...options,
 		getMarkdownBlock: (index) => options.getMarkdownBlock(index + offset),
 	};
-}
-
-/**
- * Includes any preserved opener or closer text when scanning the comment body.
- */
-function getSpanContents(
-	contents: ReadonlyArray<string>,
-	{ keptCloserContent, keptOpenerContent }: CodeSpanContext
-): string[] {
-	return [
-		...(keptOpenerContent === undefined ? [] : [keptOpenerContent]),
-		...contents,
-		...(keptCloserContent === undefined ? [] : [keptCloserContent]),
-	];
 }
 
 /**
@@ -642,32 +534,28 @@ function isInTable(texts: ReadonlyArray<string>, index: number): boolean {
  */
 function findProtectedCodeSpanLines(
 	contents: ReadonlyArray<string>,
-	context: CodeSpanContext,
+	{ isDocComment, keepFirstLine }: CodeSpanContext,
 	findReflowBoundaries: () => ReadonlySet<number>,
 	getMarkdownBlock: CommentBlockOptions['getMarkdownBlock'],
 	tag?: { line: string; markdownContents: ReadonlyArray<string> }
 ): Set<number> {
 	const kept = new Set<number>();
-	const { isDocComment, keepFirstLine, keptOpenerContent } = context;
-	const offset = keptOpenerContent === undefined ? 0 : 1;
-	const endOfContents = contents.length + offset;
-	const scanned = getSpanContents(contents, context);
-	const firstBacktick = scanned.findIndex((text) => text.includes('`'));
+	const firstBacktick = contents.findIndex((text) => text.includes('`'));
 
 	if (
 		firstBacktick === -1 ||
-		firstBacktick === scanned.findLastIndex((text) => text.includes('`'))
+		firstBacktick === contents.findLastIndex((text) => text.includes('`'))
 	) {
 		return kept;
 	}
 
-	const lines = toCommentLines(scanned);
+	const lines = toCommentLines(contents);
 	const literalLines = getMarkdownBlock
 		? undefined
 		: findLiteralBlockLines(lines, '*');
 
 	if (tag !== undefined) {
-		lines[offset] = toCommentLine(tag.line);
+		lines[0] = toCommentLine(tag.line);
 	}
 
 	const keptLines = new Set<number>();
@@ -676,9 +564,8 @@ function findProtectedCodeSpanLines(
 	let quoteDepth = 0;
 	let start = 0;
 
-	for (let index = 0; index <= scanned.length; index += 1) {
-		const line =
-			tag?.markdownContents[index - offset] ?? scanned[index] ?? '';
+	for (let index = 0; index <= contents.length; index += 1) {
+		const line = tag?.markdownContents[index] ?? contents[index] ?? '';
 		const quote = isDocComment
 			? MARKDOWN_QUOTE_PREFIX_PATTERN.exec(line)
 			: null;
@@ -687,7 +574,7 @@ function findProtectedCodeSpanLines(
 		const text = content.trim();
 		paragraphLines.push(content);
 
-		const block = getMarkdownBlock?.(index - offset);
+		const block = getMarkdownBlock?.(index);
 		const isParagraphLine =
 			text !== '' &&
 			block !== 'literal' &&
@@ -714,7 +601,7 @@ function findProtectedCodeSpanLines(
 					while (
 						row <= end &&
 						!keptLines.has(row) &&
-						reflowBoundaries?.has(row - offset) !== true
+						reflowBoundaries?.has(row) !== true
 					) {
 						row += 1;
 					}
@@ -723,12 +610,8 @@ function findProtectedCodeSpanLines(
 						continue;
 					}
 
-					for (
-						let line = Math.max(start + first, offset);
-						line <= end && line < endOfContents;
-						line += 1
-					) {
-						kept.add(line - offset);
+					for (let line = start + first; line <= end; line += 1) {
+						kept.add(line);
 					}
 				}
 			}
@@ -742,14 +625,12 @@ function findProtectedCodeSpanLines(
 			continue;
 		}
 
-		const isTagLine = index === offset && tag !== undefined;
+		const isTagLine = index === 0 && tag !== undefined;
 		const isLineKept =
 			isDocComment &&
-			(index < offset ||
-				index >= endOfContents ||
-				(index === offset
-					? keepFirstLine
-					: hasPhysicalNextLineSuppression(lines[index - 1]!)) ||
+			((index === 0
+				? keepFirstLine
+				: hasPhysicalNextLineSuppression(lines[index - 1]!)) ||
 				hasBlockLineSensitiveMarker(lines[index]!));
 
 		// Tag headings follow their own wrapping rules even with a bare pipe
@@ -823,11 +704,7 @@ function formatSection(
 
 	const [prefix, text] = splitTagText(tag, tagText);
 	const markdownContents = [text, ...getTagMarkdownContents(rest)];
-	const markdownOptions = getMarkdownOptions(
-		options,
-		markdownContents,
-		spanContext
-	);
+	const markdownOptions = getMarkdownOptions(options, markdownContents);
 	const tagPrefix = prefix === '' ? `* @${tag} ` : `* @${tag} ${prefix} `;
 	const restTexts = rest.map((line) => line.trim());
 	const restLines = toCommentLines(rest);
@@ -928,7 +805,7 @@ function formatSectionBody(
 ): string[] {
 	const lines = toCommentLines(contents);
 	const markdownOptions = spanContext.isDocComment
-		? getMarkdownOptions(options, contents, spanContext)
+		? getMarkdownOptions(options, contents)
 		: options;
 	const spanLines = findProtectedCodeSpanLines(
 		contents,

@@ -15,15 +15,17 @@ import {
 import {
 	BLOCK_DIRECTIVE_PATTERN,
 	CONTINUED_DIRECTIVE_PATTERN,
-	FALL_THROUGH_PATTERN,
+	EXACT_FALL_THROUGH_PATTERN,
 	INDENTED_LINE_PATTERN,
 	LINE_DIRECTIVE_PATTERN,
 	LIST_DIRECTIVE_PATTERN,
 	TYPESCRIPT_DIRECTIVE_PATTERN,
-	TYPESCRIPT_SUPPRESSION_PATTERN,
 	UNFINISHED_SETTING_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
+	getCommentText,
+	hasFallThroughMarker,
+	hasFallThroughPhrase,
 	hasFlowPragma,
 	hasJetBrainsDirective,
 	hasJSHintConfiguration,
@@ -32,14 +34,11 @@ import createCommentSyntax, {
 	hasSameLineLintDirective,
 	hasSonarMarker,
 	hasTSLintDirective,
-	hasTSLintNextLineDirective,
-	hasTypeScriptLineSuppression,
+	isNextLineDirective,
 	preservesJSHintConfiguration,
 } from '../create-comment-syntax/index.ts';
-import { overlapsCoverage } from '../find-coverage-ranges/index.ts';
 
 type MoveContext = {
-	coverageRanges?: ReadonlyArray<TextRange>;
 	/**
 	 * Indentation at which comments that move to another line print, by the
 	 * offsets of the original comments.
@@ -49,6 +48,11 @@ type MoveContext = {
 	 * Offsets of trailing directives that stay `//` comments.
 	 */
 	keptStarts: ReadonlySet<number>;
+	/**
+	 * Start offsets of comments that must stay last at a switch boundary.
+	 */
+	protectedComments: ReadonlySet<number>;
+	startOffset?: number;
 };
 
 /**
@@ -61,7 +65,12 @@ export default function moveTrailingComments(
 	text: string,
 	found: FoundComments,
 	options: ParserOptions,
-	{ coverageRanges = [], indentations, keptStarts }: MoveContext
+	{
+		indentations,
+		keptStarts,
+		protectedComments,
+		startOffset = 0,
+	}: MoveContext
 ): CommentEdit[] {
 	const { blockCommentRanges, comments, fallThroughOffsets, textRanges } =
 		found;
@@ -72,6 +81,7 @@ export default function moveTrailingComments(
 	);
 
 	const movedTargets = new Set<number>();
+	const movedSources = new Set<number>();
 
 	for (const comment of comments) {
 		const lineStart = text.lastIndexOf('\n', comment.start - 1) + 1;
@@ -84,17 +94,18 @@ export default function moveTrailingComments(
 		// CSpell can read trailing comment text as part of an earlier setting
 		if (
 			!comment.isTrailing ||
+			lineStart < startOffset ||
 			code.trim() === '' ||
 			!commentText.startsWith('//') ||
 			hasCSpellDirective(line) ||
 			hasEditorModeline(line) ||
 			hasFlowPragma(commentText) ||
 			hasJetBrainsDirective(commentText) ||
-			overlapsCoverage(coverageRanges, lineStart, comment.end) ||
 			hasPhysicalLineSuppression(commentText) ||
 			hasPhysicalLineSuppression(line) ||
 			hasSonarMarker(commentText.slice(2)) ||
 			isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
+			findDirectiveAbove(text, lineStart, found) !== undefined ||
 			keptStarts.has(comment.start) ||
 			syntax.isBlockKept(commentText) ||
 			isInsideText(codeStart, textRanges)
@@ -108,7 +119,7 @@ export default function moveTrailingComments(
 		const nextCodePattern = /\S/g;
 		nextCodePattern.lastIndex = comment.end;
 		const isFallThrough =
-			FALL_THROUGH_PATTERN.test(directive) &&
+			hasFallThroughMarker(commentText) &&
 			fallThroughOffsets.has(nextCodePattern.exec(text)?.index ?? -1);
 
 		// A moved suppression could cover different code, and a moved directive
@@ -130,6 +141,8 @@ export default function moveTrailingComments(
 			// A block closer can supply a CSpell argument
 			if (
 				/^\/\/(?!\/)/.test(commentText) &&
+				(!isFallThrough ||
+					EXACT_FALL_THROUGH_PATTERN.test(directive)) &&
 				!continuesBelow &&
 				!directive.includes('*/') &&
 				!hasCSpellDirective(code + block) &&
@@ -204,12 +217,8 @@ export default function moveTrailingComments(
 		// the rule. Moving another comment there could hide an existing
 		// fall-through comment
 		if (
+			targetLineStart < startOffset ||
 			isInsideText(targetCodeStart, textRanges) ||
-			overlapsCoverage(
-				coverageRanges,
-				targetLineStart,
-				targetCodeStart + 1
-			) ||
 			isBelowPhysicalSuppression(
 				text,
 				targetLineStart,
@@ -230,8 +239,14 @@ export default function moveTrailingComments(
 					)
 			) ||
 			(fallThroughOffsets.has(targetCodeStart) &&
-				(FALL_THROUGH_PATTERN.test(directive) ||
-					isAfterFallThrough(text, targetCodeStart, found)))
+				(hasFallThroughMarker(commentText) ||
+					isAfterFallThrough(
+						text,
+						targetCodeStart,
+						found,
+						movedSources,
+						protectedComments
+					)))
 		) {
 			continue;
 		}
@@ -260,6 +275,13 @@ export default function moveTrailingComments(
 			tabWidth: options.tabWidth,
 		});
 
+		if (
+			fallThroughOffsets.has(targetCodeStart) &&
+			hasFallThroughMarker(movedLines.at(-1)!)
+		) {
+			continue;
+		}
+
 		// An empty `//` line keeps a moved comment apart from the one moved
 		// above the same line before it
 		const isAfterComment = movedTargets.has(targetCodeStart);
@@ -269,6 +291,7 @@ export default function moveTrailingComments(
 		}
 
 		movedTargets.add(targetCodeStart);
+		movedSources.add(comment.start);
 
 		const linePrefix = text.slice(targetLineStart, targetCodeStart);
 
@@ -353,47 +376,8 @@ export function isContinuedList(text: string, nextLine: string): boolean {
 		// ESLint ends the list where a `--` description starts
 		!/\s-{2,}\s/.test(text) &&
 		(CONTINUED_DIRECTIVE_PATTERN.test(text) ||
-			hasOpenBracket(text) ||
 			INDENTED_LINE_PATTERN.test(nextLine))
 	);
-}
-
-/**
- * Returns whether text opens more brackets than it closes, outside quotes.
- */
-function hasOpenBracket(text: string): boolean {
-	let depth = 0;
-	let quote: string | undefined;
-
-	for (let index = 0; index < text.length; index += 1) {
-		const character = text[index];
-
-		if (quote) {
-			if (character === '\\') {
-				index += 1;
-			} else if (character === quote) {
-				quote = undefined;
-			}
-		} else if (character === '"' || character === "'") {
-			quote = character;
-		} else if (character === '[' || character === '{') {
-			depth += 1;
-		} else if (character === ']' || character === '}') {
-			depth -= 1;
-		}
-	}
-
-	return depth > 0;
-}
-
-/**
- * Returns a comment’s text without its markers.
- */
-export function getCommentText(comment: string): string {
-	return comment
-		.trim()
-		.replace(/^\/\*+\s*|^\/+[ \t]*/, '')
-		.replace(/\s*\*\/$/, '');
 }
 
 /**
@@ -422,8 +406,7 @@ function getPreviousLineStart(text: string, lineStart: number): number {
 export function findDirectiveAbove(
 	text: string,
 	lineStart: number,
-	found: FoundComments,
-	matchesDirective = isNextLineDirective
+	found: FoundComments
 ): TextRange | undefined {
 	const previousLineStart = getPreviousLineStart(text, lineStart);
 	const followsSuppression = isBelowPhysicalSuppression(text, lineStart);
@@ -432,7 +415,7 @@ export function findDirectiveAbove(
 		({ end, start }) =>
 			end >= previousLineStart &&
 			end < lineStart &&
-			(followsSuppression || matchesDirective(text.slice(start, end)))
+			(followsSuppression || isNextLineDirective(text.slice(start, end)))
 	);
 }
 
@@ -487,41 +470,42 @@ function findOwnLineCommentAbove(
 }
 
 /**
- * Returns whether a fall-through comment comes right before an offset, with
- * only whitespace in between.
+ * Checks whether a move at a switch boundary could hide a fall-through marker
+ * or let reflow create one. Skips empty `//` lines and excludes trailing
+ * comments that already moved.
  */
 function isAfterFallThrough(
 	text: string,
 	offset: number,
-	found: FoundComments
+	found: FoundComments,
+	movedSources: ReadonlySet<number>,
+	protectedComments: ReadonlySet<number>
 ): boolean {
 	let index = offset;
 
-	while (index > 0 && /\s/.test(text[index - 1]!)) {
-		index -= 1;
+	for (;;) {
+		while (index > 0 && /\s/.test(text[index - 1]!)) {
+			index -= 1;
+		}
+
+		const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+
+		if (!/^[ \t]*\/{2,}$/.test(text.slice(lineStart, index))) {
+			break;
+		}
+
+		index = lineStart;
 	}
 
-	return getAllComments(found).some(
-		({ end, start }) =>
-			start < index &&
-			index <= end &&
-			FALL_THROUGH_PATTERN.test(text.slice(start, end))
+	const previous = getAllComments(found).find(
+		({ end, start }) => start < index && index <= end
 	);
-}
-
-/**
- * Returns whether a comment holds a directive that covers the line below it.
- */
-function isNextLineDirective(comment: string): boolean {
-	const commentText = getCommentText(comment);
 
 	return (
-		NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
-		hasJetBrainsDirective(comment) ||
-		hasTSLintNextLineDirective(comment) ||
-		(comment.startsWith('//')
-			? hasTypeScriptLineSuppression(comment)
-			: TYPESCRIPT_SUPPRESSION_PATTERN.test(commentText))
+		previous !== undefined &&
+		!movedSources.has(previous.start) &&
+		(protectedComments.has(previous.start) ||
+			hasFallThroughPhrase(text.slice(previous.start, previous.end)))
 	);
 }
 

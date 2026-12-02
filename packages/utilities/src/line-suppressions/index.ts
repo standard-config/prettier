@@ -37,6 +37,13 @@ export function hasCSpellDirective(line: string): boolean {
 }
 
 /**
+ * Checks whether a physical line contains CSpell’s same-line marker.
+ */
+export function hasCSpellLineSuppression(line: string): boolean {
+	return CSPELL_LINE_PATTERN.test(line);
+}
+
+/**
  * Checks whether a physical line contains CSpell’s next-line marker.
  */
 export function hasCSpellNextLineSuppression(line: string): boolean {
@@ -49,7 +56,7 @@ export function hasCSpellNextLineSuppression(line: string): boolean {
 export function hasPhysicalLineSuppression(line: string): boolean {
 	return (
 		CODESPELL_LINE_PATTERN.test(line) ||
-		CSPELL_LINE_PATTERN.test(line) ||
+		hasCSpellLineSuppression(line) ||
 		DETECT_SECRETS_LINE_PATTERN.test(line) ||
 		GITGUARDIAN_LINE_PATTERN.test(line) ||
 		line.includes('trufflehog:ignore') ||

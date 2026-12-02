@@ -74,11 +74,9 @@ The conversion policy deliberately includes bare `eslint-disable` and `eslint-en
 
 [ESLint 10 reports `/* eslint-env */` comments as errors](https://eslint.org/docs/latest/use/migrate-to-10.0.0#-eslint-env-comments-are-reported-as-errors). `eslint-env` is deliberately converted for consistency, with these errors accepted as a consequence.
 
-Converting only the first line of an `eslint-disable` whose rules continue on indented lines below could suppress every rule. [`isContinuedList`](../packages/prettier-plugin-typescript/src/move-trailing-comments/index.ts) identifies continued lists.
+The plugin checks for continued rule or name lists when another `//` comment follows on the very next line. It skips this check if the directive contains an explanation separator (two or more hyphens surrounded by whitespace). It keeps the list in line comments when the directive ends in `,`, `:`, `[`, or `{`, or the next comment body is indented beyond a single space after its slashes. Partial conversion of a list without a continuation cue is an accepted limitation. For example, only the first line of a setting split mid-array may convert. A bare `// eslint-disable` followed by unindented rule names can consequently suppress every rule.
 
-At the end of a switch clause, the TypeScript plugin may join `// falls` and `// through` into `/* falls through */`. This intentionally activates a marker that ESLint and Oxlint previously ignored. Every source line contributing to the marker must start with exactly two slashes and be eligible for block conversion.
-
-Both linters check the last comment at that position, so a final empty `//` can hide the marker. Their default rules read the comment body differently. ESLint recognizes `falls through` within a sentence. Oxlint requires the whole trimmed body to match, so adding a leading `*` inside a block comment can change whether Oxlint reports a diagnostic. See the [ESLint matcher](https://github.com/eslint/eslint/blob/v10.14.0/lib/rules/no-fallthrough.js) and the [Oxlint matcher](https://github.com/oxc-project/oxc/blob/oxlint_v1.95.0/crates/oxc_linter/src/rules/eslint/no_fallthrough.rs#L436-L451).
+Before the next `case` or `default`, an eligible `//` comment can convert when its entire text is `fall` or `falls` followed by `through`, with at most one whitespace character between the words. The match is case-insensitive. The same conversion applies just inside the closing brace when a block forms the whole preceding clause. A covered marker keeps its original form, and a marker split between `// falls` and `// through` stays on separate lines. ESLint and Oxlint check the last comment at these positions. The plugin guards against moving a trailing comment or removing an empty `//` when doing so would change which marker is last. See the [ESLint matcher](https://github.com/eslint/eslint/blob/v10.14.0/lib/rules/no-fallthrough.js) and the [Oxlint matcher](https://github.com/oxc-project/oxc/blob/oxlint_v1.95.0/crates/oxc_linter/src/rules/eslint/no_fallthrough.rs#L436-L451).
 
 ### Formatting Stability
 
@@ -94,7 +92,7 @@ CSpell’s `cspell:disable-next-line` can cover text after one empty line. Its m
 
 For detect-secrets to recognize a C-style `pragma: allowlist nextline secret`, the line must start with the `/*` opener after any indentation and include the closing `*/`. A bare `* pragma: allowlist nextline secret` continuation can reflow as prose. See the [detect-secrets allowlist matcher](https://github.com/Yelp/detect-secrets/blob/v1.5.0/detect_secrets/filters/allowlist.py#L72-L87).
 
-When a next-line directive covers a block comment’s opener, the tool that reads the block determines which later lines can wrap. CSpell reads the pattern for `cspell:ignoreRegExp` on the same physical line as the setting, so prose on the following line can reflow. ESLint and Oxlint can read rule lists across several lines. The formatter keeps those arguments through the line containing the explanation separator and can wrap the explanation below it. See [CSpell’s settings parser](https://github.com/streetsidesoftware/cspell/blob/v10.6.0/packages/cspell-lib/src/lib/Settings/InDocSettings.ts).
+The TypeScript plugin keeps a comment immediately below a counted coverage hint such as `/* c8 ignore next 2 */` as written. Joining, wrapping, or moving later comments can shift statements into or out of the lines the coverage tool skips. That change in coverage is accepted.
 
 ShellCheck directives are deliberately excluded from the [shared next-line pattern](../packages/utilities/src/constants/index.ts). `# shellcheck disable=…` continues to apply across intervening comment lines, so moving a comment between the directive and its command doesn’t change the suppression.
 
@@ -112,11 +110,11 @@ Flux requires the same directive sentinel on every line of a triple-quoted value
 
 ### TypeScript Limitations
 
-The following limitations are accepted:
+The TypeScript plugin accepts these limitations.
 
-- In the body of a doc comment, a line containing `|` outside code spans and inline tags counts as a Markdown table row. Prose on that line stays as written. A block tag’s opening line follows the tag’s own formatting rules, so the description after `@param {string | number}` can wrap.
 - Comments in indented embeds, such as code blocks in Markdown list items, are measured from column 0 of the embedded code. The surrounding indentation can make the final lines exceed the requested print width.
-- With `insertPragma`, when Prettier merges the pragma into an existing docblock, comment reflow waits until the next run.
+- In the body of a doc comment, a line containing `|` outside code spans and inline tags counts as a Markdown table row. Prose on that line stays as written. A block tag’s opening line follows the tag’s own formatting rules, so the description after `@param {string | number}` can wrap.
+- When Prettier inserts `@format` into an existing docblock with `insertPragma`, the plugin defers its comment edits for that run. On the next run, comments outside the docblock can wrap, move, or convert. The docblock’s prose stays as printed.
 
 ### Vim Modelines
 

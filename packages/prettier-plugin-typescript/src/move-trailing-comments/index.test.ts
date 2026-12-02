@@ -37,6 +37,7 @@ async function move(text: string, options: Options = {}): Promise<string> {
 	return moveTrailingComments(text, found, parserOptions, {
 		indentations: new Map(),
 		keptStarts: new Set(),
+		protectedComments: new Set(),
 	})
 		.toSorted((a, b) => a.start - b.start)
 		.toReversed()
@@ -247,6 +248,11 @@ test('moves comments above clauses that follow other comments', async () => {
 		move('switch (foo) {\ncase 1:\nbreak;\n// bar\n\ncase 2: // baz\n}\n')
 	).resolves.toBe(
 		'switch (foo) {\ncase 1:\nbreak;\n// bar\n\n// baz\ncase 2:\n}\n'
+	);
+	await expect(
+		move('switch (foo) {\ncase 1:\nbreak;\n/* bar */\ncase 2: // baz\n}\n')
+	).resolves.toBe(
+		'switch (foo) {\ncase 1:\nbreak;\n/* bar */\n// baz\ncase 2:\n}\n'
 	);
 });
 

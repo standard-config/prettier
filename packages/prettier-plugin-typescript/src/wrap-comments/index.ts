@@ -6,9 +6,7 @@ import type {
 	ParserName,
 	PluginOptions,
 	TextEdit,
-	TextRange,
 } from '../types/index.d.ts';
-import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
 import {
 	createVimModelineGuard,
 	hasEditorModeline,
@@ -28,29 +26,26 @@ import {
 import {
 	BLOCK_DIRECTIVE_PATTERN,
 	CONFIGURATION_COMMENT_PATTERN,
-	FALL_THROUGH_PATTERN,
+	EXACT_FALL_THROUGH_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
 	getFlowPragmaHeader,
+	hasFallThroughMarker,
+	hasFallThroughPhrase,
 	hasFlowPragma,
 	hasJetBrainsDirective,
 	hasLineSuppression,
 	hasSameLineLintDirective,
-	hasTSLintNextLineDirective,
+	hasSplitFallThroughPhrase,
 	hasTypeScriptLineSuppression,
+	isNextLineDirective,
 	preservesJSHintConfiguration,
 } from '../create-comment-syntax/index.ts';
 import findComments, { formatCode } from '../find-comments/index.ts';
-import findCoverageRanges, {
-	findConvertedCoverageRanges,
-	hasLineCoverageHint,
-	overlapsCoverage,
-} from '../find-coverage-ranges/index.ts';
 import formatBlockComment from '../format-block-comment/index.ts';
 import mapCursor from '../map-cursor/index.ts';
 import moveTrailingComments, {
 	findDirectiveAbove,
-	getCommentText,
 	isBelowPhysicalSuppression,
 	isContinuedList,
 } from '../move-trailing-comments/index.ts';
@@ -64,11 +59,6 @@ type GroupContext = {
 };
 
 const EMPTY_LINE_PATTERN = /^\/+[ \t]*$/;
-const ESLINT_DIRECTIVE_PATTERN =
-	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
-const NEXT_LINE_LINT_PATTERN =
-	/^(?:\s*eslint-disable-next-line(?=\s|$)|\p{White_Space}*(?:eslint|oxlint)-disable-next-line(?=\p{White_Space}|$))/u;
-const OXLINT_FALL_THROUGH_PATTERN = /^falls? ?through$/i;
 
 /**
  * Reflows comments on lines of their own, using the print width as a target.
@@ -87,26 +77,32 @@ export default async function wrapComments(
 
 	let text = originalText;
 	let found = await findComments(text, name, options);
-	let coverageRanges = findCoverageRanges(text, found);
 
-	// Prettier can move code onto or off a trailing comment’s line. Format
-	// first so every edit uses the lines Prettier prints
-	if (
-		found.hasRelocatedOwnLineComment ||
-		coverageRanges.length > 0 ||
-		hasLineCoverageHint(text, found) ||
-		hasEffectfulVimModeline(text) ||
-		((options as PluginOptions).tsCommentWrap !== 'full-line' &&
-			found.hasRewrittenLines) ||
-		(options.endOfLine !== 'crlf' && hasUnnormalizedCSpellGap(text))
-	) {
+	const normalize = async () => {
 		({ cursorOffset: options.cursorOffset, text } = await formatCode(
 			text,
 			name,
 			options
 		));
 		found = await findComments(text, name, options);
-		coverageRanges = findCoverageRanges(text, found);
+	};
+
+	// Prettier can change the code beside a trailing comment or collapse blank
+	// lines after a CSpell suppression. Reflow uses the printed positions
+	if (
+		found.hasRelocatedLineComment ||
+		hasEffectfulVimModeline(text) ||
+		((options as PluginOptions).tsCommentWrap !== 'full-line' &&
+			found.hasRewrittenLines) ||
+		(options.endOfLine !== 'crlf' && hasUnnormalizedCSpellGap(text))
+	) {
+		await normalize();
+
+		// Once Prettier joins an opening brace to the preceding code, the next
+		// pass can put the comment on its own line
+		if (found.hasRelocatedLineComment) {
+			await normalize();
+		}
 	}
 
 	const { comments } = found;
@@ -114,43 +110,38 @@ export default async function wrapComments(
 	const lineComments = ownLineComments.filter(({ start }) =>
 		text.startsWith('//', start)
 	);
+	const groups = groupComments(text, lineComments);
 	const indentations = new Map<number, string>();
 	const keptStarts = new Set<number>();
-	const createEditsOutside = (ranges: ReadonlyArray<TextRange>) =>
+	const createEditsFrom = (startOffset = 0) =>
 		createEdits(
 			text,
-			groupComments(text, lineComments, ranges),
+			groups.flatMap((group) => {
+				if (group[0]!.start >= startOffset) {
+					return [group];
+				}
+
+				const firstProse = group.findIndex(
+					({ end, start }) =>
+						start >= startOffset &&
+						!EMPTY_LINE_PATTERN.test(text.slice(start, end))
+				);
+				return firstProse === -1 ? [] : [group.slice(firstProse)];
+			}),
 			ownLineComments.filter(
-				({ end, start }) =>
-					text.startsWith('/*', start) &&
-					!overlapsCoverage(ranges, start, end)
+				({ start }) =>
+					start >= startOffset && text.startsWith('/*', start)
 			),
-			(options as PluginOptions).tsCommentWrap === 'full-line'
-				? []
-				: moveTrailingComments(text, found, options, {
-						coverageRanges: ranges,
-						indentations,
-						keptStarts,
-					}),
 			options,
-			{ found, keptStarts }
+			{ found, indentations, keptStarts, startOffset }
 		);
 	const flowHeader = hasFlowPragma(text)
 		? getFlowPragmaHeader(text)
 		: undefined;
 	const preservesModelines = createVimModelineGuard(text);
 
-	const createEditsWithConversions = (ranges: ReadonlyArray<TextRange>) => {
-		const edits = createEditsOutside(ranges);
-		const convertedRanges = findConvertedCoverageRanges(text, edits);
-
-		return convertedRanges.length > 0
-			? createEditsOutside([...ranges, ...convertedRanges])
-			: edits;
-	};
-
 	const createAllEdits = async () => {
-		let edits = createEditsWithConversions(coverageRanges);
+		let edits = createEditsFrom();
 
 		// Flow limits how many header tokens it reads. If a pragma changes
 		// position, preserve the header through the last pragma
@@ -159,10 +150,7 @@ export default async function wrapComments(
 			flowHeader.positions.join(',') !==
 				getFlowPragmaHeader(applyEdits(text, edits)).positions.join(',')
 		) {
-			edits = createEditsWithConversions([
-				{ end: flowHeader.end, start: 0 },
-				...coverageRanges,
-			]);
+			edits = createEditsFrom(flowHeader.end);
 		}
 
 		return preservesModelines
@@ -240,8 +228,7 @@ export default async function wrapComments(
 			edits = await createAllEdits();
 		}
 
-		// Rejecting a coverage conversion can uncover another hint that now
-		// needs its own placement check
+		// Rejecting a conversion can change where nearby edits print
 		if (!rejectedConversion) {
 			break;
 		}
@@ -350,56 +337,86 @@ function createEdits(
 	text: string,
 	groups: ReadonlyArray<ReadonlyArray<FoundComment>>,
 	blockComments: ReadonlyArray<FoundComment>,
-	moves: ReadonlyArray<CommentEdit>,
 	options: ParserOptions,
-	context: GroupContext
+	context: GroupContext & {
+		indentations: ReadonlyMap<number, string>;
+		startOffset: number;
+	}
 ): CommentEdit[] {
+	// Moving a comment between a paragraph and its switch boundary could let
+	// the next run reflow a protected fall-through phrase
+	const protectedComments = new Set<number>();
+	const groupEdits = groups.map((group) => {
+		const { protectsFallThrough, ...formatted } = formatGroup(
+			text,
+			group,
+			options,
+			context
+		);
+
+		if (protectsFallThrough) {
+			const terminal = group.findLast(
+				({ end, start }) =>
+					!EMPTY_LINE_PATTERN.test(text.slice(start, end))
+			)!;
+			protectedComments.add(terminal.start);
+		}
+
+		return { ...formatted, end: group.at(-1)!.end, start: group[0]!.start };
+	});
+	const blockEdits = blockComments.flatMap(({ end, indentation, start }) => {
+		const comment = text.slice(start, end);
+		const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+		const isFallThroughPosition = isAtFallThroughPosition(
+			text,
+			end,
+			context.found
+		);
+
+		if (
+			isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
+			findDirectiveAbove(text, lineStart, context.found) !== undefined ||
+			(isFallThroughPosition && hasFallThroughMarker(comment))
+		) {
+			return [];
+		}
+
+		const formatted = formatBlockComment(comment, {
+			indentation,
+			printWidth: options.printWidth,
+			tabWidth: options.tabWidth,
+		});
+
+		if (formatted === undefined) {
+			return [];
+		}
+
+		if (isFallThroughPosition && hasFallThroughMarker(formatted)) {
+			protectedComments.add(start);
+			return [];
+		}
+
+		return [{ conversions: [], end, start, text: formatted }];
+	});
+	const moves =
+		(options as PluginOptions).tsCommentWrap === 'full-line'
+			? []
+			: moveTrailingComments(text, context.found, options, {
+					indentations: context.indentations,
+					keptStarts: context.keptStarts,
+					protectedComments,
+					startOffset: context.startOffset,
+				});
 	const movedStarts = new Set(
 		moves.filter(({ source }) => source).map(({ start }) => start)
 	);
 	const separatedStarts = new Set<number>();
 	const edits: CommentEdit[] = [
 		...moves,
-		...groups.map((group) =>
-			formatGroupAboveMoves(
-				text,
-				{
-					end: group.at(-1)!.end,
-					start: group[0]!.start,
-					...formatGroup(text, group, options, context),
-				},
-				movedStarts,
-				separatedStarts
-			)
+		...groupEdits.map((edit) =>
+			formatGroupAboveMoves(text, edit, movedStarts, separatedStarts)
 		),
-		...blockComments.map(({ end, indentation, start }) => {
-			const comment = text.slice(start, end);
-			const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-			const formatted = formatBlockComment(comment, {
-				indentation,
-				keepFirstLine: isBlockOpenerCovered(
-					text,
-					lineStart,
-					context.found,
-					options.endOfLine
-				),
-				printWidth: options.printWidth,
-				tabWidth: options.tabWidth,
-			});
-
-			return {
-				conversions: [],
-				end,
-				start,
-				text:
-					formatted !== undefined &&
-					(!isAtFallThroughPosition(text, end, context.found) ||
-						getFallThroughRecognition(formatted) ===
-							getFallThroughRecognition(comment))
-						? formatted
-						: comment,
-			};
-		}),
+		...blockEdits,
 	]
 		.filter((edit) => edit.text !== text.slice(edit.start, edit.end))
 		.toSorted((a, b) => a.start - b.start);
@@ -433,43 +450,6 @@ function createEdits(
 			? separateMovedComments(text, result, edits)
 			: result;
 	});
-}
-
-/**
- * Checks whether a directive above the block covers its opener.
- */
-function isBlockOpenerCovered(
-	text: string,
-	lineStart: number,
-	found: FoundComments,
-	endOfLine: ParserOptions['endOfLine']
-): boolean {
-	return (
-		isBelowPhysicalSuppression(text, lineStart, endOfLine) ||
-		findDirectiveAbove(text, lineStart, found, isBlockOpenerDirective) !==
-			undefined
-	);
-}
-
-/**
- * Checks whether a comment’s directive can cover the next block opener.
- */
-function isBlockOpenerDirective(comment: string): boolean {
-	const directive = getCommentText(comment);
-
-	// ESLint and Oxlint see the extra marker in `///` and `/**` comments
-	if (/^(?:eslint|oxlint)-/.test(directive)) {
-		const body = comment.startsWith('/*')
-			? comment.slice(2, -2)
-			: comment.slice(2);
-
-		return NEXT_LINE_LINT_PATTERN.test(body);
-	}
-
-	return (
-		NEXT_LINE_DIRECTIVE_PATTERN.test(directive) ||
-		hasTSLintNextLineDirective(comment)
-	);
 }
 
 /**
@@ -592,8 +572,7 @@ function findEditedOffsets(edits: ReadonlyArray<CommentEdit>): {
  */
 function groupComments(
 	text: string,
-	comments: ReadonlyArray<FoundComment>,
-	coverageRanges: ReadonlyArray<TextRange>
+	comments: ReadonlyArray<FoundComment>
 ): FoundComment[][] {
 	const groups: FoundComment[][] = [];
 
@@ -612,56 +591,7 @@ function groupComments(
 		}
 	}
 
-	return coverageRanges.length === 0
-		? groups
-		: groups.flatMap((group) =>
-				splitAtCoverage(text, group, coverageRanges)
-			);
-}
-
-/**
- * Returns the groups that can reflow around covered comments. Adjacent empty
- * comment lines stay in place to keep Markdown paragraphs separate.
- */
-function splitAtCoverage(
-	text: string,
-	group: ReadonlyArray<FoundComment>,
-	ranges: ReadonlyArray<TextRange>
-): FoundComment[][] {
-	const parts: FoundComment[][] = [];
-	const isEmpty = ({ end, start }: FoundComment) =>
-		EMPTY_LINE_PATTERN.test(text.slice(start, end));
-	let start = 0;
-
-	for (let index = 0; index < group.length; index += 1) {
-		const comment = group[index]!;
-
-		if (!overlapsCoverage(ranges, comment.start, comment.end)) {
-			continue;
-		}
-
-		let end = index;
-
-		while (end > start && isEmpty(group[end - 1]!)) {
-			end -= 1;
-		}
-
-		if (end > start) {
-			parts.push(group.slice(start, end));
-		}
-
-		while (index + 1 < group.length && isEmpty(group[index + 1]!)) {
-			index += 1;
-		}
-
-		start = index + 1;
-	}
-
-	if (start < group.length) {
-		parts.push(group.slice(start));
-	}
-
-	return parts;
+	return groups;
 }
 
 /**
@@ -676,29 +606,6 @@ function isAtFallThroughPosition(
 	const nextCodePattern = /\S/g;
 	nextCodePattern.lastIndex = end;
 	return fallThroughOffsets.has(nextCodePattern.exec(text)?.index ?? -1);
-}
-
-/**
- * Identifies which default no-fallthrough rules recognize the raw comment.
- */
-function getFallThroughRecognition(
-	comment: string
-): 'both' | 'eslint' | 'none' {
-	const body = comment.slice(2, comment.startsWith('/*') ? -2 : undefined);
-
-	if (
-		!FALL_THROUGH_PATTERN.test(body) ||
-		ESLINT_DIRECTIVE_PATTERN.test(body.trim())
-	) {
-		return 'none';
-	}
-
-	// Oxlint trims Unicode White_Space, which differs from JavaScript’s trim
-	const oxlintBody = body.replaceAll(
-		/^\p{White_Space}+|(?<!\p{White_Space})\p{White_Space}+$/gu,
-		''
-	);
-	return OXLINT_FALL_THROUGH_PATTERN.test(oxlintBody) ? 'both' : 'eslint';
 }
 
 /**
@@ -732,6 +639,7 @@ function formatGroup(
 ): {
 	conversions: Conversion[];
 	endsWithCoveredEmptyLine?: boolean;
+	protectsFallThrough?: boolean;
 	text: string;
 } {
 	const lines = group.map(({ end, start }) =>
@@ -753,14 +661,13 @@ function formatGroup(
 
 	const literalLines = findLiteralBlockLines(lines, syntax.marker);
 	const lastIndex = lines.length - 1;
-	const endsWithEmptyComment = EMPTY_LINE_PATTERN.test(lines[lastIndex]!);
 	const formattedLines: string[] = [];
 	const keptConfigurations = new Set<number>();
 	let block: string[] = [];
 	let coveredEmptyLine: number | undefined;
+	let protectsFallThrough = false;
 
 	const lineStart = text.lastIndexOf('\n', group[0]!.start - 1) + 1;
-	const isAfterCode = text.slice(lineStart, group[0]!.start).trim() !== '';
 
 	// Converting part of a directive’s list that continues on the next line
 	// would apply only part of the setting, and reflowing could merge its
@@ -789,24 +696,22 @@ function formatGroup(
 
 	// A next-line directive can sit above the group or end up outside the
 	// following block after conversion
-	const directiveAbove = findDirectiveAbove(text, lineStart, found);
-	const above = directiveAbove
-		? text.slice(directiveAbove.start, directiveAbove.end)
-		: '';
-	const isBelowPhysical = isBelowPhysicalSuppression(
-		text,
-		lineStart,
-		options.endOfLine
-	);
-	let isBelowDirective =
-		isBelowPhysical ||
-		NEXT_LINE_DIRECTIVE_PATTERN.test(getCommentText(above)) ||
-		hasJetBrainsDirective(above) ||
-		hasTSLintNextLineDirective(above);
-	const followsSuppression = (index: number): boolean =>
-		index === 0
-			? isBelowPhysical
-			: hasPhysicalNextLineSuppression(lines[index - 1]!);
+	const firstLineCovered =
+		isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
+		findDirectiveAbove(text, lineStart, found) !== undefined;
+	let isBelowDirective = firstLineCovered;
+
+	const isCovered = (index: number): boolean => {
+		if (index === 0) {
+			return firstLineCovered;
+		}
+
+		const previous = lines[index - 1]!;
+		return (
+			isNextLineDirective(previous) ||
+			hasPhysicalNextLineSuppression(previous)
+		);
+	};
 
 	// Conversion requires exactly two leading slashes outside a literal block
 	const canConvertSource = (index: number): boolean => {
@@ -815,7 +720,7 @@ function formatGroup(
 		return (
 			!literalLines.has(index) &&
 			!keptStarts.has(group[index]!.start) &&
-			!followsSuppression(index) &&
+			!isCovered(index) &&
 			canConvertLine(line)
 		);
 	};
@@ -827,51 +732,20 @@ function formatGroup(
 		group[lastIndex]!.end,
 		found
 	);
-	const sourceRecognition = isFallThroughPosition
-		? getFallThroughRecognition(lines[lastIndex]!)
-		: 'none';
 
 	// TypeScript skips only empty lines and `//` lines between a suppression
 	// and the code it covers, so keep later comments in the group as `//`
 	let isAfterSuppression = isBelowSuppression(text, group[0]!.start);
 
-	const isUnsafeFallThroughReflow = (
-		line: string,
-		countSourceLines: () => number
-	): boolean => {
-		const recognition = getFallThroughRecognition(line);
-
-		if (recognition === 'none') {
-			return sourceRecognition !== 'none';
-		}
-
-		if (isAfterSuppression || !canConvertLine(line)) {
-			return !endsWithEmptyComment && recognition !== sourceRecognition;
-		}
-
-		const end =
-			lines.findLastIndex((line) => !EMPTY_LINE_PATTERN.test(line)) + 1;
-		const start = end - countSourceLines();
-
-		return lines
-			.slice(start, end)
-			.some((_, offset) => !canConvertSource(start + offset));
-	};
-
 	const convert = (commentText: string, start: number) => {
-		// Prettier keeps a block comment on the line of the code it follows, so
-		// a converted directive after code starts a line of its own
-		if (isAfterCode && formattedLines.length === 0) {
-			formattedLines.push('');
-		}
-
 		conversions.push({
 			isTrailing: false,
 			line: formattedLines.length,
 			start,
 		});
-		formattedLines.push(`/* ${commentText} */`);
-		isBelowDirective = NEXT_LINE_DIRECTIVE_PATTERN.test(commentText);
+		const comment = `/* ${commentText} */`;
+		formattedLines.push(comment);
+		isBelowDirective = isNextLineDirective(comment);
 	};
 
 	const shouldKeepEmptyAfter = (index: number): boolean => {
@@ -880,8 +754,7 @@ function formatGroup(
 		return (
 			conversions.at(-1)?.line === index ||
 			hasPhysicalNextLineSuppression(line) ||
-			hasJetBrainsDirective(line) ||
-			hasTSLintNextLineDirective(line) ||
+			isNextLineDirective(line) ||
 			syntax.isDirective(line.replace(/^\/+[ \t]*/, ''))
 		);
 	};
@@ -897,14 +770,30 @@ function formatGroup(
 		}
 
 		if (block.some((line) => !EMPTY_LINE_PATTERN.test(line))) {
+			const lastProseIndex = block.findLastIndex(
+				(line) => !EMPTY_LINE_PATTERN.test(line)
+			);
+			const endsWithSplitPhrase =
+				canEndWithFallThrough &&
+				hasSplitFallThroughPhrase(
+					block[lastProseIndex - 1] ?? '',
+					block[lastProseIndex]!
+				);
+			const keepsLastLine =
+				canEndWithFallThrough &&
+				hasFallThroughPhrase(block[lastProseIndex]!);
+			protectsFallThrough ||= endsWithSplitPhrase || keepsLastLine;
 			const blockSyntax: typeof syntax =
-				isBelowDirective || keptConfigurations.size > 0
+				isBelowDirective ||
+				keptConfigurations.size > 0 ||
+				canEndWithFallThrough
 					? {
 							...syntax,
 							// The directive above covers the first line
 							isLineKept: (texts, index, lines) =>
 								(isBelowDirective && index === 0) ||
 								keptConfigurations.has(index) ||
+								(keepsLastLine && index === lastProseIndex) ||
 								syntax.isLineKept(texts, index, lines),
 						}
 					: syntax;
@@ -919,7 +808,13 @@ function formatGroup(
 						tabWidth: options.tabWidth,
 					},
 					canEndWithFallThrough
-						? isUnsafeFallThroughReflow
+						? (line) => {
+								const protectsParagraph =
+									endsWithSplitPhrase ||
+									hasFallThroughMarker(line);
+								protectsFallThrough ||= protectsParagraph;
+								return protectsParagraph;
+							}
 						: undefined
 				)
 			);
@@ -932,8 +827,7 @@ function formatGroup(
 		if (
 			EMPTY_LINE_PATTERN.test(block.at(-1) ?? '') &&
 			(shouldKeepEmptyAfter(formattedLines.length - 1) ||
-				(canEndWithFallThrough &&
-					getFallThroughRecognition(lastLine) !== 'none'))
+				(canEndWithFallThrough && hasFallThroughMarker(lastLine)))
 		) {
 			formattedLines.push('//');
 		}
@@ -951,7 +845,7 @@ function formatGroup(
 		const isFallThrough =
 			isFallThroughPosition &&
 			index === lastIndex &&
-			getFallThroughRecognition(line) !== 'none';
+			EXACT_FALL_THROUGH_PATTERN.test(commentText);
 
 		if (
 			!isAfterSuppression &&
@@ -983,40 +877,11 @@ function formatGroup(
 		...lines.slice(keptIndex === -1 ? lines.length : keptIndex)
 	);
 
-	// Joining lines can turn the last one into a fall-through comment
-	const lastLine = formattedLines.at(-1) ?? '';
-	const lastText = lastLine.replace(/^\/\/[ \t]*/, '');
-
-	if (
-		keptIndex === -1 &&
-		isFallThroughPosition &&
-		!isAfterSuppression &&
-		!endsWithEmptyComment &&
-		canConvertSource(lastIndex) &&
-		canConvertLine(lastLine) &&
-		getFallThroughRecognition(lastLine) !== 'none'
-	) {
-		formattedLines.pop();
-
-		// The converted comment ends the line-comment group. Drop an empty
-		// separator that the prefix group would remove on the next pass
-		const separatorIndex = formattedLines.length - 1;
-
-		if (
-			EMPTY_LINE_PATTERN.test(formattedLines[separatorIndex] ?? '') &&
-			separatorIndex !== coveredEmptyLine &&
-			!shouldKeepEmptyAfter(separatorIndex - 1)
-		) {
-			formattedLines.pop();
-		}
-
-		convert(lastText, group[lastIndex]!.start);
-	}
-
 	return {
 		conversions,
 		endsWithCoveredEmptyLine:
 			coveredEmptyLine === formattedLines.length - 1,
+		protectsFallThrough,
 		// Removing every line would leave a blank line in place of the comments
 		text: (formattedLines.length > 0 ? formattedLines : ['//']).join('\n'),
 	};
