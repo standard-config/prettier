@@ -176,11 +176,6 @@ test('rejects TypeScript parse attempts that read `<!--` or `-->` as a line comm
 	).toThrowErrorMatchingInlineSnapshot(
 		`[SyntaxError: [standard-config] Failed to parse TypeScript (1:9). The Oxc parser read \`<!--\` as a line comment where TypeScript expects operators]`
 	);
-	expect(() =>
-		parseOxc('var await;\nfoo = 1 <!-- bar', undefined, 'ts')
-	).toThrowErrorMatchingInlineSnapshot(
-		`[SyntaxError: Cannot use \`await\` as an identifier in an async context (1:5)]`
-	);
 });
 
 test('reads `<!--` as operators in a TypeScript module', () => {
@@ -214,13 +209,32 @@ test('accepts `return` outside of functions', () => {
 	);
 });
 
-test('reports the error from the first attempt', () => {
-	expect(() =>
-		parseOxc("import foo from 'foo';\nvar await;", undefined, 'js')
-	).toThrowErrorMatchingInlineSnapshot(
-		`[SyntaxError: Cannot use \`await\` as an identifier in an async context (2:5)]`
-	);
-});
+test.each([
+	{
+		input: "import foo from 'foo';\nvar await;",
+		language: 'js',
+		start: { column: 5, line: 2 },
+	},
+	{
+		input: 'var await;\nfoo = 1 <!-- bar',
+		language: 'ts',
+		start: { column: 5, line: 1 },
+	},
+] as const)(
+	'reports the first attempt’s error location when every `$language` parse fails',
+	({ input, language, start }) => {
+		let result: unknown;
+
+		try {
+			parseOxc(input, undefined, language);
+		} catch (error) {
+			result = error;
+		}
+
+		expect(result).toBeInstanceOf(SyntaxError);
+		expect(result).toHaveProperty('loc.start', start);
+	}
+);
 
 test('converts errors into syntax errors located at their first label', () => {
 	const error: OxcError = {

@@ -126,12 +126,16 @@ function preserveCobaltFenceEnd(text: string): Doc {
 		return text;
 	}
 
+	let end = text.length;
+
+	// A `/\n+$/` search can rescan long runs of newlines before the marker
+	while (text[end - 1] === '\n') {
+		end--;
+	}
+
 	// Markdown trims spaces before the hard line that ends a fence. A literal
 	// line preserves the space after the Cobalt marker
-	return [
-		text.replace(/\n+$/, ''),
-		doc.builders.literallineWithoutBreakParent,
-	];
+	return [text.slice(0, end), doc.builders.literallineWithoutBreakParent];
 }
 
 /**

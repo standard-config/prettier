@@ -16,6 +16,7 @@
 ## General
 
 - **Navigation:** Consult the relevant sections of `.agents/PROJECT.md`.
+- **Upstream bugs** that reproduce with a dependency alone belong with its maintainers. Do not add local workarounds for them. If a dependency breaks a project requirement, tell the user which requirement it breaks and identify a compatible version when one is known. Defer upgrades that introduce such a failure and preserve existing test expectations. Remove an existing workaround once every supported version includes the upstream fix. Fix defects introduced by this config or its plugins here.
 - **Durable knowledge:** Add project knowledge to `.agents/PROJECT.md` only when its absence would likely cause a wrong future decision or substantial repeated investigation. Capture non-obvious constraints and rationale not already clear from canonical configuration, instructions, or source. Don’t record optimization recaps, routine implementation details, or workflow summaries. Prefer updating existing material over adding another explanation. If the task doesn’t permit the edit, report deferred documentation work only if it meets this threshold.
 
 ## Compatibility

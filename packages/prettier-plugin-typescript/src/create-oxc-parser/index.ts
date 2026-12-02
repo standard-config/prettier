@@ -10,7 +10,6 @@ import parseOxc from '../parse-oxc/index.ts';
 const { hasIgnorePragma, hasPragma, locEnd, locStart } = babelParsers.babel;
 
 const FLOW_PRAGMA_PATTERN = /@(?:no)?flow\b/;
-const TYPESCRIPT_CLASS_MODIFIER_PATTERN = /\b(?:abstract|declare)\b/;
 
 /**
  * Pairs Prettier’s `estree` printer with Oxc for JavaScript or TypeScript.
@@ -65,22 +64,18 @@ function isFlowFile(text: string, filepath: string | undefined): boolean {
 }
 
 /**
- * Checks whether printing JavaScript with Oxc’s tree could drop a class
- * modifier or attach comments differently from Babel.
+ * Checks for comments Prettier may attach differently with Oxc and Babel.
  */
 function needsBabel(
 	text: string,
 	program: OxcNode,
 	comments: ReadonlyArray<Comment>
 ): boolean {
-	const mayDropModifier =
-		text.includes('@') && TYPESCRIPT_CLASS_MODIFIER_PATTERN.test(text);
-	const pending = [program];
-
-	if (!mayDropModifier && comments.length === 0) {
+	if (comments.length === 0) {
 		return false;
 	}
 
+	const pending = [program];
 	const hasComment = (start: number, end: number) =>
 		comments.some(
 			(comment) => comment.start >= start && comment.start < end
@@ -88,10 +83,6 @@ function needsBabel(
 
 	while (pending.length > 0) {
 		const node = pending.pop()!;
-
-		if (mayDropModifier && hasUnprintedClassModifier(text, node)) {
-			return true;
-		}
 
 		// A comment before the star attaches to Babel’s namespace specifier
 		if (
@@ -147,26 +138,4 @@ function needsBabel(
 	}
 
 	return false;
-}
-
-/**
- * Checks for a modifier after the last class decorator that Oxc accepts in JSX
- * mode but omits from its JavaScript tree.
- */
-function hasUnprintedClassModifier(text: string, node: OxcNode): boolean {
-	if (node.type !== 'ClassDeclaration' && node.type !== 'ClassExpression') {
-		return false;
-	}
-
-	const lastDecorator = (node.decorators as OxcNode[]).at(-1);
-
-	if (!lastDecorator) {
-		return false;
-	}
-
-	const start = util.getNextNonSpaceNonCommentCharacterIndex(
-		text,
-		lastDecorator.end
-	);
-	return start !== false && /^(?:abstract|declare)\b/.test(text.slice(start));
 }
