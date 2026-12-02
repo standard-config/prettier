@@ -26,27 +26,13 @@ const COVERAGE_NEXT_LINE_PATTERN =
 	/^(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:else|if|next)\b/;
 const ESLINT_DIRECTIVE_PATTERN =
 	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
-const FLOW_HEADER_TOKEN_PATTERN =
-	/\s*(?:(?<comment>\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)|^#![^\n\r]*|"(?:\\[\s\S]|[^"\\\n\r])*"|'(?:\\[\s\S]|[^'\\\n\r])*'|;)/gy;
-
-// Flow splits each docblock comment at ASCII whitespace, backslashes, slashes,
-// and asterisks before checking the pragma and its next token
+// Flow accepts spaces, tabs, and line breaks around a pragma, as well as
+// slashes, backslashes, and asterisks
 const FLOW_PRAGMA_PATTERN =
 	/(?:^|[ \t\r\n\\*/])@(?:no)?flow(?=$|[ \t\r\n\\*/])/;
-const JSHINT_BLOCK_LABEL_PATTERN =
-	/^(?:exported|globals?|jslint|members?)(?=[ \t\n])/;
-const JSHINT_LABEL_PATTERN = /^jshint(?:\.unstable)?(?=[ \t\n])/;
-// JSHint uses the first value after a colon in each comma-separated option
-const JSHINT_LINE_OPTION_PATTERN =
-	/(?:^|,)\s*ignore\s*:\s*line(?=\s*(?:[,:]|$))/;
 const NEXT_LINE_LINT_PATTERN =
 	/^(?:\s*eslint-disable-next-line(?=\s|$)|\p{White_Space}*(?:eslint|oxlint)-disable-next-line(?=\p{White_Space}|$))/u;
-const SAME_LINE_LINT_PATTERN =
-	/^\s*(?:(?:eslint|oxlint)-disable-line\b|tslint:(?:disable|enable)-line(?=:\s*\S|\s|$))/;
-const TSLINT_DIRECTIVE_PATTERN =
-	/^\/\/\s*tslint:(?:disable|enable)(?:-(?:line|next-line))?(?=:\s*\S|\s|$)/;
-const TSLINT_NEXT_LINE_PATTERN =
-	/^\s*tslint:(?:disable|enable)-next-line(?=:\s*\S|\s|$)/;
+const SAME_LINE_LINT_PATTERN = /^\s*(?:eslint|oxlint)-disable-line\b/;
 const TYPESCRIPT_LINE_SUPPRESSION_PATTERN =
 	/^\/\/\/?\s*@ts-(?:expect-error|ignore)/;
 const UNSAFE_LINE_START_PATTERN = /^(?:[#@]|c8|eslint|istanbul|pragma:|v8)$/;
@@ -61,11 +47,8 @@ export default function createCommentSyntax(): CommentSyntax {
 			hasFlowPragma(line) ||
 			hasLineSuppression(line) ||
 			hasEditorModeline(line) ||
-			hasJetBrainsDirective(line) ||
-			hasJSHintConfiguration(line) ||
 			hasReactRefreshReset(line) ||
 			hasSameLineLintDirective(line) ||
-			hasTSLintDirective(line) ||
 			hasTypeScriptLineSuppression(line),
 		// Bundlers keep `//!` comments and those that mention `@license` or
 		// `@preserve` as legal comments
@@ -114,11 +97,8 @@ export default function createCommentSyntax(): CommentSyntax {
 					hasFlowPragma(line.trimEnd()) ||
 					hasLineSuppression(line) ||
 					hasEditorModeline(line) ||
-					hasJetBrainsDirective(line) ||
-					hasJSHintConfiguration(line) ||
 					hasReactRefreshReset(line) ||
 					hasSameLineLintDirective(line) ||
-					hasTSLintDirective(line) ||
 					hasTypeScriptLineSuppression(line) ||
 					LINE_DIRECTIVE_PATTERN.test(line.replace(/^\/+[ \t]*/, ''))
 			),
@@ -171,40 +151,6 @@ export function hasSplitFallThroughPhrase(
 }
 
 /**
- * Locates Flow mode pragmas in the first run of header comments. Token
- * positions include preceding strings, semicolons, and the shebang.
- */
-export function getFlowPragmaHeader(text: string): {
-	end: number;
-	positions: number[];
-} {
-	const positions: number[] = [];
-	let end = 0;
-	let inComments = false;
-	let position = 0;
-
-	for (const match of text.matchAll(FLOW_HEADER_TOKEN_PATTERN)) {
-		const { comment } = match.groups!;
-		position += 1;
-
-		if (comment === undefined) {
-			if (inComments) {
-				break;
-			}
-		} else {
-			inComments = true;
-
-			if (hasFlowPragma(comment)) {
-				positions.push(position);
-				end = match.index + match[0].length;
-			}
-		}
-	}
-
-	return { end, positions };
-}
-
-/**
  * Returns a comment’s text without its markers.
  */
 export function getCommentText(comment: string): string {
@@ -232,8 +178,6 @@ export function isNextLineDirective(comment: string): boolean {
 
 	return (
 		NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
-		hasJetBrainsDirective(comment) ||
-		hasTSLintNextLineDirective(comment) ||
 		(isBlock
 			? TYPESCRIPT_SUPPRESSION_PATTERN.test(
 					body
@@ -242,22 +186,6 @@ export function isNextLineDirective(comment: string): boolean {
 						.replace(/^[ \t*]*/, '')
 				)
 			: hasTypeScriptLineSuppression(comment))
-	);
-}
-
-/**
- * Checks whether a line comment enables or disables TSLint rules.
- */
-export function hasTSLintDirective(comment: string): boolean {
-	return TSLINT_DIRECTIVE_PATTERN.test(comment);
-}
-
-/**
- * Checks for a TSLint next-line directive in a line or block comment.
- */
-export function hasTSLintNextLineDirective(comment: string): boolean {
-	return TSLINT_NEXT_LINE_PATTERN.test(
-		comment.slice(2, comment.startsWith('/*') ? -2 : undefined)
 	);
 }
 
@@ -273,85 +201,6 @@ export function hasTypeScriptLineSuppression(comment: string): boolean {
  */
 export function hasReactRefreshReset(text: string): boolean {
 	return text.includes('@refresh reset');
-}
-
-/**
- * Checks the raw line comment for an inspection suppression read by JetBrains.
- */
-export function hasJetBrainsInspectionSuppression(comment: string): boolean {
-	return /^\/\/(?:file:)?\s*noinspection\s+[\w.-]+/.test(comment);
-}
-
-/**
- * Checks whether a raw JetBrains suppression or injection starts a comment.
- * IntelliLang reads the trimmed line or block comment body before its options.
- */
-export function hasJetBrainsDirective(comment: string): boolean {
-	return (
-		hasJetBrainsInspectionSuppression(comment) ||
-		(/^(?:\/\/|\/\*)/.test(comment) &&
-			/^\s*language=(?:"[^"\n]+"|[^\s"])/.test(
-				comment.slice(2, comment.startsWith('/*') ? -2 : undefined)
-			))
-	);
-}
-
-/**
- * Reads a JSHint configuration label and its payload. JSHint expects a space
- * after the label once it normalizes tabs and block comment line breaks.
- */
-function getJSHintConfiguration(
-	comment: string
-): { label: string; payload: string } | undefined {
-	const isBlock = comment.startsWith('/*');
-	const body = comment.slice(2, isBlock ? -2 : undefined).trimStart();
-	const label =
-		JSHINT_LABEL_PATTERN.exec(body)?.[0] ??
-		(isBlock ? JSHINT_BLOCK_LABEL_PATTERN.exec(body)?.[0] : undefined);
-
-	return label === undefined
-		? undefined
-		: { label, payload: body.slice(label.length).trim() };
-}
-
-/**
- * Checks whether JSHint recognizes a configuration label in the raw comment.
- */
-export function hasJSHintConfiguration(comment: string): boolean {
-	return getJSHintConfiguration(comment) !== undefined;
-}
-
-/**
- * Checks whether a conversion preserves the configuration JSHint reads.
- */
-export function preservesJSHintConfiguration(
-	line: string,
-	block: string
-): boolean {
-	const before = getJSHintConfiguration(line);
-	const after = getJSHintConfiguration(block);
-
-	// The ESLint configuration conversions deliberately activate shared
-	// block-only labels such as `globals`
-	return (
-		(before?.label === after?.label &&
-			before?.payload === after?.payload) ||
-		(before === undefined &&
-			CONFIGURATION_COMMENT_PATTERN.test(line.replace(/^\/\/[ \t]*/, '')))
-	);
-}
-
-/**
- * Checks whether a comment asks JSHint to ignore diagnostics on its line.
- */
-function hasJSHintLineDirective(comment: string): boolean {
-	const configuration = getJSHintConfiguration(comment);
-
-	return (
-		(configuration?.label === 'jshint' ||
-			configuration?.label === 'jslint') &&
-		JSHINT_LINE_OPTION_PATTERN.test(configuration.payload)
-	);
 }
 
 /**
@@ -371,11 +220,7 @@ export function hasLineSuppression(comment: string): boolean {
 export function hasSameLineLintDirective(comment: string): boolean {
 	const body = comment.slice(2, comment.startsWith('/*') ? -2 : undefined);
 
-	return (
-		SAME_LINE_LINT_PATTERN.test(body) ||
-		hasJSHintLineDirective(comment) ||
-		hasSonarMarker(body)
-	);
+	return SAME_LINE_LINT_PATTERN.test(body) || hasSonarMarker(body);
 }
 
 /**

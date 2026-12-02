@@ -5,10 +5,7 @@ import {
 	SUPPRESSION_PATTERN,
 } from '@standard-config/utilities/constants';
 import createMarkPrefix from '@standard-config/utilities/create-mark-prefix';
-import {
-	createVimModelineGuard,
-	hasEditorModeline,
-} from '@standard-config/utilities/editor-directives';
+import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import {
 	hasCSpellDirective,
 	hasPhysicalLineSuppression,
@@ -174,7 +171,6 @@ export default async function moveTrailingComments(
 	}
 
 	const markPrefix = createMarkPrefix(lines.join('\n'), MARK_PREFIX);
-	const preservesModelines = createVimModelineGuard(text);
 	let codePromise: Promise<string | undefined> | undefined;
 
 	// Returns the text with the moves applied, or `undefined` when they can’t
@@ -251,10 +247,7 @@ export default async function moveTrailingComments(
 			options
 		);
 
-		if (
-			remainingTrailing.size > trailing.size - safeMoves.length ||
-			preservesModelines?.(result) === false
-		) {
+		if (remainingTrailing.size > trailing.size - safeMoves.length) {
 			return undefined;
 		}
 

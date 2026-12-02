@@ -78,6 +78,10 @@ The plugin checks for continued rule or name lists when another `//` comment fol
 
 Before the next `case` or `default`, an eligible `//` comment can convert when its entire text is `fall` or `falls` followed by `through`, with at most one whitespace character between the words. The match is case-insensitive. The same conversion applies just inside the closing brace when a block forms the whole preceding clause. A covered marker keeps its original form, and a marker split between `// falls` and `// through` stays on separate lines. ESLint and Oxlint check the last comment at these positions. The plugin guards against moving a trailing comment or removing an empty `//` when doing so would change which marker is last. See the [ESLint matcher](https://github.com/eslint/eslint/blob/v10.14.0/lib/rules/no-fallthrough.js) and the [Oxlint matcher](https://github.com/oxc-project/oxc/blob/oxlint_v1.95.0/crates/oxc_linter/src/rules/eslint/no_fallthrough.rs#L436-L451).
 
+### Editor Modelines
+
+The shell and TypeScript plugins skip [recognized Emacs and Vim modelines](../packages/utilities/src/editor-directives/index.ts) when wrapping or moving comments. The underlying printer can still place a trailing comment on another line. The plugins accept two effects of line placement. Adding a blank line after a shebang moves an Emacs `-*-` modeline from the second line to the third, where Emacs ignores it. Changing the number of lines around Vim modelines can change which settings Vim reads or the order it applies them in. Emacs file-local variable blocks receive ordinary comment formatting.
+
 ### Formatting Stability
 
 An empty `//` can be the line a suppression covers. Removing it while moving a trailing comment or converting a directive can put a different comment under that suppression. The [**Comment reflow tests**](../AGENTS.md#plugins) check placement on the first pass because formatting the result again can leave the suppression on the wrong target.
@@ -112,12 +116,8 @@ Flux requires the same directive sentinel on every line of a triple-quoted value
 
 The TypeScript plugin accepts these limitations.
 
+- A comment containing a standalone `@flow` or `@noflow` token stays as written, wherever the comment appears. Reflow can change how many header comments precede the pragma, moving it into or out of the range [Flow scans for it](https://flow.org/en/docs/config/options/#toc-max-header-tokens).
 - Comments in indented embeds, such as code blocks in Markdown list items, are measured from column 0 of the embedded code. The surrounding indentation can make the final lines exceed the requested print width.
 - In the body of a doc comment, a line containing `|` outside code spans and inline tags counts as a Markdown table row. Prose on that line stays as written. A block tag’s opening line follows the tag’s own formatting rules, so the description after `@param {string | number}` can wrap.
+- JetBrains inspection and language injection comments, JSHint directives, and TSLint directives receive ordinary comment formatting.
 - When Prettier inserts `@format` into an existing docblock with `insertPragma`, the plugin defers its comment edits for that run. On the next run, comments outside the docblock can wrap, move, or convert. The docblock’s prose stays as printed.
-
-### Vim Modelines
-
-Vim scans the first `modelines` lines from the top, then the remaining lines in its bottom window from the end. The shell and TypeScript plugins preserve which settings Vim reads and their order for every positive window size. With two modelines at the end of a file, an earlier comment may stay long because wrapping it could reverse the order of the two lines. Vim exposes that order through the [`OptionSet` event](https://vimhelp.org/autocmd.txt.html#OptionSet).
-
-Vim also reads modeline prefixes in ordinary prose. Moving `For ex: one setting.` into the scan window can produce an unknown-option error. A line ending in `For ex:` supplies no option, so its position leaves earlier comments free to wrap. See [Vim’s modeline syntax](https://vimhelp.org/options.txt.html#modeline).

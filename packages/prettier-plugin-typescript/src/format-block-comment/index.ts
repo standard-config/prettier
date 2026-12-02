@@ -2,10 +2,7 @@ import type {
 	CommentBlockOptions,
 	CommentSyntax,
 } from '@standard-config/utilities/types';
-import {
-	hasEditorModeline,
-	hasEmacsLocalVariables,
-} from '@standard-config/utilities/editor-directives';
+import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import formatCommentBlock, {
 	fillCommentText,
 	findLiteralBlockLines,
@@ -30,8 +27,6 @@ import {
 } from '../constants/index.ts';
 import {
 	hasFlowPragma,
-	hasJetBrainsDirective,
-	hasJSHintConfiguration,
 	hasLineSensitiveMarker,
 	hasReactRefreshReset,
 	hasSonarMarker,
@@ -113,14 +108,9 @@ const NAMED_TAGS = new Set([
 	'typedef',
 ]);
 
-// Reflowing can stop Babel, Flow, Jest, Prettier, or Vitest from recognizing
-// these pragmas
+// Reflow can hide these pragmas from Babel, Jest, Prettier, or Vitest
 const PRAGMA_PATTERN =
-	/^@(?:flow|format|jest-environment|jsx(?:Frag|ImportSource|Runtime)?|noflow|noformat|noprettier|prettier|vitest-environment)\b/;
-
-// Deno and TSLint read the directive from the raw comment body
-const RAW_LINT_DIRECTIVE_PATTERN =
-	/^\s*(?:deno-lint-ignore(?=\s|$)|tslint:(?:disable|enable)(?:-(?:line|next-line))?(?=[:\s]|$))/;
+	/^@(?:format|jest-environment|jsx(?:Frag|ImportSource|Runtime)?|noformat|noprettier|prettier|vitest-environment)\b/;
 
 // ESLint rule settings can span several lines in a block comment
 const RULE_SETTING_PATTERN = /^eslint(?=[ \t]|$)/;
@@ -163,9 +153,7 @@ export default function formatBlockComment(
 		/@(?:license|preserve)\b/.test(comment) ||
 		/^[ \t]*[*/]*\s*@ts-(?:expect-error|ignore)/.test(lastLine) ||
 		commentLines.some(hasEditorModeline) ||
-		hasEmacsLocalVariables(commentLines) ||
 		hasFlowPragma(comment) ||
-		hasJetBrainsDirective(comment) ||
 		hasReactRefreshReset(comment) ||
 		commentLines.some(
 			(line) =>
@@ -191,8 +179,7 @@ export default function formatBlockComment(
 		hasSonarMarker(rawContent) ||
 		hasPhysicalLineSuppression(firstLine) ||
 		rawContent.trim() === 'prettier-ignore' ||
-		RAW_LINT_DIRECTIVE_PATTERN.test(rawContent) ||
-		hasJSHintConfiguration(comment) ||
+		/^\s*deno-lint-ignore(?=\s|$)/.test(rawContent) ||
 		COVERAGE_HINT_PATTERN.test(openerContent) ||
 		V8_NEXT_OPENER_PATTERN.test(comment) ||
 		(BLOCK_DIRECTIVE_PATTERN.test(firstContent) &&

@@ -27,15 +27,11 @@ import createCommentSyntax, {
 	hasFallThroughMarker,
 	hasFallThroughPhrase,
 	hasFlowPragma,
-	hasJetBrainsDirective,
-	hasJSHintConfiguration,
 	hasLineSensitiveMarker,
 	hasReactRefreshReset,
 	hasSameLineLintDirective,
 	hasSonarMarker,
-	hasTSLintDirective,
 	isNextLineDirective,
-	preservesJSHintConfiguration,
 } from '../create-comment-syntax/index.ts';
 
 type MoveContext = {
@@ -52,7 +48,6 @@ type MoveContext = {
 	 * Start offsets of comments that must stay last at a switch boundary.
 	 */
 	protectedComments: ReadonlySet<number>;
-	startOffset?: number;
 };
 
 /**
@@ -65,20 +60,12 @@ export default function moveTrailingComments(
 	text: string,
 	found: FoundComments,
 	options: ParserOptions,
-	{
-		indentations,
-		keptStarts,
-		protectedComments,
-		startOffset = 0,
-	}: MoveContext
+	{ indentations, keptStarts, protectedComments }: MoveContext
 ): CommentEdit[] {
 	const { blockCommentRanges, comments, fallThroughOffsets, textRanges } =
 		found;
 	const edits: CommentEdit[] = [];
 	const syntax = createCommentSyntax();
-	const jetBrainsDirectives = getAllComments(found).filter(({ end, start }) =>
-		hasJetBrainsDirective(text.slice(start, end))
-	);
 
 	const movedTargets = new Set<number>();
 	const movedSources = new Set<number>();
@@ -94,13 +81,11 @@ export default function moveTrailingComments(
 		// CSpell can read trailing comment text as part of an earlier setting
 		if (
 			!comment.isTrailing ||
-			lineStart < startOffset ||
 			code.trim() === '' ||
 			!commentText.startsWith('//') ||
 			hasCSpellDirective(line) ||
 			hasEditorModeline(line) ||
 			hasFlowPragma(commentText) ||
-			hasJetBrainsDirective(commentText) ||
 			hasPhysicalLineSuppression(commentText) ||
 			hasPhysicalLineSuppression(line) ||
 			hasSonarMarker(commentText.slice(2)) ||
@@ -146,7 +131,6 @@ export default function moveTrailingComments(
 				!continuesBelow &&
 				!directive.includes('*/') &&
 				!hasCSpellDirective(code + block) &&
-				preservesJSHintConfiguration(commentText, block) &&
 				hasSameLineLintDirective(block) ===
 					hasSameLineLintDirective(commentText)
 			) {
@@ -167,11 +151,9 @@ export default function moveTrailingComments(
 		// don’t handle them. An unfinished rule setting can continue below
 		if (
 			directive === '' ||
-			hasJSHintConfiguration(commentText) ||
 			hasLineSensitiveMarker(commentText) ||
 			hasReactRefreshReset(commentText) ||
 			hasSameLineLintDirective(commentText) ||
-			hasTSLintDirective(commentText) ||
 			LINE_DIRECTIVE_PATTERN.test(directive) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(directive) ||
 			TYPESCRIPT_DIRECTIVE_PATTERN.test(directive) ||
@@ -217,7 +199,6 @@ export default function moveTrailingComments(
 		// the rule. Moving another comment there could hide an existing
 		// fall-through comment
 		if (
-			targetLineStart < startOffset ||
 			isInsideText(targetCodeStart, textRanges) ||
 			isBelowPhysicalSuppression(
 				text,
@@ -225,11 +206,6 @@ export default function moveTrailingComments(
 				options.endOfLine
 			) ||
 			findDirectiveAbove(text, targetLineStart, found) !== undefined ||
-			jetBrainsDirectives.some(
-				({ end }) =>
-					end <= targetCodeStart &&
-					text.slice(end, targetCodeStart).trim() === ''
-			) ||
 			blockCommentRanges.some(
 				({ end, start }) =>
 					start >= targetCodeStart &&

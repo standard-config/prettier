@@ -104,21 +104,6 @@ test('finds `//` comments that follow code', async () => {
 	).resolves.toStrictEqual([['', '// baz', true]]);
 });
 
-test('recognizes JSHint’s `jslint` label only in block comments', async () => {
-	const text =
-		'foo(); // jslint ignore:line\nbar(); /* jslint ignore:line */\n';
-	const { lineEndComments } = await findComments(
-		text,
-		'babel',
-		await getParserOptions(text)
-	);
-
-	expect([...lineEndComments.values()]).toStrictEqual([
-		{ hasSameLineSuppression: false, prefix: 'foo();' },
-		{ hasSameLineSuppression: true, prefix: 'bar();' },
-	]);
-});
-
 test('finds the ranges of JSX elements, JSX text, strings, template text, and block comments', async () => {
 	/* oxlint-disable-next-line no-template-curly-in-string */
 	const text = "foo('bar', `baz${qux}`, <a>quux</a>);\n/* corge */\n";

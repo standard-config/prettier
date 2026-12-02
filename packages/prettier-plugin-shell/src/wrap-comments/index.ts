@@ -1,11 +1,5 @@
 import type { ParserOptions } from 'prettier';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
-import {
-	createVimModelineGuard,
-	hasEmacsLocalVariables,
-	keepVimModelineChanges,
-	splitVimModelineReflow,
-} from '@standard-config/utilities/editor-directives';
 import formatCommentBlock from '@standard-config/utilities/format-comment-block';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { LEADING_TRIVIA_LINE_PATTERN } from '../constants/index.ts';
@@ -17,8 +11,6 @@ import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.t
 import { getLoadLevelerContinuationLines } from '../preserve-loadleveler-continuations/index.ts';
 
 const EMPTY_COMMENT_PATTERN = /^#[ \t]*$/;
-
-type Reflow = { end: number; start: number; text: string };
 
 /**
  * Wraps comments on their own lines using the print width as a target.
@@ -42,8 +34,8 @@ export default async function wrapComments(
 		(line) => !LEADING_TRIVIA_LINE_PATTERN.test(line)
 	);
 	const leadingEnd = firstCodeIndex === -1 ? lines.length : firstCodeIndex;
-	const reflows: Reflow[] = [];
-	const preservesModelines = createVimModelineGuard(text);
+	const parts: string[] = [];
+	let offset = 0;
 	const lineStarts = [0];
 
 	for (const line of lines) {
@@ -79,10 +71,6 @@ export default async function wrapComments(
 		}
 
 		const syntax = createCommentSyntax(isLeading);
-
-		if (hasEmacsLocalVariables(block)) {
-			continue;
-		}
 
 		const formattedBlock = formatCommentBlock(block, {
 			indentation,
@@ -136,48 +124,17 @@ export default async function wrapComments(
 			formattedBlock.push('#');
 		}
 
-		const offset = lineStarts[start]!;
 		const end = Math.min(lineStarts[index]!, text.length);
 		const output =
 			formattedBlock.map((line) => indentation + line).join('\n') +
 			(formattedBlock.length > 0 && index < lines.length ? '\n' : '');
 
-		if (preservesModelines) {
-			for (const part of splitVimModelineReflow(
-				text.slice(offset, end),
-				output
-			)) {
-				reflows.push({
-					end: offset + part.end,
-					start: offset + part.start,
-					text: part.text,
-				});
-			}
-		} else {
-			reflows.push({ end, start: offset, text: output });
-		}
+		parts.push(text.slice(offset, lineStarts[start]), output);
+		offset = end;
 	}
 
-	const applyReflows = (changes: ReadonlyArray<Reflow>): string => {
-		let offset = 0;
-		const parts: string[] = [];
-
-		for (const change of changes) {
-			parts.push(text.slice(offset, change.start), change.text);
-			offset = change.end;
-		}
-
-		parts.push(text.slice(offset));
-		return parts.join('');
-	};
-
-	const safeReflows = preservesModelines
-		? await keepVimModelineChanges(reflows, (changes) =>
-				preservesModelines(applyReflows(changes))
-			)
-		: reflows;
-
-	return applyReflows(safeReflows);
+	parts.push(text.slice(offset));
+	return parts.join('');
 }
 
 /**

@@ -7,14 +7,7 @@ import type {
 	PluginOptions,
 	TextEdit,
 } from '../types/index.d.ts';
-import {
-	createVimModelineGuard,
-	hasEditorModeline,
-	hasEffectfulVimModeline,
-	hasEmacsLocalVariables,
-	keepVimModelineChanges,
-	splitVimModelineReflow,
-} from '@standard-config/utilities/editor-directives';
+import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import formatCommentBlock, {
 	findLiteralBlockLines,
 } from '@standard-config/utilities/format-comment-block';
@@ -29,17 +22,14 @@ import {
 	EXACT_FALL_THROUGH_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
-	getFlowPragmaHeader,
 	hasFallThroughMarker,
 	hasFallThroughPhrase,
 	hasFlowPragma,
-	hasJetBrainsDirective,
 	hasLineSuppression,
 	hasSameLineLintDirective,
 	hasSplitFallThroughPhrase,
 	hasTypeScriptLineSuppression,
 	isNextLineDirective,
-	preservesJSHintConfiguration,
 } from '../create-comment-syntax/index.ts';
 import findComments, { formatCode } from '../find-comments/index.ts';
 import formatBlockComment from '../format-block-comment/index.ts';
@@ -91,7 +81,6 @@ export default async function wrapComments(
 	// lines after a CSpell suppression. Reflow uses the printed positions
 	if (
 		found.hasRelocatedLineComment ||
-		hasEffectfulVimModeline(text) ||
 		((options as PluginOptions).tsCommentWrap !== 'full-line' &&
 			found.hasRewrittenLines) ||
 		(options.endOfLine !== 'crlf' && hasUnnormalizedCSpellGap(text))
@@ -111,68 +100,19 @@ export default async function wrapComments(
 		text.startsWith('//', start)
 	);
 	const groups = groupComments(text, lineComments);
+	const blockComments = ownLineComments.filter(({ start }) =>
+		text.startsWith('/*', start)
+	);
 	const indentations = new Map<number, string>();
 	const keptStarts = new Set<number>();
-	const createEditsFrom = (startOffset = 0) =>
-		createEdits(
-			text,
-			groups.flatMap((group) => {
-				if (group[0]!.start >= startOffset) {
-					return [group];
-				}
+	const createAllEdits = () =>
+		createEdits(text, groups, blockComments, options, {
+			found,
+			indentations,
+			keptStarts,
+		});
 
-				const firstProse = group.findIndex(
-					({ end, start }) =>
-						start >= startOffset &&
-						!EMPTY_LINE_PATTERN.test(text.slice(start, end))
-				);
-				return firstProse === -1 ? [] : [group.slice(firstProse)];
-			}),
-			ownLineComments.filter(
-				({ start }) =>
-					start >= startOffset && text.startsWith('/*', start)
-			),
-			options,
-			{ found, indentations, keptStarts, startOffset }
-		);
-	const flowHeader = hasFlowPragma(text)
-		? getFlowPragmaHeader(text)
-		: undefined;
-	const preservesModelines = createVimModelineGuard(text);
-
-	const createAllEdits = async () => {
-		let edits = createEditsFrom();
-
-		// Flow limits how many header tokens it reads. If a pragma changes
-		// position, preserve the header through the last pragma
-		if (
-			flowHeader?.end &&
-			flowHeader.positions.join(',') !==
-				getFlowPragmaHeader(applyEdits(text, edits)).positions.join(',')
-		) {
-			edits = createEditsFrom(flowHeader.end);
-		}
-
-		return preservesModelines
-			? keepModelineEdits(text, edits, async (candidate) => {
-					const output = applyEdits(text, candidate);
-
-					if (
-						!preservesModelines(output) ||
-						(flowHeader?.end &&
-							flowHeader.positions.join(',') !==
-								getFlowPragmaHeader(output).positions.join(','))
-					) {
-						return false;
-					}
-
-					const printed = await formatCode(output, name, options);
-					return preservesModelines(printed.text);
-				})
-			: edits;
-	};
-
-	let edits = await createAllEdits();
+	let edits = createAllEdits();
 
 	// Prettier can print a block comment inline in an otherwise empty object,
 	// or join the lines around one that follows code, which may change the code
@@ -225,7 +165,7 @@ export default async function wrapComments(
 		}
 
 		if (keptStarts.size > 0 || indentations.size > 0) {
-			edits = await createAllEdits();
+			edits = createAllEdits();
 		}
 
 		// Rejecting a conversion can change where nearby edits print
@@ -241,63 +181,6 @@ export default async function wrapComments(
 	);
 
 	return applyEdits(text, edits);
-}
-
-/**
- * Keeps each moved comment and its deletion together when testing edits.
- */
-async function keepModelineEdits(
-	text: string,
-	commentEdits: CommentEdit[],
-	preservesModelines: (edits: CommentEdit[]) => Promise<boolean>
-): Promise<CommentEdit[]> {
-	const edits = commentEdits.flatMap<CommentEdit>((edit) => {
-		const source = text.slice(edit.start, edit.end);
-
-		if (edit.source !== undefined || !hasEffectfulVimModeline(source)) {
-			return edit;
-		}
-
-		return splitVimModelineReflow(source, edit.text).map((part) => {
-			const start = edit.start + part.start;
-			const end = edit.start + part.end;
-			const lineOffset =
-				edit.text.slice(0, part.outputStart).split('\n').length - 1;
-			const conversions = edit.conversions
-				.filter(
-					(conversion) =>
-						start <= conversion.start && conversion.start < end
-				)
-				.map(({ isTrailing, line, start }) => ({
-					isTrailing,
-					line: line - lineOffset,
-					start,
-				}));
-
-			return { conversions, end, start, text: part.text };
-		});
-	});
-	const moveEnds = new Set(
-		edits.flatMap(({ source }) => (source ? [source.end] : []))
-	);
-	const groups = Map.groupBy(
-		edits,
-		(edit) =>
-			edit.source?.end ??
-			(edit.text === '' && moveEnds.has(edit.end) ? edit.end : edit)
-	);
-
-	const select = (changes: ReadonlyArray<CommentEdit[]>) => {
-		const kept = new Set(changes.flat());
-		return edits.filter((edit) => kept.has(edit));
-	};
-
-	const kept = await keepVimModelineChanges(
-		[...groups.values()],
-		async (changes) => preservesModelines(select(changes))
-	);
-
-	return select(kept);
 }
 
 /**
@@ -338,10 +221,7 @@ function createEdits(
 	groups: ReadonlyArray<ReadonlyArray<FoundComment>>,
 	blockComments: ReadonlyArray<FoundComment>,
 	options: ParserOptions,
-	context: GroupContext & {
-		indentations: ReadonlyMap<number, string>;
-		startOffset: number;
-	}
+	context: GroupContext & { indentations: ReadonlyMap<number, string> }
 ): CommentEdit[] {
 	// Moving a comment between a paragraph and its switch boundary could let
 	// the next run reflow a protected fall-through phrase
@@ -405,7 +285,6 @@ function createEdits(
 					indentations: context.indentations,
 					keptStarts: context.keptStarts,
 					protectedComments,
-					startOffset: context.startOffset,
 				});
 	const movedStarts = new Set(
 		moves.filter(({ source }) => source).map(({ start }) => start)
@@ -619,11 +498,9 @@ function canConvertLine(line: string): boolean {
 		!hasLineSuppression(line) &&
 		!hasEditorModeline(line) &&
 		!hasFlowPragma(line) &&
-		!hasJetBrainsDirective(line) &&
 		/^\/\/(?!\/)/.test(line) &&
 		!line.includes('*/') &&
 		!hasCSpellDirective(block) &&
-		preservesJSHintConfiguration(line, block) &&
 		hasSameLineLintDirective(block) === hasSameLineLintDirective(line)
 	);
 }
@@ -649,10 +526,7 @@ function formatGroup(
 	const conversions: Conversion[] = [];
 	const syntax = createCommentSyntax();
 
-	if (
-		lines.some((line) => syntax.isBlockKept(line)) ||
-		hasEmacsLocalVariables(lines)
-	) {
+	if (lines.some((line) => syntax.isBlockKept(line))) {
 		return {
 			conversions,
 			text: text.slice(group[0]!.start, group.at(-1)!.end),

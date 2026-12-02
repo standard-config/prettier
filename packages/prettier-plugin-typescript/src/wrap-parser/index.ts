@@ -1,11 +1,7 @@
 import type { Parser, ParserOptions, Printer } from 'prettier';
 import type { ParserName, PluginOptions } from '../types/index.d.ts';
-import {
-	createVimModelineGuard,
-	hasEffectfulVimModeline,
-} from '@standard-config/utilities/editor-directives';
-import { insertShebangSeparator } from '@standard-config/utilities/separate-shebang';
-import { formatCode, isFindingComments } from '../find-comments/index.ts';
+import separateShebang from '@standard-config/utilities/separate-shebang';
+import { isFindingComments } from '../find-comments/index.ts';
 import {
 	callParserWithCompatibility,
 	createPriorParserResolver,
@@ -129,7 +125,7 @@ export default function wrapParser(
 				? preprocessedText
 				: await wrapComments(preprocessedText, name, options);
 
-		return separateShebangLine(wrappedText, name, options);
+		return separateShebangLine(wrappedText, options);
 	};
 
 	const parser: Parser = {
@@ -150,24 +146,8 @@ export default function wrapParser(
 /**
  * Separates the shebang while keeping the cursor on the same character.
  */
-async function separateShebangLine(
-	text: string,
-	name: ParserName,
-	options: ParserOptions
-): Promise<string> {
-	const result = insertShebangSeparator(text);
-
-	if (result !== text && hasEffectfulVimModeline(text)) {
-		const [original, separated] = await Promise.all([
-			formatCode(text, name, options),
-			formatCode(result, name, options),
-		]);
-
-		if (createVimModelineGuard(original.text)?.(separated.text) === false) {
-			return text;
-		}
-	}
-
+function separateShebangLine(text: string, options: ParserOptions): string {
+	const result = separateShebang(text);
 	const cursorOffset = options.cursorOffset as number;
 
 	// Prettier reads the cursor position after this step, so it has to point
