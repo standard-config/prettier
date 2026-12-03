@@ -43,7 +43,7 @@
 		"sh-syntax": "catalog:"
 	},
 	"peerDependencies": {
-		"prettier": "^3.10.1"
+		"prettier": "^3.10.2"
 	},
 	"devDependencies": {
 		"@standard-config/tsconfig": "catalog:",

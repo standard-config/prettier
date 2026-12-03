@@ -157,7 +157,6 @@ exports[`exposes correct constants 1`] = `
     ".clang-format",
     ".clang-tidy",
     ".clangd",
-    ".eslintrc",
     ".gemrc",
     ".lintstagedrc",
     ".prettierrc",
