@@ -374,6 +374,7 @@ exports[`is a valid Prettier config 2`] = `
           "enable",
           "references",
           "compilerOptions",
+          "contentMappers",
           "typeAcquisition",
           "files",
           "include",

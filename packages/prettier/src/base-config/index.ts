@@ -258,6 +258,7 @@ const BASE_CONFIG: StandardConfig = {
 					'enable',
 					'references',
 					'compilerOptions',
+					'contentMappers',
 					'typeAcquisition',
 					'files',
 					'include',
