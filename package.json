@@ -19,7 +19,7 @@
 		"@standard-config/prettier": "workspace:*",
 		"@standard-config/tsconfig": "catalog:",
 		"@types/node": "catalog:",
-		"@vitest/coverage-v8": "5.1.1",
+		"@vitest/coverage-v8": "5.1.2",
 		"prettier": "catalog:",
 		"typescript": "catalog:",
 		"vite-plus": "catalog:"
