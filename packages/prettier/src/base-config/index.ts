@@ -186,7 +186,10 @@ const BASE_CONFIG: StandardConfig = {
 		 * sorted, along with additional commonly used fields.
 		 */
 		{
-			files: ['package.json'],
+			files: [
+				/* prettier-ignore */
+				'package.json',
+			],
 			options: {
 				plugins: [
 					/* prettier-ignore */
@@ -252,7 +255,10 @@ const BASE_CONFIG: StandardConfig = {
 		 * including nested grouping fields.
 		 */
 		{
-			files: ['skills.sh.json'],
+			files: [
+				/* prettier-ignore */
+				'skills.sh.json',
+			],
 			options: {
 				jsonSortOrder: [
 					'$schema',
@@ -261,6 +267,22 @@ const BASE_CONFIG: StandardConfig = {
 					'skills',
 					'notGrouped',
 					'groupings',
+				],
+			},
+		},
+		{
+			files: [
+				/* prettier-ignore */
+				't3.json',
+			],
+			options: {
+				jsonSortOrder: [
+					'$schema',
+					'name',
+					'command',
+					'icon',
+					'*',
+					'scripts',
 				],
 			},
 		},

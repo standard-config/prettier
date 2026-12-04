@@ -388,6 +388,21 @@ exports[`is a valid Prettier config 2`] = `
     },
     {
       "files": [
+        "t3.json",
+      ],
+      "options": {
+        "jsonSortOrder": [
+          "$schema",
+          "name",
+          "command",
+          "icon",
+          "*",
+          "scripts",
+        ],
+      },
+    },
+    {
+      "files": [
         "tsconfig.json",
         "tsconfig.*.json",
         "jsconfig.json",
