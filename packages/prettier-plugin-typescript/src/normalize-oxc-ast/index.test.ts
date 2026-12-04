@@ -64,15 +64,25 @@ test('keeps other adjacent comments apart', () => {
 	).toHaveLength(2);
 });
 
-test('replaces parenthesized expressions with the expression they hold', () => {
-	const [statement] = getStatements(normalize('(foo);\n'));
+test('unwraps parenthesized expressions and marks them as parenthesized only in JavaScript', () => {
+	const [javascriptStatement] = getStatements(normalize('(foo);\n'));
+	const [typescriptStatement] = getStatements(normalize('(foo);\n', 'ts'));
 
-	expect(statement!.expression).toStrictEqual({
+	expect(javascriptStatement!.expression).toStrictEqual({
 		end: 4,
 		extra: { parenthesized: true },
 		name: 'foo',
 		start: 1,
 		type: 'Identifier',
+	});
+	expect(typescriptStatement!.expression).toStrictEqual({
+		decorators: [],
+		end: 4,
+		name: 'foo',
+		optional: false,
+		start: 1,
+		type: 'Identifier',
+		typeAnnotation: null,
 	});
 });
 
@@ -138,8 +148,8 @@ test('keeps parenthesized expressions after type cast comments in JavaScript', (
 		type: 'ParenthesizedExpression',
 	});
 	expect(typescriptStatement!.expression.right).toMatchObject({
-		extra: { parenthesized: true },
 		name: 'baz',
+		type: 'Identifier',
 	});
 });
 

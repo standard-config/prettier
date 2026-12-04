@@ -150,6 +150,13 @@ function enter(node: OxcNode, context: Context): OxcNode {
 			}
 
 			const expression = node.expression as OxcNode;
+
+			// Prettier’s `typescript` parser unwraps the expression without
+			// setting `extra.parenthesized`.
+			if (context.language === 'ts') {
+				return expression;
+			}
+
 			expression.extra = {
 				...(expression.extra as Record<string, unknown> | undefined),
 				parenthesized: true,

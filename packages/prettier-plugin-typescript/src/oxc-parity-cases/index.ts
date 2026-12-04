@@ -249,6 +249,7 @@ export const JAVASCRIPT_CASES: Record<string, string[]> = {
 		'x = (/* c */ a);',
 		'x = ( // c\n  a\n);',
 		'f((/* c */ a), b);',
+		'const x = (PRETTIER_HTML_PLACEHOLDER_0_0_IN_JS);',
 	],
 	statementEnds: [
 		'a = 1 /* c */;',
