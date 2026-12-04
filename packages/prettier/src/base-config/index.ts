@@ -88,52 +88,6 @@ const BASE_CONFIG: StandardConfig = {
 				yamlCollectionStyle: 'block',
 			},
 		},
-		{
-			files: [
-				'.oxfmtrc.json',
-				'.oxfmtrc.jsonc',
-				'.oxfmtrc.*.json',
-				'.oxfmtrc.*.jsonc',
-			],
-			options: {
-				jsonSortOrder: [
-					/* prettier-ignore */
-					'$schema',
-					'*',
-					'overrides',
-				],
-			},
-		},
-		/**
-		 * All `.oxlintrc.json` fields defined by the Oxlint documentation are
-		 * sorted, including nested fields.
-		 */
-		{
-			files: [
-				'.oxlintrc.json',
-				'.oxlintrc.jsonc',
-				'.oxlintrc.*.json',
-				'.oxlintrc.*.jsonc',
-			],
-			options: {
-				jsonSortOrder: [
-					'$schema',
-					'files',
-					'excludeFiles',
-					'extends',
-					'ignorePatterns',
-					'options',
-					'plugins',
-					'jsPlugins',
-					'categories',
-					'env',
-					'globals',
-					'settings',
-					'rules',
-					'overrides',
-				],
-			},
-		},
 		/**
 		 * All `block.json` fields defined by the WordPress.org documentation
 		 * are sorted, including nested fields.
@@ -314,35 +268,6 @@ const BASE_CONFIG: StandardConfig = {
 					'fallbackPolling',
 					'synchronousWatchDirectory',
 					'compileOnSave',
-				],
-			},
-		},
-		{
-			files: [
-				/* prettier-ignore */
-				'**/.vscode/mcp.json',
-			],
-			options: {
-				jsonSortOrder: [
-					/* prettier-ignore */
-					'$schema',
-					'command',
-					'args',
-				],
-			},
-		},
-		{
-			files: [
-				/* prettier-ignore */
-				'**/.vscode/sessions.json',
-			],
-			options: {
-				jsonSortOrder: [
-					/* prettier-ignore */
-					'$schema',
-					'name',
-					'commands',
-					'active',
 				],
 			},
 		},

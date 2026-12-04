@@ -227,47 +227,6 @@ exports[`is a valid Prettier config 2`] = `
     },
     {
       "files": [
-        ".oxfmtrc.json",
-        ".oxfmtrc.jsonc",
-        ".oxfmtrc.*.json",
-        ".oxfmtrc.*.jsonc",
-      ],
-      "options": {
-        "jsonSortOrder": [
-          "$schema",
-          "*",
-          "overrides",
-        ],
-      },
-    },
-    {
-      "files": [
-        ".oxlintrc.json",
-        ".oxlintrc.jsonc",
-        ".oxlintrc.*.json",
-        ".oxlintrc.*.jsonc",
-      ],
-      "options": {
-        "jsonSortOrder": [
-          "$schema",
-          "files",
-          "excludeFiles",
-          "extends",
-          "ignorePatterns",
-          "options",
-          "plugins",
-          "jsPlugins",
-          "categories",
-          "env",
-          "globals",
-          "settings",
-          "rules",
-          "overrides",
-        ],
-      },
-    },
-    {
-      "files": [
         "block.json",
       ],
       "options": {
@@ -425,31 +384,6 @@ exports[`is a valid Prettier config 2`] = `
           "fallbackPolling",
           "synchronousWatchDirectory",
           "compileOnSave",
-        ],
-      },
-    },
-    {
-      "files": [
-        "**/.vscode/mcp.json",
-      ],
-      "options": {
-        "jsonSortOrder": [
-          "$schema",
-          "command",
-          "args",
-        ],
-      },
-    },
-    {
-      "files": [
-        "**/.vscode/sessions.json",
-      ],
-      "options": {
-        "jsonSortOrder": [
-          "$schema",
-          "name",
-          "commands",
-          "active",
         ],
       },
     },
