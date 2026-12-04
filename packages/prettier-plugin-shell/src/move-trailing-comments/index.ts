@@ -76,7 +76,7 @@ export default async function moveTrailingComments(
 		if (
 			comment.startsWith('#!') ||
 			PRESERVED_COMMENT_PREFIX_PATTERN.test(comment) ||
-			commentText === '@test' ||
+			commentText.toLowerCase() === '@test' ||
 			DIRECTIVE_PATTERN.test(commentText) ||
 			hasEditorModeline(line) ||
 			comment.includes(GITLEAKS_ALLOW_MARKER) ||

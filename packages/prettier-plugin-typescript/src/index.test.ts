@@ -2944,6 +2944,123 @@ const plugh = 1;
 	await expect(format(output, referenceOptions)).resolves.toBe(output);
 });
 
+test('preserves a block comment containing lowercase `@jsximportsource`', async () => {
+	const input = `/*
+ * Module description text
+ * @jsximportsource preact
+ */
+export const el = <div />;
+
+/*
+ * This is a long comment without a pragma, so it still wraps.
+ */
+foo();
+`;
+	const options = {
+		filepath: 'a.tsx',
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		printWidth: 42,
+	};
+	const referenceOptions = { ...options, parser: 'typescript' };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(
+		format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`/*
+ * Module description text
+ * @jsximportsource preact
+ */
+export const el = <div />;
+
+/*
+ * This is a long comment without a
+ * pragma, so it still wraps.
+ */
+foo();
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(input, referenceOptions)).resolves.toBe(output);
+	await expect(format(output, referenceOptions)).resolves.toBe(output);
+});
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves block comments regardless of marker case with the `%s` parser',
+	async (parser) => {
+		const preserved = `/*
+ * Copyright 2026 foo and contributors, @License MIT
+ */
+foo();
+
+/**
+ * Keeps this banner in the bundle for auditors, @Preserve
+ */
+bar();
+
+/*
+ * The checker can't see that the value is narrowed
+ * @TS-ignore */
+baz();
+
+/* Deno-lint-ignore no-explicit-any for the upstream type
+ */
+quux();
+
+/* C8 ignore next because only Windows hosts run it
+ */
+corge();
+
+/** Istanbul ignore else because only Windows hosts run it
+ */
+grault();
+
+/* V8 ignore nextline because only Windows hosts run it
+ */
+garply();
+`;
+		const input = `${preserved}
+/* PRETTIER-IGNORE
+ */
+const qux   =   1;
+
+/*
+ * ESLint can't flag this ordinary prose, so it still wraps.
+ */
+waldo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input.replace('qux   =   1', 'qux = 1'));
+		expect(output).toBe(`${preserved}
+/* PRETTIER-IGNORE
+ */
+const qux = 1;
+
+/*
+ * ESLint can't flag this ordinary
+ * prose, so it still wraps.
+ */
+waldo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'keeps multi-line lint arguments and their explanations together with the `%s` parser',
 	async (parser) => {
@@ -5942,6 +6059,67 @@ qux();
 		expect(output)
 			.toBe(`${preserved}// Plain prose can still join. The directive boundaries are separate.
 qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'keeps comments in place around case variants of React Refresh and lint markers with the `%s` parser',
+	async (parser) => {
+		const input = `// Module state resets on every edit, so this comment wraps
+// @Refresh reset
+// eslint-disable-next-line no-console
+console.log(foo);
+
+// Remember to add the @Refresh
+// reset marker when the cache shape changes.
+bar(); // @Refresh reset
+
+/**
+ * Keep @Refresh
+ * reset across source edits.
+ */
+baz();
+
+/* ESLint-disable */ qux(); // Explains the call
+/* OXLINT-enable */ quux(); // eslint-disable-line no-console
+corge(); // Ordinary trailing comments still move above the code
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 50 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// Module state resets on every edit, so this
+// comment wraps
+// @Refresh reset
+/* eslint-disable-next-line no-console */
+console.log(foo);
+
+// Remember to add the @Refresh
+// reset marker when the cache shape changes.
+bar(); // @Refresh reset
+
+/**
+ * Keep @Refresh
+ * reset across source edits.
+ */
+baz();
+
+/* ESLint-disable */ qux(); // Explains the call
+/* OXLINT-enable */ quux(); /* eslint-disable-line no-console */
+// Ordinary trailing comments still move above the
+// code
+corge();
 `);
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, referenceOptions)).resolves.toBe(output);

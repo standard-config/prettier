@@ -210,7 +210,7 @@ export default function moveTrailingComments(
 				({ end, start }) =>
 					start >= targetCodeStart &&
 					end <= comment.start &&
-					/^(?:eslint|oxlint)-(?:disable|enable)(?=\s|$)/.test(
+					/^(?:eslint|oxlint)-(?:disable|enable)(?=\s|$)/i.test(
 						getCommentText(text.slice(start, end))
 					)
 			) ||

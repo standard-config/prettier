@@ -1919,6 +1919,19 @@ test('keeps Bats `@test` comments on their function lines', async () => {
 	).resolves.toBe(input);
 });
 
+test('keeps `@TEST` comments on their Bats function lines', async () => {
+	const input = 'foo() { # @TEST\n  run bar # baz\n}\n';
+	const options = { filepath: 'foo.bats', plugins: [pluginShell] };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe('foo() { # @TEST\n  # baz\n  run bar\n}\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('reflows full-line `@test` comments as text', async () => {
 	const options = {
 		filepath: 'foo.bats',

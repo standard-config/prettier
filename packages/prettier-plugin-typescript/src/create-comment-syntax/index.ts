@@ -215,7 +215,7 @@ export function hasTypeScriptLineSuppression(comment: string): boolean {
  * Checks for the React Refresh reset marker anywhere in the text.
  */
 export function hasReactRefreshReset(text: string): boolean {
-	return text.includes('@refresh reset');
+	return /@refresh reset/i.test(text);
 }
 
 /**

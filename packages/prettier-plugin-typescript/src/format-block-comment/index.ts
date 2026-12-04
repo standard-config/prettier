@@ -55,7 +55,7 @@ type Section = {
 
 // Vitest strips the comment delimiters before reading these hints
 const COVERAGE_HINT_PATTERN =
-	/^\s*(?:c8|istanbul|v8)\s+ignore\s+(?:else|file|if|next)(?=\W|$)/;
+	/^\s*(?:c8|istanbul|v8)\s+ignore\s+(?:else|file|if|next)(?=\W|$)/i;
 
 const COVERAGE_HINT_PREFIX_PATTERN = /^(?:c8|istanbul|v8)[ \t]+ignore\b/;
 
@@ -111,7 +111,7 @@ const NAMED_TAGS = new Set([
 
 // Reflow can hide these pragmas from Babel, Jest, Prettier, or Vitest
 const PRAGMA_PATTERN =
-	/^@(?:format|jest-environment|jsx(?:Frag|ImportSource|Runtime)?|noformat|noprettier|prettier|vitest-environment)\b/;
+	/^@(?:format|jest-environment|jsx(?:Frag|ImportSource|Runtime)?|noformat|noprettier|prettier|vitest-environment)\b/i;
 
 // ESLint rule settings can span several lines in a block comment
 const RULE_SETTING_PATTERN = /^eslint(?=[ \t]|$)/;
@@ -130,7 +130,7 @@ const THEMATIC_BREAK_PATTERN =
 	/^(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*?([*_-])(?:[ \t]*\1){2,}[ \t]*$/;
 
 // v8-to-istanbul also accepts a literal opener followed by this prefix
-const V8_NEXT_OPENER_PATTERN = /^\/\* [cv]8 ignore next/;
+const V8_NEXT_OPENER_PATTERN = /^\/\* [cv]8 ignore next/i;
 
 /**
  * Formats a block comment on lines of its own, or returns `undefined` when it
@@ -151,8 +151,8 @@ export default function formatBlockComment(
 		comment.startsWith('/*!') ||
 		comment.startsWith('/***') ||
 		comment.endsWith('**/') ||
-		/@(?:license|preserve)\b/.test(comment) ||
-		/^[*/]*\s*@ts-(?:expect-error|ignore)/.test(
+		/@(?:license|preserve)\b/i.test(comment) ||
+		/^[*/]*\s*@ts-(?:expect-error|ignore)/i.test(
 			getLastCommentLine(comment)
 		) ||
 		commentLines.some(hasEditorModeline) ||
@@ -181,8 +181,8 @@ export default function formatBlockComment(
 	if (
 		hasSonarMarker(rawContent) ||
 		hasPhysicalLineSuppression(firstLine) ||
-		rawContent.trim() === 'prettier-ignore' ||
-		/^\s*deno-lint-ignore(?=\s|$)/.test(rawContent) ||
+		rawContent.trim().toLowerCase() === 'prettier-ignore' ||
+		/^\s*deno-lint-ignore(?=\s|$)/i.test(rawContent) ||
 		COVERAGE_HINT_PATTERN.test(openerContent) ||
 		V8_NEXT_OPENER_PATTERN.test(comment) ||
 		(BLOCK_DIRECTIVE_PATTERN.test(firstContent) &&
