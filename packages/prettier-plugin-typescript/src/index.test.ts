@@ -1063,6 +1063,67 @@ foo();
 );
 
 test.each(OXC_PARSER_NAMES)(
+	'keeps trailing conversions from splitting code at coverage range boundaries with the `%s` parser',
+	async (parser) => {
+		const [start, stop] = ['start', 'stop'];
+		const input = `// Counts the records from every source so the summary can report the totals.
+const x = foo(bar, baz); // c8 ignore ${start}
+const y = 2;
+// c8 ignore ${stop}
+const z = foo(bar, baz); // v8 ignore ${start}
+console.log(x, y);
+/* v8 ignore ${stop} */ console.log(x, z); // eslint-enable no-console
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 43 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+		const wideOptions = { ...options, printWidth: 70 };
+		const wideReferenceOptions = { ...referenceOptions, printWidth: 70 };
+
+		const output = await format(input, options);
+		const wideOutput = await format(input, wideOptions);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// Counts the records from every source so
+// the summary can report the totals.
+const x = foo(bar, baz); // c8 ignore ${start}
+const y = 2;
+/* c8 ignore ${stop} */
+const z = foo(bar, baz); // v8 ignore ${start}
+console.log(x, y);
+/* v8 ignore ${stop} */ console.log(x, z); // eslint-enable no-console
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+		expect(wideOutput)
+			.toBe(`// Counts the records from every source so the summary can report the
+// totals.
+const x = foo(bar, baz); /* c8 ignore ${start} */
+const y = 2;
+/* c8 ignore ${stop} */
+const z = foo(bar, baz); /* v8 ignore ${start} */
+console.log(x, y);
+/* v8 ignore ${stop} */ console.log(x, z); /* eslint-enable no-console */
+`);
+		await expect(format(wideOutput, wideOptions)).resolves.toBe(wideOutput);
+		await expect(format(input, wideReferenceOptions)).resolves.toBe(
+			wideOutput
+		);
+		await expect(format(wideOutput, wideReferenceOptions)).resolves.toBe(
+			wideOutput
+		);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
 	'converts ESLint configuration comments while preserving a fall-through sentence with the `%s` parser',
 	async (parser) => {
 		const input = `// global foo
@@ -5442,7 +5503,6 @@ foo();
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'preserves block comments containing coverage range markers with the `%s` parser',
 	async (parser) => {
-		// The coverage converter also scans the source of this test file
 		const [start, stop] = ['start', 'stop'];
 		const input = `/*
  * foo c8

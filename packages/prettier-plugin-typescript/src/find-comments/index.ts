@@ -3,6 +3,7 @@ import type { ParserName, TextRange } from '../types/index.d.ts';
 import { GITLEAKS_ALLOW_MARKER } from '@standard-config/utilities/constants';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { format, formatWithCursor, getSupportInfo } from 'prettier';
+import { COVERAGE_RANGE_PATTERN } from '../constants/index.ts';
 import { hasSameLineLintDirective } from '../create-comment-syntax/index.ts';
 
 export type FoundComment = {
@@ -228,12 +229,15 @@ export default async function findComments(
 			!commentText.includes('\n') &&
 			/^[ \t]*(?:\n|$)/.test(markedCode.slice(printedEnd))
 		) {
-			// Gitleaks reads the literal marker anywhere on the physical line
+			// A line break can separate code from its Gitleaks marker or move
+			// it into or out of a coverage range.
 			lineEndComments.set(comment.start, {
 				hasSameLineSuppression:
 					lastLintDirectiveEnd >= lineStart ||
 					linePrefix.includes(GITLEAKS_ALLOW_MARKER) ||
-					commentText.includes(GITLEAKS_ALLOW_MARKER),
+					commentText.includes(GITLEAKS_ALLOW_MARKER) ||
+					COVERAGE_RANGE_PATTERN.test(linePrefix) ||
+					COVERAGE_RANGE_PATTERN.test(commentText),
 				prefix: linePrefix.trim(),
 			});
 		}
