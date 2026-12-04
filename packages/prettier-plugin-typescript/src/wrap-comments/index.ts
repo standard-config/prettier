@@ -22,6 +22,7 @@ import {
 	EXACT_FALL_THROUGH_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
+	hasClosingLineSuppression,
 	hasFallThroughMarker,
 	hasFallThroughPhrase,
 	hasFlowPragma,
@@ -806,13 +807,12 @@ function isBelowSuppression(text: string, offset: number): boolean {
 			lineEnd > 0 ? text.lastIndexOf('\n', lineEnd - 1) + 1 : 0;
 		const line = text.slice(lineStart, lineEnd);
 
-		// TypeScript reads suppressions from `//` comments anywhere on a line
-		// and from the last line of a block comment. For a one-line block
-		// comment after code, that last line starts at `/*`
+		// A suppression can follow code in a `//` comment or a one-line block
+		// comment. TypeScript reads block suppressions from the closing line,
+		// skipping any leading run of slashes and asterisks, including `/*`.
 		if (
-			/(?:^[ \t]*\**|\/\/\/?|\/\*+)\s*@ts-(?:expect-error|ignore)/.test(
-				line
-			)
+			/(?:\/\/\/?|\/\*[*/]*)\s*@ts-(?:expect-error|ignore)/.test(line) ||
+			hasClosingLineSuppression(line)
 		) {
 			return true;
 		}

@@ -161,6 +161,16 @@ export function getCommentText(comment: string): string {
 }
 
 /**
+ * Returns the last line as TypeScript reads it, without leading whitespace.
+ */
+export function getLastCommentLine(comment: string): string {
+	return comment
+		.split(/[\n\r\u2028\u2029]/)
+		.at(-1)!
+		.trimStart();
+}
+
+/**
  * Checks for a directive that applies to the next line.
  */
 export function isNextLineDirective(comment: string): boolean {
@@ -179,13 +189,18 @@ export function isNextLineDirective(comment: string): boolean {
 	return (
 		NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
 		(isBlock
-			? TYPESCRIPT_SUPPRESSION_PATTERN.test(
-					body
-						.split('\n')
-						.at(-1)!
-						.replace(/^[ \t*]*/, '')
-				)
+			? hasClosingLineSuppression(comment)
 			: hasTypeScriptLineSuppression(comment))
+	);
+}
+
+/**
+ * Checks the last line of a block comment for a TypeScript suppression after
+ * any leading slashes or asterisks.
+ */
+export function hasClosingLineSuppression(comment: string): boolean {
+	return TYPESCRIPT_SUPPRESSION_PATTERN.test(
+		getLastCommentLine(comment).replace(/^[*/]*\s*/, '')
 	);
 }
 

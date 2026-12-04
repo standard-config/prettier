@@ -2786,6 +2786,164 @@ waldo();
 	}
 );
 
+test('preserves the comment below a slash-prefixed TypeScript block suppression', async () => {
+	const input = `/*
+ /@ts-expect-error */
+/*
+ * This is a very long comment directly covered by the directive above.
+ */
+const x: number = "a";
+
+/*
+ * This is a very long comment that no directive covers, so it still wraps.
+ */
+const y = 2;
+`;
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		printWidth: 40,
+	};
+	const referenceOptions = { ...options, parser: 'typescript' };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(
+		format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`/*
+ /@ts-expect-error */
+/*
+ * This is a very long comment directly covered by the directive above.
+ */
+const x: number = "a";
+
+/*
+ * This is a very long comment that no
+ * directive covers, so it still wraps.
+ */
+const y = 2;
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(input, referenceOptions)).resolves.toBe(output);
+	await expect(format(output, referenceOptions)).resolves.toBe(output);
+});
+
+test('keeps TypeScript block suppressions in effect after marker characters, Unicode whitespace, and line breaks', async () => {
+	const covered = `/*
+ * @ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const foo: number = "a";
+
+/*
+ /@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const bar: number = "a";
+
+garply(); /*/@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const waldo: number = "a";
+`;
+	const preserved = `
+/*
+\u00A0/@ts-expect-error */
+// eslint-disable-next-line no-console
+const baz: number = "a";
+
+/* Explains the suppression\u2028@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// eslint-disable-next-line no-console
+const qux: number = "a";
+
+/*
+ * Explains the suppression\u2029@ts-ignore */
+const quux: number = "a";
+`;
+	const unindented = `
+/*
+\u00A0* @ts-ignore */
+const corge: number = "a";
+`;
+	const control = `
+/*
+ * foo / @ts-ignore */
+// This prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const grault = 1;
+
+fred(); /* /@ts-expect-error */
+// This prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const plugh = 1;
+`;
+	const input = `${covered}${preserved}${unindented}${control}`;
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		printWidth: 40,
+	};
+	const referenceOptions = { ...options, parser: 'typescript' };
+	const indented = unindented.replace('\u00A0*', ' *');
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(`${covered}${preserved}${indented}${control}`);
+	await expect(
+		format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+	).resolves.toBe(`${covered}${preserved}${indented}${control}`);
+	expect(output).toBe(`/*
+ * @ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive
+// above it, so it still wraps.
+// eslint-disable-next-line no-console
+const foo: number = "a";
+
+/*
+ /@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive
+// above it, so it still wraps.
+// eslint-disable-next-line no-console
+const bar: number = "a";
+
+garply(); /*/@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive
+// above it, so it still wraps.
+// eslint-disable-next-line no-console
+const waldo: number = "a";
+${preserved}${indented}
+/*
+ * foo / @ts-ignore
+ */
+// This prose has no directive above it,
+// so it still wraps.
+/* eslint-disable-next-line no-console */
+const grault = 1;
+
+fred(); /* /@ts-expect-error */
+// This prose has no directive above it,
+// so it still wraps.
+/* eslint-disable-next-line no-console */
+const plugh = 1;
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(input, referenceOptions)).resolves.toBe(output);
+	await expect(format(output, referenceOptions)).resolves.toBe(output);
+});
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'keeps multi-line lint arguments and their explanations together with the `%s` parser',
 	async (parser) => {

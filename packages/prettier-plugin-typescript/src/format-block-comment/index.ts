@@ -26,6 +26,7 @@ import {
 	COVERAGE_RANGE_PATTERN,
 } from '../constants/index.ts';
 import {
+	getLastCommentLine,
 	hasFlowPragma,
 	hasLineSensitiveMarker,
 	hasReactRefreshReset,
@@ -151,7 +152,9 @@ export default function formatBlockComment(
 		comment.startsWith('/***') ||
 		comment.endsWith('**/') ||
 		/@(?:license|preserve)\b/.test(comment) ||
-		/^[ \t]*[*/]*\s*@ts-(?:expect-error|ignore)/.test(lastLine) ||
+		/^[*/]*\s*@ts-(?:expect-error|ignore)/.test(
+			getLastCommentLine(comment)
+		) ||
 		commentLines.some(hasEditorModeline) ||
 		hasFlowPragma(comment) ||
 		hasReactRefreshReset(comment) ||
