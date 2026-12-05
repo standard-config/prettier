@@ -21,7 +21,7 @@ export default function getSupportedLanguagePatterns(
 			);
 		}
 
-		// Prettier defines `extensions` for every built-in language
+		// Prettier defines `extensions` for every built-in language.
 		for (const extension of language.extensions!) {
 			patterns.push(`*${extension}`);
 		}

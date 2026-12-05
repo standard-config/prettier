@@ -12,14 +12,14 @@ type Position = {
 };
 
 // Match the built-in TypeScript parser’s JSX heuristic. In the pattern for
-// `/>`, either of the first two characters can be a line break
+// `/>`, either of the first two characters can be a line break.
 const JSX_PATTERNS = [/^[^\n"'`]*<\//m, /^[^/][^/].*\/>/m];
 
 // Count line breaks as the built-in parsers do. Direct callers can still supply
-// carriage returns, which Prettier normally converts to line feeds
+// carriage returns, which Prettier normally converts to line feeds.
 const LINE_BREAK_PATTERN = /\r\n?|[\n\u2028\u2029]/;
 
-// Prettier’s built-in parsers allow top-level `return`
+// Prettier’s built-in parsers allow top-level `return`.
 const TOLERATED_ERROR_PATTERN =
 	/^A 'return' statement can only be used within a function body\.$/;
 
@@ -44,7 +44,7 @@ export default function parseOxc(
 
 		// Outside modules, Oxc can read `<!--` and line-leading `-->` as line
 		// comments. The built-in `typescript` parser reads them as operators,
-		// so accepting that parse could turn code into a comment
+		// so accepting that parse could turn code into a comment.
 		const htmlComment =
 			language === 'ts'
 				? result.comments.find((comment) =>
@@ -139,7 +139,7 @@ function getLanguages(
 
 	if (filepath !== undefined) {
 		// Even `foo.d.css.ts` is a declaration file. Try regular TypeScript too
-		// because Prettier accepts implementations in these files
+		// because Prettier accepts implementations in these files.
 		if (
 			/\.d\.[cm]?ts$/.test(filepath) ||
 			/\.d\.[^/\\]*\.ts$/.test(filepath)
@@ -148,12 +148,12 @@ function getLanguages(
 		}
 
 		// The built-in parser takes the extension from the text after the last
-		// dot, or the whole path when it has no dot
+		// dot, or the whole path when it has no dot.
 		if (/(?:^|\.)[cm]?ts$/i.test(filepath)) {
 			return ['ts'];
 		}
 
-		// The built-in parser reads TypeScript in JavaScript files with JSX
+		// The built-in parser reads TypeScript in JavaScript files with JSX.
 		if (/(?:^|\.)(?:[cm]?js|jsx|tsx)$/i.test(filepath)) {
 			return ['tsx'];
 		}

@@ -44,7 +44,7 @@ import moveTrailingComments, {
 type GroupContext = {
 	found: FoundComments;
 	/**
-	 * Offsets of comments that stay `//` comments.
+	 * These offsets mark comments that must stay as `//` comments.
 	 */
 	keptStarts: ReadonlySet<number>;
 };
@@ -79,7 +79,7 @@ export default async function wrapComments(
 	};
 
 	// Prettier can change the code beside a trailing comment or collapse blank
-	// lines after a CSpell suppression. Reflow uses the printed positions
+	// lines after a CSpell suppression. Reflow uses the printed positions.
 	if (
 		found.hasRelocatedLineComment ||
 		((options as PluginOptions).tsCommentWrap !== 'full-line' &&
@@ -89,7 +89,7 @@ export default async function wrapComments(
 		await normalize();
 
 		// Once Prettier joins an opening brace to the preceding code, the next
-		// pass can put the comment on its own line
+		// pass can put the comment on its own line.
 		if (found.hasRelocatedLineComment) {
 			await normalize();
 		}
@@ -120,7 +120,7 @@ export default async function wrapComments(
 	// a directive covers. Format the edited code again and keep directives as
 	// `//` if they wouldn’t stay where they were. Moved comments reflow at the
 	// indentation where they print, or stay in place if Prettier would print
-	// them after code again
+	// them after code again.
 	for (;;) {
 		const { conversions, moves } = findEditedOffsets(edits);
 
@@ -142,7 +142,7 @@ export default async function wrapComments(
 			const printed = lineEndComments.get(offset);
 
 			// A conversion can split the code on a suppressed line even when
-			// the converted comment still prints at the end of a line
+			// the converted comment still prints at the end of a line.
 			if (
 				isTrailing
 					? printed === undefined ||
@@ -169,7 +169,7 @@ export default async function wrapComments(
 			edits = createAllEdits();
 		}
 
-		// Rejecting a conversion can change where nearby edits print
+		// Rejecting a conversion can change where nearby edits print.
 		if (!rejectedConversion) {
 			break;
 		}
@@ -225,7 +225,7 @@ function createEdits(
 	context: GroupContext & { indentations: ReadonlyMap<number, string> }
 ): CommentEdit[] {
 	// Moving a comment between a paragraph and its switch boundary could let
-	// the next run reflow a protected fall-through phrase
+	// the next run reflow a protected fall-through phrase.
 	const protectedComments = new Set<number>();
 	const groupEdits = groups.map((group) => {
 		const { protectsFallThrough, ...formatted } = formatGroup(
@@ -303,7 +303,7 @@ function createEdits(
 
 	// Only the first comment moved above a line can need an empty `//` line
 	// before it to separate it from existing comments, and only the last can
-	// need one after it
+	// need one after it.
 	const movedEdits = edits.filter(({ source }) => source);
 	const firstMoves = new Map(
 		movedEdits.toReversed().map((edit) => [edit.start, edit])
@@ -382,7 +382,7 @@ function separateMovedComments(
 	edit: CommentEdit,
 	edits: ReadonlyArray<CommentEdit>
 ): CommentEdit {
-	// The group edit, if any, starts where the moved comments are inserted
+	// The group edit, if any, starts where the moved comments are inserted.
 	const groupEdit = edits.find(
 		({ source, start }) => start === edit.start && !source
 	);
@@ -547,7 +547,7 @@ function formatGroup(
 	// Converting part of a directive’s list that continues on the next line
 	// would apply only part of the setting, and reflowing could merge its
 	// entries into the prose around them, so the list and the lines after it
-	// stay as written
+	// stay as written.
 	let keptIndex = isBelowContinuedDirective(text, lineStart, lines[0]!, found)
 		? 0
 		: lines.findIndex(
@@ -557,7 +557,7 @@ function formatGroup(
 					isContinuedDirective(line, lines[index + 1]!)
 			);
 
-	// The empty lines before the list stay with it
+	// The empty lines before the list stay with it.
 	while (keptIndex > 0 && EMPTY_LINE_PATTERN.test(lines[keptIndex - 1]!)) {
 		keptIndex -= 1;
 	}
@@ -570,7 +570,7 @@ function formatGroup(
 	}
 
 	// A next-line directive can sit above the group or end up outside the
-	// following block after conversion
+	// following block after conversion.
 	const firstLineCovered =
 		isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
 		findDirectiveAbove(text, lineStart, found) !== undefined;
@@ -588,7 +588,7 @@ function formatGroup(
 		);
 	};
 
-	// Conversion requires exactly two leading slashes outside a literal block
+	// Conversion requires exactly two leading slashes outside a literal block.
 	const canConvertSource = (index: number): boolean => {
 		const line = lines[index]!;
 
@@ -601,7 +601,7 @@ function formatGroup(
 	};
 
 	// ESLint’s `no-fallthrough` checks the last comment before a `case` or
-	// `default`, or before the closing brace of a block that forms the clause
+	// `default`, or before the closing brace of a block that forms the clause.
 	const isFallThroughPosition = isAtFallThroughPosition(
 		text,
 		group[lastIndex]!.end,
@@ -609,7 +609,7 @@ function formatGroup(
 	);
 
 	// TypeScript skips only empty lines and `//` lines between a suppression
-	// and the code it covers, so keep later comments in the group as `//`
+	// and the code it covers, so keep later comments in the group as `//`.
 	let isAfterSuppression = isBelowSuppression(text, group[0]!.start);
 
 	const convert = (commentText: string, start: number) => {
@@ -638,7 +638,7 @@ function formatGroup(
 		const canEndWithFallThrough =
 			isFinal && keptIndex === -1 && isFallThroughPosition;
 
-		// Removing this empty `//` line would change the directive’s target
+		// Removing this empty `//` line would change the directive’s target.
 		if (isBelowDirective && EMPTY_LINE_PATTERN.test(block[0] ?? '')) {
 			coveredEmptyLine = formattedLines.length;
 			formattedLines.push('//');
@@ -664,7 +664,7 @@ function formatGroup(
 				canEndWithFallThrough
 					? {
 							...syntax,
-							// The directive above covers the first line
+							// The directive above covers the first line.
 							isLineKept: (texts, index, lines) =>
 								(isBelowDirective && index === 0) ||
 								keptConfigurations.has(index) ||
@@ -698,7 +698,7 @@ function formatGroup(
 		const lastLine = formattedLines.at(-1) ?? '';
 
 		// Keep an empty `//` that separates a directive from its new target or
-		// hides a fall-through comment from ESLint
+		// hides a fall-through comment from ESLint.
 		if (
 			EMPTY_LINE_PATTERN.test(block.at(-1) ?? '') &&
 			(shouldKeepEmptyAfter(formattedLines.length - 1) ||
@@ -731,7 +731,7 @@ function formatGroup(
 			convert(commentText, group[index]!.start);
 		} else {
 			// Reflow can complete a partial configuration directive and trigger
-			// conversion on the next pass
+			// conversion on the next pass.
 			if (
 				isBlockDirective &&
 				CONFIGURATION_COMMENT_PATTERN.test(commentText) &&
@@ -757,7 +757,7 @@ function formatGroup(
 		endsWithCoveredEmptyLine:
 			coveredEmptyLine === formattedLines.length - 1,
 		protectsFallThrough,
-		// Removing every line would leave a blank line in place of the comments
+		// Removing all the comment lines would leave a blank line.
 		text: (formattedLines.length > 0 ? formattedLines : ['//']).join('\n'),
 	};
 }
@@ -802,7 +802,7 @@ function isBelowSuppression(text: string, offset: number): boolean {
 
 	while (lineEnd !== -1) {
 		// `lastIndexOf` treats a negative position as `0`, so it would find the
-		// newline at offset `0` again
+		// newline at offset `0` again.
 		const lineStart =
 			lineEnd > 0 ? text.lastIndexOf('\n', lineEnd - 1) + 1 : 0;
 		const line = text.slice(lineStart, lineEnd);

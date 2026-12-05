@@ -33,8 +33,8 @@ type DefaultOptions = {
 	 */
 	singleQuote?: PrettierOptions['singleQuote'];
 	/**
-	 * Specify the number of spaces per indentation level. Doesn’t affect files
-	 * formatted by the shell plugin.
+	 * Specify the number of spaces per indentation level. The shell plugin uses
+	 * `shTabWidth` for the files it formats.
 	 *
 	 * @default 4
 	 */
@@ -46,8 +46,8 @@ type DefaultOptions = {
 	 */
 	trailingComma?: PrettierOptions['trailingComma'];
 	/**
-	 * Indent lines with tabs instead of spaces. Doesn’t affect files formatted
-	 * by the shell plugin.
+	 * Indent lines with tabs instead of spaces. The shell plugin uses
+	 * `shUseTabs` for the files it formats.
 	 *
 	 * @default true
 	 */
@@ -56,7 +56,7 @@ type DefaultOptions = {
 
 export type StandardOptions = {
 	// Prettier’s `Options` is a mapped type, so overlapping keys must be
-	// explicitly omitted before merging with `DefaultOptions`
+	// explicitly omitted before merging with `DefaultOptions`.
 	[
 		K in keyof PrettierOptions as K extends keyof DefaultOptions ? never : K
 	]: PrettierOptions[K];
@@ -70,7 +70,7 @@ type StandardConfigOverride = {
 
 export type StandardConfig = StandardOptions & {
 	/**
-	 * File-based config overrides.
+	 * Each override supplies options for the files it matches.
 	 */
 	overrides?: StandardConfigOverride[];
 };

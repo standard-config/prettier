@@ -21,7 +21,7 @@ type BlockNode =
 	| { type: 'empty' };
 
 const EMPTY_NODE: BlockNode = { type: 'empty' };
-// An opening backtick fence can’t hold a backtick after its marker
+// An opening backtick fence can’t hold a backtick after its marker.
 const FENCE_PATTERN = /^(?:`{3,}(?!.*`)|~{3,})/;
 
 const HARD_BREAK_PATTERN = /(?: {2,}|(?<!\\)(?:\\\\)*\\)$/;
@@ -30,7 +30,7 @@ const HTML_BLOCK_TAG_PATTERN =
 	/^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[ \t>]|\/>|$)/i;
 const HTML_COMPLETE_TAG_PATTERN =
 	/^(?:<\/[A-Za-z][\w-]*[ \t]*>|<[A-Za-z][\w-]*(?:[ \t]+[A-Za-z_:][\w.:-]*(?:[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|[^ \t"'=<>`]+))?)*[ \t]*\/?>)[ \t]*$/;
-// CommonMark HTML block types 1–5 end at a delimiter rather than a blank line
+// CommonMark HTML block types 1–5 end at a delimiter rather than a blank line.
 const HTML_DELIMITERS: ReadonlyArray<readonly [RegExp, RegExp]> = [
 	[
 		/^<(?:pre|script|style|textarea)(?=[ \t>]|$)/i,
@@ -176,7 +176,7 @@ export function findLiteralBlockLines(
 			continue;
 		}
 
-		// A fence can open a list item, even a nested one
+		// A fence can open a list item, even a nested one.
 		const [fence] = canOpenBlock
 			? (FENCE_PATTERN.exec(blockText) ?? [])
 			: [];
@@ -373,7 +373,7 @@ function parseNodes(
 		const text = rest.slice(indentation.length);
 		const linePrefix = marker + indentation;
 
-		// These blocks keep their content as written, including empty lines
+		// These blocks keep their content as written, including empty lines.
 		if (isLiteral(index)) {
 			nodes.push({ isDirective: false, line, type: 'verbatim' });
 			openNode = undefined;
@@ -403,14 +403,14 @@ function parseNodes(
 				MARKDOWN_LIST_MARKER_PATTERN.test(itemText) ||
 				isMarkdownLineKept(itemText));
 
-		// Joining text onto a genuine empty item would give it a body
+		// Joining text onto a genuine empty item would give it a body.
 		if (getMarkdownBlock && listMarker?.[0].length === text.length) {
 			nodes.push({ line, type: 'kept' });
 			openNode = undefined;
 			continue;
 		}
 
-		// A kept code span can still start or continue a list item
+		// A kept code span can still start or continue a list item.
 		if (
 			keepLine ||
 			isMarkdownLineKept(rest) ||
@@ -425,7 +425,7 @@ function parseNodes(
 				if (listMarker) {
 					const padding = listMarker[0].slice(listMarker[1]!.length);
 
-					// Extra padding can begin a Markdown code block
+					// Extra padding can begin a Markdown code block.
 					if (/^ {1,4}$/.test(padding)) {
 						keptItemContinuation = `${linePrefix}${' '.repeat(listMarker[0].length)}`;
 					}
@@ -461,7 +461,7 @@ function parseNodes(
 		}
 
 		// An ordinary list item can include lazy continuations, while prose
-		// that resumes below a kept line uses the item’s continuation indent
+		// that resumes below a kept line uses the item’s continuation indent.
 		if (openNode?.type === 'item') {
 			openNode.lines.push(line);
 			openNode.texts.push(text);
@@ -491,7 +491,7 @@ function parseNodes(
 
 		// Keep the line as written on its own when joining lines or collapsing
 		// spaces would turn the paragraph into a directive, as with `c8`
-		// followed by `ignore next`, or `cspell:` followed by `words`
+		// followed by `ignore next`, or `cspell:` followed by `words`.
 		if (
 			syntax.isDirective(paragraphWords) ||
 			syntax.hasLineSensitiveMarker?.(paragraphPrefix + paragraphWords)
@@ -509,7 +509,7 @@ function parseNodes(
 			continue;
 		}
 
-		// A marker separated from its paragraph can start a list item
+		// A marker separated from its paragraph can start a list item.
 		const startsWithLiteralMarker =
 			getMarkdownBlock !== undefined && markerMatch !== null;
 
@@ -571,7 +571,7 @@ function separateNodes(nodes: ReadonlyArray<BlockNode>): BlockNode[] {
 	}
 
 	// Removing every line can leave a stray blank line that a later formatting
-	// pass collapses
+	// pass collapses.
 	return separatedNodes.length > 0 ? separatedNodes : [EMPTY_NODE];
 }
 
@@ -698,7 +698,7 @@ function findCodeSpanEnds(text: string): Map<number, number> {
 			matchingStarts.length = 0;
 		}
 
-		// Escapes consume a backtick only when checking for an opener
+		// Escapes consume a backtick only when checking for an opener.
 		let start = index;
 
 		while (text[start - 1] === '\\') {
@@ -715,7 +715,7 @@ function findCodeSpanEnds(text: string): Map<number, number> {
 		const opening = index + escaped;
 		const pendingStarts = starts.get(openingLength);
 
-		// Several shortened openers can wait for the same full-length closer
+		// Several shortened openers can wait for the same full-length closer.
 		if (pendingStarts) {
 			pendingStarts.push(opening);
 		} else {
@@ -751,7 +751,7 @@ function fillWords(
 		const extendedLine = `${line} ${word}`;
 
 		// A break can start markup or a directive on the next line. It can also
-		// leave a marker like `prettier-ignore` alone on the current line
+		// leave a marker like `prettier-ignore` alone on the current line.
 		if (
 			fits(extendedLine) ||
 			HARD_BREAK_PATTERN.test(line) ||

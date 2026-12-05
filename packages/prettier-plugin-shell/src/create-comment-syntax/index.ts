@@ -20,7 +20,7 @@ import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.t
 
 // The scheduler entries match a scheduler name or `$` that the next word could
 // complete into a directive, and words that already start one, such as `$-cwd`,
-// `SBATCH--time`, or `flux:`
+// `SBATCH--time`, or `flux:`.
 const UNSAFE_LINE_START_PATTERN =
 	/^(?:#|\$-[A-Za-z]|-\*-|(?:BSUB|MSUB|OAR|PBS|PJM|SBATCH)["']?-|(?:cSpell|cspell|spell-?checker):|dotenv-linter:|(?:flux|FLUX):|pragma:|shellcheck|SPDX-|vi:|vim:|(?:\$|bats|BSUB|c8|endregion|istanbul|MSUB|OAR|PBS|PJM|prettier-ignore|region|SBATCH|v8)$)/;
 
@@ -37,7 +37,7 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 			hasEditorModeline(line) ||
 			hasPhysicalLineSuppression(line),
 		// Keep blocks with a `#!` line as written in case they hold license
-		// text, as with JavaScript’s `/*! */` comments
+		// text, as with JavaScript’s `/*! */` comments.
 		isBlockKept: (line) =>
 			line.startsWith('#!') || IGNORE_MARKER_PATTERN.test(line),
 		isDirective: (text) =>
@@ -48,7 +48,7 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 		// A directive that covers the next line stays right above that line,
 		// and a comment there stays as written. Scheduler directives stay as
 		// written without empty lines around them, since they often sit in
-		// groups below short comments
+		// groups below short comments.
 		isLineKept: (texts, index, lines) =>
 			NEXT_LINE_DIRECTIVE_PATTERN.test(texts[index]!) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(texts[index - 1] ?? '') ||
@@ -60,7 +60,7 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 			UNSAFE_LINE_START_PATTERN.test(word) ||
 			(isLeading && isLastWord && PRAGMA_PATTERN.test(word.trim())),
 		isUnsafeParagraphStart: () => false,
-		// A bare pragma matters only if it takes up the whole rendered line
+		// A bare pragma matters only if it takes up the whole rendered line.
 		isUnsafeReflow: (lines) =>
 			lines.some(
 				(line) =>

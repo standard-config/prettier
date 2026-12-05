@@ -27,7 +27,7 @@ const COVERAGE_NEXT_LINE_PATTERN =
 const ESLINT_DIRECTIVE_PATTERN =
 	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
 // Flow accepts spaces, tabs, and line breaks around a pragma, as well as
-// slashes, backslashes, and asterisks
+// slashes, backslashes, and asterisks.
 const FLOW_PRAGMA_PATTERN =
 	/(?:^|[ \t\r\n\\*/])@(?:no)?flow(?=$|[ \t\r\n\\*/])/;
 const NEXT_LINE_LINT_PATTERN =
@@ -51,11 +51,11 @@ export default function createCommentSyntax(): CommentSyntax {
 			hasSameLineLintDirective(line) ||
 			hasTypeScriptLineSuppression(line),
 		// Bundlers keep `//!` comments and those that mention `@license` or
-		// `@preserve` as legal comments
+		// `@preserve` as legal comments.
 		isBlockKept: (line) =>
 			line.startsWith('//!') || /@(?:license|preserve)\b/.test(line),
 		// ESLint ignores its configuration comments in `//` comments, so a line
-		// starting with `global` can join the prose above
+		// starting with `global` can join the prose above.
 		isDirective: (text) =>
 			(BLOCK_DIRECTIVE_PATTERN.test(text) &&
 				!CONFIGURATION_COMMENT_PATTERN.test(text)) ||
@@ -63,7 +63,7 @@ export default function createCommentSyntax(): CommentSyntax {
 			NEXT_LINE_DIRECTIVE_PATTERN.test(text) ||
 			TYPESCRIPT_DIRECTIVE_PATTERN.test(text),
 		// A directive that covers the next line stays right above that line,
-		// and a comment there stays as written
+		// and a comment there stays as written.
 		isLineKept: (_, index, lines) =>
 			isNextLineDirective(lines[index]!) ||
 			isNextLineDirective(lines[index - 1] ?? '') ||
@@ -78,7 +78,7 @@ export default function createCommentSyntax(): CommentSyntax {
 			hasSonarMarker(word),
 		// Reflow can complete an unfinished ESLint setting or strip extra
 		// slashes from a configuration comment. Keep the paragraph’s opening
-		// line as written so the next run can’t convert it to a block comment
+		// line as written so the next run can’t convert it to a block comment.
 		isUnsafeParagraphStart: (line) => {
 			const text = line.replace(/^\/+[ \t]*/, '');
 
@@ -89,7 +89,7 @@ export default function createCommentSyntax(): CommentSyntax {
 				UNFINISHED_SETTING_PATTERN.test(text)
 			);
 		},
-		// Wrapping can put `#sourceURL =` at the start of a comment line
+		// Wrapping can put `#sourceURL =` at the start of a comment line.
 		isUnsafeReflow: (lines) =>
 			lines.some(
 				(line) =>

@@ -8,7 +8,7 @@ export default async function printWithoutComments(
 	text: string,
 	options: ParserOptions
 ): Promise<string | undefined> {
-	// Like Prettier, print nothing for text that holds only whitespace
+	// Like Prettier, print nothing for text that holds only whitespace.
 	if (text.trim() === '') {
 		return '';
 	}

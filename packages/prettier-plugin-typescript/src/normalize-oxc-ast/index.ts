@@ -46,7 +46,7 @@ export default function normalizeOxcAST(
 	const { hashbang } = program;
 	delete program.hashbang;
 
-	// For TypeScript, the parser leaves the hashbang out of the comments
+	// For TypeScript, the parser leaves the hashbang out of the comments.
 	if (isNode(hashbang) && comments[0]?.start !== hashbang.start) {
 		comments.unshift(hashbang as unknown as Comment);
 	}
@@ -166,7 +166,7 @@ function enter(node: OxcNode, context: Context): OxcNode {
 
 		case 'TemplateElement':
 			// Oxc includes the delimiters in TypeScript template elements.
-			// Prettier expects the range to cover just the template text
+			// Prettier expects the range to cover just the template text.
 			if (context.language === 'ts') {
 				node.start += 1;
 				node.end -= node.tail ? 1 : 2;
@@ -175,7 +175,7 @@ function enter(node: OxcNode, context: Context): OxcNode {
 			return node;
 
 		// A leading `&` or `|` gives a single type its own intersection or
-		// union, which the built-in parser replaces with that type
+		// union, which the built-in parser replaces with that type.
 		case 'TSIntersectionType':
 
 		case 'TSUnionType': {
@@ -303,7 +303,7 @@ function wrapCastTarget(node: OxcNode, context: Context): OxcNode {
 
 	// Comments can sit inside each pair of parentheses, but only whitespace can
 	// separate an opening parenthesis from the type cast comment. Like the
-	// built-in parser, keep each pair that follows a cast and drop the others
+	// built-in parser, keep each pair that follows a cast and drop the others.
 	const textWithoutComments = getTextWithoutComments(context);
 	let result = node;
 	let { end, start } = node;
@@ -346,7 +346,7 @@ function rebalanceLogicalExpression(node: OxcNode): OxcNode {
 		start: (node.left as OxcNode).start,
 		type: 'LogicalExpression',
 	};
-	// The right side is balanced, so only the new left side can need a rotation
+	// The right side is balanced. Only the new left side may need rotation.
 	return {
 		end: node.end,
 		left: isUnbalancedLogicalExpression(left)

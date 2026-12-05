@@ -9,7 +9,7 @@ import {
 // A recognized extension takes precedence over the shebang, as in `shfmt`.
 const EXTENSION_PATTERN = /\.(bash|bats|mksh|zsh)$/i;
 
-// Include local interpreters that Prettier uses to infer the shell parser
+// Include local interpreters that Prettier uses to infer the shell parser.
 const SHEBANG_PATTERN =
 	/^#![ \t]*\/(?:usr\/(?:local\/)?)?bin\/(?:env[ \t]+)?(bats|mksh|zsh)(?:\s|$)/;
 

@@ -5,12 +5,11 @@ import { createSourceIndex, parse, walk } from 'sh-syntax';
 
 export type FoundComments = {
 	/**
-	 * Indexes of the lines that hold only a comment.
+	 * This set contains the indexes of lines that hold only a comment.
 	 */
 	fullLine: Set<number>;
 	/**
-	 * Column where the comment starts, by line index, for comments that follow
-	 * code on the same line.
+	 * This map pairs trailing comments’ line indexes and starting columns.
 	 */
 	trailing: Map<number, number>;
 };
@@ -44,7 +43,7 @@ export default async function findComments(
 		}
 	});
 
-	// AST parents can hold comments that occur after their children
+	// AST parents can hold comments that occur after their children.
 	for (const { line, offset } of comments.toSorted(
 		(a, b) => a.offset - b.offset
 	)) {

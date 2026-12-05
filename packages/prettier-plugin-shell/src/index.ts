@@ -107,7 +107,7 @@ async function printShell(
 }
 
 // Shell file names, extensions, and interpreters are curated for `sh-syntax`.
-// Fence aliases include tool names such as `abuild` and `husky`
+// Fence aliases include tool names such as `abuild` and `husky`.
 export const languages: Plugin['languages'] = [
 	{
 		name: 'Shell',
@@ -181,7 +181,7 @@ export const languages: Plugin['languages'] = [
 			'sh',
 			'zsh',
 		],
-		// A dot in the name excludes data files such as `.husky/.gitignore`
+		// A dot in the name excludes data files such as `.husky/.gitignore`.
 		isSupported: ({ filepath }) =>
 			SHELL_HOOK_DIRECTORY_NAMES.includes(basename(dirname(filepath))) &&
 			!basename(filepath).includes('.'),
@@ -245,7 +245,7 @@ const SHELL_PARSER = {
 	hasPragma,
 	locEnd: (node) => node.end,
 	locStart: (node) => node.start,
-	// The printer uses the original text, so report syntax errors here
+	// The printer uses the original text, so report syntax errors here.
 	parse: async (text, options) => {
 		try {
 			return await processor(text, {
@@ -258,7 +258,7 @@ const SHELL_PARSER = {
 				const sourceIndex = createSourceIndex(text);
 
 				// Convert the byte offsets to UTF-16 before measuring
-				// Prettier’s one-based column
+				// Prettier’s one-based column.
 				const lineStart = sourceIndex(offset - column);
 				const start = {
 					column: sourceIndex(offset) - lineStart + 1,
@@ -283,7 +283,7 @@ export const parsers: Plugin['parsers'] = {
 
 export const printers: Plugin['printers'] = {
 	sh: {
-		// Prettier awaits the root print
+		// Prettier awaits the root print.
 		print: printShell as unknown as Printer<File>['print'],
 	},
 };

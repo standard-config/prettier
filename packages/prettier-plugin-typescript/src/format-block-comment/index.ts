@@ -53,7 +53,7 @@ type Section = {
 	tag?: string;
 };
 
-// Vitest strips the comment delimiters before reading these hints
+// Vitest strips the comment delimiters before reading these hints.
 const COVERAGE_HINT_PATTERN =
 	/^\s*(?:c8|istanbul|v8)\s+ignore\s+(?:else|file|if|next)(?=\W|$)/i;
 
@@ -66,7 +66,7 @@ const DOC_SYNTAX = {
 	isLineKept: (texts, index, lines) =>
 		hasPhysicalNextLineSuppression(lines[index - 1] ?? '') ||
 		isMarkdownBlock(texts, index),
-	// Avoid breaks that introduce block tags, Markdown syntax, or suppressions
+	// Avoid breaks that introduce block tags, Markdown syntax, or suppressions.
 	isUnsafeLineStart: (word) =>
 		/^(?:@|[-=]+$|\*{3,}$|_{3,}$)/.test(word) ||
 		hasPhysicalLineSuppression(`* ${word}`),
@@ -85,11 +85,11 @@ const DOC_SYNTAX = {
 } satisfies CommentSyntax;
 
 // Wrapped tag text gets four extra spaces after the usual `* ` prefix,
-// following Google’s JavaScript style guide
+// following Google’s JavaScript style guide.
 const HANGING_INDENT = '    ';
 
 // Joining a Markdown heading, quote, or rule with the lines around it would
-// change how editors render it
+// change how editors render it.
 const MARKDOWN_BLOCK_PATTERN =
 	/^(?:#{1,6}(?:[ \t]|$)|(?:[*_-][ \t]*){3,}$|>|[-=]+[ \t]*$)/;
 
@@ -109,27 +109,27 @@ const NAMED_TAGS = new Set([
 	'typedef',
 ]);
 
-// Reflow can hide these pragmas from Babel, Jest, Prettier, or Vitest
+// Reflow can hide these pragmas from Babel, Jest, Prettier, or Vitest.
 const PRAGMA_PATTERN =
 	/^@(?:format|jest-environment|jsx(?:Frag|ImportSource|Runtime)?|noformat|noprettier|prettier|vitest-environment)\b/i;
 
-// ESLint rule settings can span several lines in a block comment
+// ESLint rule settings can span several lines in a block comment.
 const RULE_SETTING_PATTERN = /^eslint(?=[ \t]|$)/;
 
 // A Markdown table’s body can contain rows without a `|` until an empty line or
-// another block structure ends it
+// another block structure ends it.
 const TABLE_DELIMITER_PATTERN =
 	/^(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
 // Require a tag boundary to avoid treating `@scope/package` and `@decorator()`
-// as block tags
+// as block tags.
 const TAG_PATTERN = /^@([A-Za-z][\w-]*)(?=[\s{]|$)/;
 
-// A thematic break uses matching markers and can start inside a list item
+// A thematic break uses matching markers and can start inside a list item.
 const THEMATIC_BREAK_PATTERN =
 	/^(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*?([*_-])(?:[ \t]*\1){2,}[ \t]*$/;
 
-// v8-to-istanbul also accepts a literal opener followed by this prefix
+// v8-to-istanbul also accepts a literal opener followed by this prefix.
 const V8_NEXT_OPENER_PATTERN = /^\/\* [cv]8 ignore next/i;
 
 /**
@@ -146,7 +146,7 @@ export default function formatBlockComment(
 	const lastLine = commentLines.at(-1)!;
 
 	// Banners keep their rows of `*`, and TypeScript reads a suppression from
-	// the last line of a block comment
+	// the last line of a block comment.
 	if (
 		comment.startsWith('/*!') ||
 		comment.startsWith('/***') ||
@@ -177,7 +177,7 @@ export default function formatBlockComment(
 	const openerContent = isDocComment ? rawContent.slice(1) : rawContent;
 
 	// Reflow can give prose a directive’s spelling on its first rendered line.
-	// Check the raw comment for markers whose readers inspect it directly
+	// Check the raw comment for markers whose readers inspect it directly.
 	if (
 		hasSonarMarker(rawContent) ||
 		hasPhysicalLineSuppression(firstLine) ||
@@ -194,7 +194,7 @@ export default function formatBlockComment(
 		return undefined;
 	}
 
-	// Moving the closer can change how a tool reads or applies a suppression
+	// Moving the closer can change how a tool reads or applies a suppression.
 	if (
 		hasPhysicalLineSuppression(lastLine) ||
 		(lastLine
@@ -259,7 +259,7 @@ export default function formatBlockComment(
 		' */',
 	].join('\n');
 
-	// Prettier trims the line ends when it prints the formatted comment
+	// Prettier trims the line ends when it prints the formatted comment.
 	return hasFlowPragma(formatted.replaceAll(/[^\S\n]+$/gm, ''))
 		? undefined
 		: formatted;
@@ -301,7 +301,7 @@ function getContents(comment: string, isDocComment: boolean): string[] {
 		contents.shift();
 	}
 
-	// Drop the closer’s empty line before checking for a suppressed blank line
+	// Drop the closer’s empty line before checking for a suppressed blank line.
 	if (contents.at(-1) === '') {
 		contents.pop();
 	}
@@ -380,7 +380,7 @@ function findMarkdownBlocks(
 		toCommentLines(contents),
 		'*',
 		(index) => {
-			// Lines inside a literal block skip this callback
+			// Lines inside a literal block skip this callback.
 			if (index !== previous + 1) {
 				paragraph = 'none';
 				itemContentIndentation = 0;
@@ -435,7 +435,7 @@ function findMarkdownBlocks(
 
 			// A list can start outside a quotation or beside another item. To
 			// interrupt a paragraph, both kinds of list need item content, and
-			// ordered lists must start at 1
+			// ordered lists must start at 1.
 			if (
 				marker &&
 				relativeIndentation < 4 &&
@@ -575,7 +575,7 @@ function findProtectedCodeSpanLines(
 			? block === 'item'
 			: LIST_MARKER_PATTERN.test(text);
 
-		// A quote can omit outer or inner markers on paragraph continuations
+		// A quote can omit outer or inner markers on paragraph continuations.
 		if (!isParagraphLine || startsList || depth > quoteDepth) {
 			if (keptLines.size > 0 || isDocComment) {
 				for (const [first, last] of findMultilineCodeSpanRanges(
@@ -623,7 +623,7 @@ function findProtectedCodeSpanLines(
 				: hasPhysicalNextLineSuppression(lines[index - 1]!)) ||
 				hasBlockLineSensitiveMarker(lines[index]!));
 
-		// Tag headings follow their own wrapping rules even with a bare pipe
+		// Tag headings follow their own wrapping rules even with a bare pipe.
 		if (
 			isLineKept ||
 			(!isTagLine && (quote !== null || hasPipeOutsideInlineMarkup(text)))
@@ -654,7 +654,7 @@ function formatSection(
 		rest.pop();
 	}
 
-	// Examples hold code
+	// Keep code examples as written.
 	if (tag === 'example') {
 		return toCommentLines([tagLine, ...rest]);
 	}
@@ -662,7 +662,7 @@ function formatSection(
 	const tagText = tagLine.slice(tag.length + 1).trim();
 
 	// Content after a tag on a line of its own reads as a block, as with
-	// TSDoc’s `@remarks`
+	// TSDoc’s `@remarks`.
 	if (tagText === '') {
 		return rest.length > 0
 			? [
@@ -675,19 +675,19 @@ function formatSection(
 			: [`* @${tag}`];
 	}
 
-	// A type that continues past the line of its tag keeps its layout
+	// A type that continues past the line of its tag keeps its layout.
 	if (tagText.startsWith('{') && findClosingBracket(tagText) === -1) {
 		return toCommentLines([tagLine, ...rest]);
 	}
 
 	// JSDoc reads a tag only at the start of a line, so a tag with a later line
-	// that looks like a tag after its indentation keeps its layout
+	// that looks like a tag after its indentation keeps its layout.
 	if (rest.some((line) => TAG_PATTERN.test(line.trimStart()))) {
 		return toCommentLines([tagLine, ...rest]);
 	}
 
 	// A delimiter row right below the tag makes its text a table header, which
-	// wrapping would split
+	// wrapping would split.
 	if (TABLE_DELIMITER_PATTERN.test(rest[0]?.trim() ?? '')) {
 		return toCommentLines([tagLine, ...rest]);
 	}
@@ -842,7 +842,7 @@ function formatHangingBlock(
 	}
 
 	// Lines that all have the hanging indent lose it while they’re formatted,
-	// keeping nested lists and fenced code indented relative to each other
+	// keeping nested lists and fenced code indented relative to each other.
 	const lines = formatBody(
 		toCommentLines(body),
 		{ ...options, indentation: options.indentation + HANGING_INDENT },
@@ -850,7 +850,7 @@ function formatHangingBlock(
 	);
 
 	// Restore a separator dropped during reflow. A fence already keeps its
-	// blank lines. A tab after the gutter follows the hanging indent
+	// blank lines. A tab after the gutter follows the hanging indent.
 	return [
 		...(contents[0] === '' && lines[0] !== '*' ? ['*'] : []),
 		...lines.map((line) =>
@@ -1014,7 +1014,7 @@ function splitTagText(tag: string, tagText: string): [string, string] {
 	let rest = tagText;
 	const prefixes: string[] = [];
 
-	// The caller keeps tags as written when their type doesn’t close
+	// The caller keeps tags as written when their type doesn’t close.
 	if (rest.startsWith('{') && !rest.startsWith('{@')) {
 		const end = findClosingBracket(rest);
 

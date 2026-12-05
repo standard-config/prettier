@@ -11,8 +11,8 @@ export type CommentBlockOptions = {
 
 export type CommentSyntax = {
 	/**
-	 * Characters that start each comment line, such as `#` or `//`. Repeated
-	 * slashes or asterisks are part of the marker.
+	 * This marker starts each comment line, as `#` does in shell and `//` does
+	 * in TypeScript. Repeated slashes or asterisks are part of the marker.
 	 */
 	marker: string;
 	/**

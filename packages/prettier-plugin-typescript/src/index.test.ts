@@ -26,7 +26,7 @@ const BUILT_IN_PARSER_NAMES: Record<string, string> = {
 
 const OXC_PARSER_NAMES = ['oxc', 'oxc-ts'];
 
-// Each unwrapped parser supplies the expected syntax errors for its wrapper
+// Each unwrapped parser supplies the expected syntax errors for its wrapper.
 const UNWRAPPED_PARSERS: Record<string, Parser> = {
 	'babel': babelParsers.babel,
 	'oxc': createOxcParser('js'),
@@ -6943,8 +6943,9 @@ test.each(OXC_CASES)(
 		const referenceOutputs = await formatEach(inputs, referenceOptions);
 
 		expect(outputs).toStrictEqual(referenceOutputs);
-		// Match the built-in parser on each pass. The first pass can move
-		// trailing comments and the second can expand the preceding JSDoc
+
+		// After the first pass moves a trailing comment, the second pass can
+		// expand the preceding JSDoc.
 		await expect(formatEach(outputs, options)).resolves.toStrictEqual(
 			await formatEach(referenceOutputs, referenceOptions)
 		);
@@ -6969,7 +6970,8 @@ test.each(TYPESCRIPT_PATH_CASES)(
 		const referenceOutputs = await formatEach(inputs, referenceOptions);
 
 		expect(outputs).toStrictEqual(referenceOutputs);
-		// Match the built-in parser’s second pass here too
+
+		// Check that the file path cases also match on the second pass.
 		await expect(formatEach(outputs, options)).resolves.toStrictEqual(
 			await formatEach(referenceOutputs, referenceOptions)
 		);
@@ -7094,7 +7096,7 @@ test.each(OXC_PARSER_NAMES)(
 test.each(OXC_PARSER_NAMES)(
 	'reports Oxc syntax errors with the `%s` parser',
 	async (parser) => {
-		// Compare the headline because the code frame may contain color codes
+		// Compare the headline because the code frame may contain color codes.
 		const errors = await getFormatErrors(
 			['// foo bar\nbaz(', '// foo bar\n"baz'],
 			{ parser, plugins: [pluginTypeScript] }

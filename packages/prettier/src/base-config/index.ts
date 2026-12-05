@@ -10,7 +10,7 @@ import {
 } from '../constants/index.ts';
 
 /**
- * The base Standard Config entry.
+ * This config sets the default options, plugins, and file-specific overrides.
  */
 const BASE_CONFIG: StandardConfig = {
 	plugins: [

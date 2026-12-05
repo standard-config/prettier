@@ -36,16 +36,15 @@ import createCommentSyntax, {
 
 type MoveContext = {
 	/**
-	 * Indentation at which comments that move to another line print, by the
-	 * offsets of the original comments.
+	 * Each moved comment’s source offset maps to its printed indentation.
 	 */
 	indentations: ReadonlyMap<number, string>;
 	/**
-	 * Offsets of trailing directives that stay `//` comments.
+	 * These offsets mark trailing directives that must stay as `//` comments.
 	 */
 	keptStarts: ReadonlySet<number>;
 	/**
-	 * Start offsets of comments that must stay last at a switch boundary.
+	 * These offsets mark comments that must stay last at a switch boundary.
 	 */
 	protectedComments: ReadonlySet<number>;
 };
@@ -78,7 +77,7 @@ export default function moveTrailingComments(
 		const commentText = text.slice(comment.start, comment.end).trimEnd();
 		const directive = commentText.replace(/^\/+[ \t]*/, '');
 
-		// CSpell can read trailing comment text as part of an earlier setting
+		// CSpell can read trailing comment text as part of an earlier setting.
 		if (
 			!comment.isTrailing ||
 			code.trim() === '' ||
@@ -100,7 +99,7 @@ export default function moveTrailingComments(
 
 		// ESLint’s `no-fallthrough` rule recognizes a fall-through comment only
 		// when it’s the last comment before a `case` or `default`, or at the
-		// end of a block that forms a clause’s whole body
+		// end of a block that forms a clause’s whole body.
 		const nextCodePattern = /\S/g;
 		nextCodePattern.lastIndex = comment.end;
 		const isFallThrough =
@@ -108,14 +107,14 @@ export default function moveTrailingComments(
 			fallThroughOffsets.has(nextCodePattern.exec(text)?.index ?? -1);
 
 		// A moved suppression could cover different code, and a moved directive
-		// could start applying to the code around it
+		// could start applying to the code around it.
 		if (
 			BLOCK_DIRECTIVE_PATTERN.test(directive) ||
 			isFallThrough ||
 			SUPPRESSION_PATTERN.test(directive)
 		) {
 			// A list continues only if a `//` comment follows on the next line.
-			// Converting only this line would apply part of the setting
+			// Converting only this line would apply part of the setting.
 			const nextCommentPattern = /[ \t]*\n[ \t]*(\/\/.*)/y;
 			nextCommentPattern.lastIndex = comment.end;
 			const [, nextLine] = nextCommentPattern.exec(text) ?? [];
@@ -123,7 +122,7 @@ export default function moveTrailingComments(
 				nextLine !== undefined && isContinuedList(directive, nextLine);
 			const block = `/* ${directive} */`;
 
-			// A block closer can supply a CSpell argument
+			// A block closer can supply a CSpell argument.
 			if (
 				/^\/\/(?!\/)/.test(commentText) &&
 				(!isFallThrough ||
@@ -148,7 +147,7 @@ export default function moveTrailingComments(
 		}
 
 		// Keep line-sensitive comments here when the conversion rules above
-		// don’t handle them. An unfinished rule setting can continue below
+		// don’t handle them. An unfinished rule setting can continue below.
 		if (
 			directive === '' ||
 			hasLineSensitiveMarker(commentText) ||
@@ -172,7 +171,7 @@ export default function moveTrailingComments(
 
 		// Prettier can rewrite the lines around a comment that moves to another
 		// line, so place the comment above any directive covering the target
-		// line and any comments grouped with that directive
+		// line and any comments grouped with that directive.
 		let commentAbove = isRelocated
 			? findDirectiveAbove(text, targetLineStart, found)
 			: undefined;
@@ -181,7 +180,7 @@ export default function moveTrailingComments(
 			const lineAboveStart =
 				text.lastIndexOf('\n', commentAbove.start - 1) + 1;
 
-			// The line above can continue JSX text too
+			// The line above can continue JSX text too.
 			[targetLineStart, targetCodeStart] = findTargetLine(
 				text,
 				lineAboveStart +
@@ -197,7 +196,7 @@ export default function moveTrailingComments(
 		// or `default`, or before the closing brace when a block forms the
 		// whole clause body. Moving a fall-through comment there would silence
 		// the rule. Moving another comment there could hide an existing
-		// fall-through comment
+		// fall-through comment.
 		if (
 			isInsideText(targetCodeStart, textRanges) ||
 			isBelowPhysicalSuppression(
@@ -229,7 +228,7 @@ export default function moveTrailingComments(
 
 		// Reflow uses the indentation measured where the comment prints, if
 		// any. Otherwise, use a different target line’s source indentation, or
-		// add an indent before a closing delimiter on the original line
+		// add an indent before a closing delimiter on the original line.
 		const measuredIndentation = indentations.get(comment.start);
 		let indentation = measuredIndentation ?? comment.indentation;
 
@@ -259,7 +258,7 @@ export default function moveTrailingComments(
 		}
 
 		// An empty `//` line keeps a moved comment apart from the one moved
-		// above the same line before it
+		// above the same line before it.
 		const isAfterComment = movedTargets.has(targetCodeStart);
 
 		if (isAfterComment) {
@@ -324,7 +323,7 @@ function findJSXElement(
 	range: TextRange,
 	elements: ReadonlyArray<TextRange>
 ): TextRange {
-	// JSX text always sits inside an element or a fragment
+	// JSX text always sits inside an element or a fragment.
 	return elements
 		.filter(
 			(element) => element.start < range.start && range.end <= element.end
@@ -349,7 +348,7 @@ export function isContinuedList(text: string, nextLine: string): boolean {
 	return (
 		BLOCK_DIRECTIVE_PATTERN.test(text) &&
 		LIST_DIRECTIVE_PATTERN.test(text) &&
-		// ESLint ends the list where a `--` description starts
+		// ESLint ends the list where a `--` description starts.
 		!/\s-{2,}\s/.test(text) &&
 		(CONTINUED_DIRECTIVE_PATTERN.test(text) ||
 			INDENTED_LINE_PATTERN.test(nextLine))
@@ -371,7 +370,7 @@ function getAllComments({
  */
 function getPreviousLineStart(text: string, lineStart: number): number {
 	// `lastIndexOf` treats a negative position as `0`, so it would find the
-	// newline at offset `0` again
+	// newline at offset `0` again.
 	return lineStart > 1 ? text.lastIndexOf('\n', lineStart - 2) + 1 : 0;
 }
 

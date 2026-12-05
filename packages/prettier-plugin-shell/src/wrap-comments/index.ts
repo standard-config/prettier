@@ -26,7 +26,7 @@ export default async function wrapComments(
 		return text;
 	}
 
-	// Standalone continuations act like blank lines in the leading comments
+	// Standalone continuations act like blank lines in the leading comments.
 	const firstCodeIndex = lines.findIndex(
 		(line) => !LEADING_TRIVIA_LINE_PATTERN.test(line)
 	);
@@ -72,7 +72,7 @@ export default async function wrapComments(
 			indentation,
 			printWidth: options.printWidth,
 			// Keep the block’s first line as written when a directive on the
-			// line above covers it
+			// line above covers it.
 			syntax: isBelowDirective
 				? {
 						...syntax,
@@ -84,7 +84,7 @@ export default async function wrapComments(
 			tabWidth: options.tabWidth,
 		});
 
-		// Removing this empty `#` line would change the directive’s target
+		// Removing this empty `#` line would change the directive’s target.
 		if (
 			isBelowDirective &&
 			EMPTY_COMMENT_PATTERN.test(block[0]!) &&
@@ -94,7 +94,7 @@ export default async function wrapComments(
 		}
 
 		// Keep an empty `#` line after a directive that covers the next line,
-		// so the directive doesn’t start covering the code below
+		// so the directive doesn’t start covering the code below.
 		const lastLine = formattedBlock.at(-1)!;
 
 		if (
@@ -108,8 +108,8 @@ export default async function wrapComments(
 		}
 
 		// Keep an empty `#` line after a PBS directive or continuation line
-		// that ends in a backslash, since Torque reads the next line as part of
-		// the directive
+		// ending in a backslash. Torque reads the following line as part of
+		// that directive.
 		if (
 			EMPTY_COMMENT_PATTERN.test(block.at(-1)!) &&
 			hasTrailingDirectiveMarker(

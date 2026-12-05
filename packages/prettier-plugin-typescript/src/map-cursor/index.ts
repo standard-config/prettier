@@ -15,7 +15,7 @@ export default function mapCursor(
 	for (const edit of edits) {
 		const { source } = edit;
 
-		// A cursor in text that an edit moves follows that text
+		// A cursor in text that an edit moves follows that text.
 		if (
 			source &&
 			cursorOffset >= source.start &&
@@ -32,7 +32,7 @@ export default function mapCursor(
 			);
 		}
 
-		// A cursor where text is inserted stays after the inserted text
+		// A cursor where text is inserted stays after the inserted text.
 		if (
 			cursorOffset < edit.start ||
 			(cursorOffset === edit.start && edit.end > edit.start)
@@ -96,7 +96,7 @@ function getTextOffsets(text: string): number[] {
 	for (const line of text.split('\n')) {
 		const [prefix] = /^[ \t]*(?:\/\*+|\*(?!\/)|\/+)?/.exec(line)!;
 
-		// Only lines of block comments end with a marker
+		// Only lines of block comments end with a marker.
 		const [suffix = ''] = prefix.trimStart().startsWith('//')
 			? []
 			: (/\*\/[ \t]*$/.exec(line) ?? []);

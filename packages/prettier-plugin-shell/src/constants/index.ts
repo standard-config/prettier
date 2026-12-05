@@ -15,15 +15,15 @@ export const MARK_PREFIX = 'prettier_plugin_shell_mark_';
 
 export const MKSH_VARIANT = LangVariant.LangMirBSDKorn;
 
-// PBS directives, including disabled forms, whose trailing backslash Torque
-// reads as a continuation onto the next line
+// Torque treats a trailing backslash on these PBS directives as a line
+// continuation, even on disabled forms.
 export const PBS_DIRECTIVE_PATTERN = /^[# \t]*PBS[ \t]*["']?-/;
 
 export const PRAGMA_PATTERN = /^@(?:format|prettier)$/;
 
 export const PRESERVED_COMMENT_PREFIX_PATTERN = /^#[#:]/;
 
-// Scheduler directives, including forms disabled by spaces or extra `#` markers
+// Also match scheduler directives disabled by spaces or extra `#` markers.
 export const SCHEDULER_DIRECTIVE_PATTERN =
 	/^[# \t]*(?:\$[ \t]*-[A-Za-z]|(?:BSUB|MSUB|OAR|PBS|PJM|SBATCH)[ \t]*["']?-|(?:flux|FLUX):|SBATCH[ \t]+[Hh][Ee][Tt][Jj][Oo][Bb](?:[ \t]|$))/;
 

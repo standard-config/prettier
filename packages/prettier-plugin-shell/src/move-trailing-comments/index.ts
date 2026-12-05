@@ -56,7 +56,7 @@ export default async function moveTrailingComments(
 
 	// A backslash in a comment doesn’t continue a command. In test and
 	// arithmetic expressions, `sh-syntax` starts continued lines with `&&` or
-	// `||` instead
+	// `||` instead.
 	const continuesOnNextLine = (index: number) =>
 		(!fullLine.has(index) &&
 			!trailing.has(index) &&
@@ -72,7 +72,7 @@ export default async function moveTrailingComments(
 		// it covers. Moving `prettier-ignore` could prevent an entire comment
 		// block from reflowing. A pragma or directive could take effect across
 		// the file, and `#!` could become a shebang. Bats recognizes `@test`
-		// only at the end of the function’s opening line
+		// only at the end of the function’s opening line.
 		if (
 			comment.startsWith('#!') ||
 			PRESERVED_COMMENT_PREFIX_PATTERN.test(comment) ||
@@ -97,7 +97,7 @@ export default async function moveTrailingComments(
 		let target = index;
 
 		// Keep moved comments outside the whole command, since a comment line
-		// would break a `\` continuation
+		// would break a `\` continuation.
 		while (target > 0 && continuesOnNextLine(target - 1)) {
 			target -= 1;
 		}
@@ -106,7 +106,7 @@ export default async function moveTrailingComments(
 			.map((commandLine) => commandLine.trim())
 			.join(' ');
 
-		// A comment on an `elif` or `else` line describes the branch it opens
+		// A comment on an `elif` or `else` line describes the branch it opens.
 		if (BRANCH_LINE_PATTERN.test(command)) {
 			moves.push({
 				code,
@@ -127,7 +127,7 @@ export default async function moveTrailingComments(
 
 		// A comment moved below a directive that covers the next line would
 		// take that line’s place, and one moved below a PBS directive that ends
-		// in a backslash would continue the directive
+		// in a backslash would continue the directive.
 		if (
 			isBelowNextLineDirective(lines, target, found, options.endOfLine) ||
 			hasTrailingDirectiveMarker(lines, target - 1)
@@ -160,14 +160,13 @@ export default async function moveTrailingComments(
 	const markPrefix = createMarkPrefix(lines.join('\n'), MARK_PREFIX);
 	let codePromise: Promise<string | undefined> | undefined;
 
-	// Returns the text with the moves applied, or `undefined` when they can’t
-	// be validated together
+	// Apply the moves that pass the marker check. Return `undefined` if none
+	// remain or they fail validation as a group.
 	const applyMoves = async (
 		candidates: ReadonlyArray<Move>
 	): Promise<string | undefined> => {
-		// A moved comment can land inside a string or heredoc and become part
-		// of the code. Marked comments that survive printing without comments
-		// did, so those stay where they are
+		// A moved comment can become part of a string or heredoc. If its marker
+		// survives printing without comments, leave that comment in place.
 		const markedCode = await printWithoutComments(
 			buildText(
 				lines,
@@ -192,8 +191,7 @@ export default async function moveTrailingComments(
 
 		const movedText = buildText(lines, safeMoves, (move) => move.comment);
 
-		// Removed comments leave blank lines, and moving only ever adds lines
-		// that aren’t blank
+		// Moves add only comment lines, which go blank when stripped.
 		codePromise ??= printWithoutComments(text, options);
 		const [code, movedCode] = await Promise.all([
 			codePromise,
@@ -210,7 +208,7 @@ export default async function moveTrailingComments(
 
 		// `sh-syntax` can take more than one pass to settle the indentation of
 		// a moved comment. A change in the number of `#` characters can
-		// indicate duplicated or lost text, so reject that set of moves
+		// indicate duplicated or lost text, so reject that set of moves.
 		let result = movedText;
 
 		for (let pass = 0; pass < MAX_REPRINTS; pass += 1) {
@@ -228,7 +226,7 @@ export default async function moveTrailingComments(
 		}
 
 		// A comment that `sh-syntax` puts back at the end of its line didn’t
-		// move, and its attempted move can leave a blank line behind
+		// move, and its attempted move can leave a blank line behind.
 		const { trailing: remainingTrailing } = await findComments(
 			result.split('\n'),
 			options
@@ -241,8 +239,8 @@ export default async function moveTrailingComments(
 		return result;
 	};
 
-	// Narrows down the moves that can’t be validated by halves, so that a few
-	// of them cost a few validations each rather than one per comment
+	// Split failing groups in half to isolate unsafe moves without validating
+	// every comment individually.
 	const findValidMoves = async (
 		candidates: ReadonlyArray<Move>,
 		isInvalid = false
@@ -258,8 +256,8 @@ export default async function moveTrailingComments(
 		const middle = Math.ceil(candidates.length / 2);
 		const firstMoves = await findValidMoves(candidates.slice(0, middle));
 
-		// When the first half passes, the moves that failed together are in the
-		// second half
+		// If the first half passes, treat the second as the failing group and
+		// skip checking it as a whole.
 		const secondMoves = await findValidMoves(
 			candidates.slice(middle),
 			firstMoves.length === middle
@@ -275,7 +273,7 @@ export default async function moveTrailingComments(
 	}
 
 	// A move that can’t be validated, such as one into an arithmetic
-	// expression, stays out without keeping the other comments in place
+	// expression, stays out without keeping the other comments in place.
 	const validMoves = await findValidMoves(moves, true);
 
 	if (validMoves.length === 0) {
@@ -315,7 +313,7 @@ function buildText(
 
 			// An empty comment line keeps a moved comment from joining the
 			// comment above it. Scheduler directives and the lines that
-			// continue them never join
+			// continue them never join.
 			if (
 				previousLine !== undefined &&
 				COMMENT_LINE_PATTERN.test(previousLine) &&
@@ -328,7 +326,7 @@ function buildText(
 		}
 
 		// A comment moved into a branch can also land above a comment, which
-		// needs the same separation unless it’s a scheduler directive
+		// needs the same separation unless it’s a scheduler directive.
 		if (
 			comments.length > 0 &&
 			COMMENT_LINE_PATTERN.test(line) &&

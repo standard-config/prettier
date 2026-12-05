@@ -89,7 +89,7 @@ async function compare(
 			parser: isTypeScript ? 'typescript' : 'babel',
 		});
 	} catch {
-		// Output parity applies to code both parsers accept
+		// Output parity applies to code both parsers accept.
 		return { type: 'referenceError' };
 	}
 

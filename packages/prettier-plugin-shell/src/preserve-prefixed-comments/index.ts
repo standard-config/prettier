@@ -64,7 +64,7 @@ export default async function preservePrefixedComments(
 		}
 
 		// The printer can put the comment after `&&` or `|` on its own line.
-		// Reattach it to that operator without undoing code formatting
+		// Reattach it to that operator without undoing code formatting.
 		const operatorLine = printedLines[line - 1] ?? '';
 		const operator = operatorLine.trim();
 
@@ -109,7 +109,7 @@ async function getPrefixedComments(
 			line.trimEnd().endsWith('\\');
 
 		// Match possible continuations even if the printer trimmed the spaces
-		// that ended the source directive
+		// that ended the source directive.
 		pbsContinuation = undefined;
 
 		if (endsInBackslash) {

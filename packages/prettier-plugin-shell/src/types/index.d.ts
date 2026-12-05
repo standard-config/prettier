@@ -8,15 +8,14 @@ export interface PluginOptions {
 	 */
 	shCommentWrap?: 'all' | 'full-line' | 'none' | undefined;
 	/**
-	 * Specify the number of spaces per indentation level. Affects files
-	 * formatted by the shell plugin.
+	 * Set the number of spaces per indentation level for files formatted by the
+	 * shell plugin.
 	 *
 	 * @default 2
 	 */
 	shTabWidth?: number | undefined;
 	/**
-	 * Indent lines with tabs instead of spaces. Affects files formatted by the
-	 * shell plugin.
+	 * Indent files formatted by the shell plugin with tabs instead of spaces.
 	 *
 	 * @default false
 	 */

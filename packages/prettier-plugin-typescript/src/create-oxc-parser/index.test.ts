@@ -31,7 +31,7 @@ const REFERENCE_PARSER_NAMES = {
 	'oxc-ts': 'typescript',
 } as const;
 
-// Node types from `oxc-parser` that no case can produce
+// Record why the parity cases cannot produce each of these Oxc node types.
 const SKIPPED_NODE_TYPES: Record<string, string> = {
 	V8IntrinsicExpression:
 		'`oxc-parser` doesn’t expose the option that parses V8 intrinsics such as `%DebugPrint(a)`',

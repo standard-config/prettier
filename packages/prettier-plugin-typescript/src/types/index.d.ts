@@ -2,27 +2,26 @@ import type { Parser, ParserOptions, Plugin } from 'prettier';
 
 export type CommentEdit = {
 	/**
-	 * Directives that the edit turns into block comments.
+	 * These directives become block comments when the edit is applied.
 	 */
 	conversions: Conversion[];
 	/**
-	 * Index of the first line of a comment that the edit moves to another line,
-	 * in the edit’s text.
+	 * This index marks the moved comment’s first line in the replacement.
 	 */
 	movedLine?: number;
 } & TextEdit;
 
 export type Conversion = {
 	/**
-	 * Whether the directive follows code on its line.
+	 * This flag is set when the directive follows code on the same line.
 	 */
 	isTrailing: boolean;
 	/**
-	 * Index of the converted line in the edit’s text.
+	 * This index marks the converted line in the replacement text.
 	 */
 	line: number;
 	/**
-	 * Offset of the original comment.
+	 * This offset marks the start of the original comment.
 	 */
 	start: number;
 };

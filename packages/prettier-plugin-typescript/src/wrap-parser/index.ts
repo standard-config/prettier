@@ -20,7 +20,7 @@ export default function wrapParser(
 	name: ParserName,
 	baseParser: Parser
 ): Parser {
-	// Save each call’s source after any earlier preprocessing
+	// Save each call’s source after any earlier preprocessing.
 	const unchangedTexts = new WeakMap<ParserOptions, string>();
 
 	async function parse(
@@ -37,7 +37,7 @@ export default function wrapParser(
 			}
 
 			// Prettier draws the code frame on its input. Retry the saved
-			// source so this plugin’s edits can’t shift the error location
+			// source so this plugin’s edits can’t shift the error location.
 			await parseText(unchangedText, options);
 
 			let message = `[standard-config] Failed to parse the edited code with \`${name}\`. The parser accepted the code before Standard Config changed it`;
@@ -83,7 +83,7 @@ export default function wrapParser(
 		text: string,
 		options: ParserOptions
 	) => {
-		// Finding comments runs the formatter on code already preprocessed
+		// Finding comments runs the formatter on code already preprocessed.
 		if (isFindingComments()) {
 			return text;
 		}
@@ -151,7 +151,7 @@ function separateShebangLine(text: string, options: ParserOptions): string {
 	const cursorOffset = options.cursorOffset as number;
 
 	// Prettier reads the cursor position after this step, so it has to point
-	// into the returned text
+	// into the returned text.
 	if (result !== text && cursorOffset > text.indexOf('\n')) {
 		options.cursorOffset = cursorOffset + 1;
 	}
@@ -167,7 +167,7 @@ function isPartialFormat(text: string, options: ParserOptions): boolean {
 	return (
 		options.rangeStart > 0 ||
 		// Range formatting parses the selected range again as code of its own,
-		// while keeping the text of the whole file
+		// while keeping the text of the whole file.
 		(options.rangeEnd === Number.POSITIVE_INFINITY &&
 			options.originalText !== text) ||
 		(options.rangeEnd < text.length && !hasInsertedPragma(text, options))
@@ -185,8 +185,7 @@ function hasInsertedPragma(text: string, options: ParserOptions): boolean {
 		return false;
 	}
 
-	// A shebang stays before the pragma, so preserve it when reconstructing the
-	// measured code
+	// Keep the shebang before the pragma when reconstructing the measured code.
 	const [shebang = ''] = /^#!.*\n/.exec(text) ?? [];
 	const code =
 		shebang + text.slice(text.length - options.rangeEnd + shebang.length);

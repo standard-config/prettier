@@ -2,7 +2,7 @@
 import type { Options } from 'prettier';
 
 /**
- * JavaScript with uneven spacing for cursor and range formatting tests.
+ * The cursor and range tests use this JavaScript sample for its uneven spacing.
  */
 export const JAVASCRIPT_SAMPLE =
 	'const   a = {b:1};\n\nfunction   foo( x ){ return (x||(y||z)) }\n\nclass A { m(){ return `a${b}` } }\n';
@@ -11,7 +11,8 @@ const JAVASCRIPT_TEMPLATES =
 	'const foo = `bar`;\n// baz qux quux corge grault\nconst garply = `waldo ${fred} plugh`;\nconst xyzzy = thud`foo${bar}baz${qux}`;\n';
 
 /**
- * Cursor inputs covering every source offset, including template text.
+ * The cursor tests cover every offset in these inputs, including offsets inside
+ * template text.
  */
 export const CURSOR_INPUTS = {
 	'oxc': [JAVASCRIPT_SAMPLE, JAVASCRIPT_TEMPLATES],
@@ -22,7 +23,7 @@ export const CURSOR_INPUTS = {
 };
 
 /**
- * JavaScript cases shared by the `oxc` and `oxc-ts` parity tests.
+ * The `oxc` and `oxc-ts` parity tests share these JavaScript cases.
  */
 export const JAVASCRIPT_CASES: Record<string, string[]> = {
 	adjacentComments: [
@@ -359,7 +360,8 @@ export const JAVASCRIPT_CASES: Record<string, string[]> = {
 };
 
 /**
- * Options for testing project settings, Prettier defaults, and `semi: false`.
+ * The tests compare parser output using the project config, Prettier’s
+ * defaults, and those defaults with `semi: false`.
  */
 export const OPTION_SETS: Record<string, Options> = {
 	'config': {
@@ -378,7 +380,7 @@ export const OPTION_SETS: Record<string, Options> = {
 };
 
 /**
- * TypeScript cases for comparing `oxc-ts` with Prettier’s `typescript` parser.
+ * These cases compare `oxc-ts` with Prettier’s `typescript` parser.
  */
 export const TYPESCRIPT_CASES: Record<string, string[]> = {
 	comments: [
@@ -462,7 +464,7 @@ export const TYPESCRIPT_CASES: Record<string, string[]> = {
 };
 
 /**
- * TypeScript cases where the file path affects how the parsers read the input.
+ * The file path affects how the parsers interpret these TypeScript inputs.
  */
 export const TYPESCRIPT_PATH_CASES: Array<{
 	filepath: string | undefined;

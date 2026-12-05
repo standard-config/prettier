@@ -203,7 +203,7 @@ async function findPriorParser(
 			ParserOrigin | undefined;
 
 		// Treat the selected copied wrapper as entered, even for lazy parsers.
-		// This assumes the plugin list has not changed before first entry
+		// This assumes the plugin list has not changed before first entry.
 		if (
 			(isSelectedParser && origin !== undefined) ||
 			parserHook === currentParser[hook] ||
@@ -409,7 +409,7 @@ export async function withPriorParserOptions<T>(
 		}
 
 		if (previousContext) {
-			// Nested handoffs are defaults, not explicit hook overrides
+			// Nested handoffs are defaults, not explicit hook overrides.
 			previousContext.snapshot = {
 				locEnd: options.locEnd,
 				locStart: options.locStart,

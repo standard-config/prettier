@@ -84,7 +84,7 @@ function needsBabel(
 	while (pending.length > 0) {
 		const node = pending.pop()!;
 
-		// A comment before the star attaches to Babel’s namespace specifier
+		// A comment before the star attaches to Babel’s namespace specifier.
 		if (
 			node.type === 'ExportAllDeclaration' &&
 			node.exported &&
@@ -100,7 +100,7 @@ function needsBabel(
 		}
 
 		// Babel represents methods and directive prologues separately. Prettier
-		// uses those nodes when attaching nearby comments
+		// uses those nodes when attaching nearby comments.
 		const isMethod =
 			node.type === 'MethodDefinition' ||
 			(node.type === 'Property' &&

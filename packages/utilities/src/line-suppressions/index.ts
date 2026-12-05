@@ -3,7 +3,8 @@ import {
 	SEMGREP_PREVIOUS_LINE_PATTERN,
 } from '../constants/index.ts';
 
-// Codespell needs punctuation before its directive and reads words on that line
+// Codespell requires punctuation before its directive and reads the words that
+// follow on the same line.
 const CODESPELL_LINE_PATTERN =
 	/[^\p{L}\p{N}_\s]\s*codespell:ignore(?![-\p{L}\p{N}_])/u;
 const CODESPELL_NEXT_LINE_PATTERN =
@@ -11,13 +12,13 @@ const CODESPELL_NEXT_LINE_PATTERN =
 
 const CSPELL_LINE_PATTERN = /\bc?spell(?:-?checker)?::?\s*disable-line\b/i;
 const CSPELL_NEXT_LINE_PATTERN = /\bc?spell(?:-?checker)?::?\s*disable-next\b/i;
-// CSpell matches range aliases separately from its in-document settings
+// CSpell matches range aliases separately from its in-document settings.
 const CSPELL_RANGE_PATTERN =
 	/\bc?spell(?:-?checker)?::?\s*(?:disable\b(?!-)|enable\b)/i;
 const CSPELL_SETTING_PATTERN =
 	/\b(?:c?spell|spell-?checker)::?\s*(?:(?:dictionar(?:ies|y)|(?:disable|enable)(?:(?:allow)?compoundwords|casesensitive)|(?:flag|forbid|ignore)(?:-?words?)?|locale?|words?)\b(?!-)|(?:ignore|include)_?reg_?exp\s+\S|language\s\b)/i;
 
-// detect-secrets needs the real comment delimiters on the physical line
+// detect-secrets needs the real comment delimiters on the physical line.
 const DETECT_SECRETS_LINE_PATTERN =
 	/(?:[#']|\/\/|--) *pragma: ?(?:allow|white)list[ -]secret|\/\* *pragma: ?(?:allow|white)list[ -]secret.*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?(?:allow|white)list[ -]secret.*?-->[ \t]*$/;
 const DETECT_SECRETS_NEXT_LINE_PATTERN =
@@ -78,7 +79,7 @@ export function hasPhysicalNextLineSuppression(
 		hasCSpellNextLineSuppression(line) ||
 		DETECT_SECRETS_NEXT_LINE_PATTERN.test(line) ||
 		SEMGREP_PREVIOUS_LINE_PATTERN.test(line) ||
-		// CSpell’s separator can consume both line endings around an empty line
+		// CSpell’s separator can consume both newlines around a blank line.
 		(line === '' &&
 			lineBeforeBlank !== undefined &&
 			hasCSpellNextLineSuppression(lineBeforeBlank))
