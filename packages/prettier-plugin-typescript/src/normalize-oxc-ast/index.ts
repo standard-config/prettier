@@ -10,7 +10,7 @@ type Context = {
 	textWithoutComments?: string;
 };
 
-// Prettier reads `__contentEnd` to find the last token before the semicolon
+// Prettier’s built-in parsers set `__contentEnd` on these node types.
 const CONTENT_END_TYPES = new Set([
 	'AccessorProperty',
 	'DoWhileStatement',
@@ -220,10 +220,15 @@ function normalizeOptionalChain(node: OxcNode): boolean {
 }
 
 /**
- * Records the end of the last token before a node’s trailing semicolon.
+ * Records the end of the last token before a node’s trailing semicolon, or the
+ * node’s end when it has none.
  */
 function setContentEnd(node: OxcNode, context: Context): void {
+	// With `semi: true`, this field tells Prettier to add the missing semicolon
+	// to a statement kept by `prettier-ignore`.
 	if (context.text[node.end - 1] !== ';') {
+		node.__contentEnd = node.end;
+
 		return;
 	}
 

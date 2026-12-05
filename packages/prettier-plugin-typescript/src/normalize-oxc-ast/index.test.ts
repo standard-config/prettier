@@ -362,14 +362,14 @@ test('rotates chains of the same logical operator to nest on the left', () => {
 	});
 });
 
-test('records where content ends before a semicolon', () => {
+test('records where statement content ends, with or without a semicolon', () => {
 	const [withComments, withoutSemicolon, classDeclaration] = getStatements(
 		normalize('foo() /* bar */\n ;\nbaz()\nclass Qux { quux = 1 ; }\n')
 	);
 	const classBody = classDeclaration!.body as OxcNode;
 
 	expect(withComments!.__contentEnd).toBe(5);
-	expect(withoutSemicolon).not.toHaveProperty('__contentEnd');
+	expect(withoutSemicolon!.__contentEnd).toBe(24);
 	expect((classBody.body as OxcNode[])[0]!.__contentEnd).toBe(45);
 });
 
