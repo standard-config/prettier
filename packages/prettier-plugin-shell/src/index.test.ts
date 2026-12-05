@@ -61,7 +61,6 @@ test('exposes correct public API', () => {
 		      "openrc",
 		      "sh",
 		      "shell-script",
-		      "zsh",
 		    ],
 		    "extensions": [
 		      ".bash",
@@ -132,6 +131,24 @@ test('exposes correct public API', () => {
 		      "shellscript",
 		    ],
 		  },
+		  {
+		    "name": "Bats",
+		    "parsers": [
+		      "bats",
+		    ],
+		  },
+		  {
+		    "name": "mksh",
+		    "parsers": [
+		      "mksh",
+		    ],
+		  },
+		  {
+		    "name": "Zsh",
+		    "parsers": [
+		      "zsh",
+		    ],
+		  },
 		]
 	`);
 
@@ -141,7 +158,10 @@ test('exposes correct public API', () => {
 	expect(pluginShell.options).toHaveProperty('shUseTabs.default', false);
 
 	expect(pluginShell).toHaveProperty('parsers');
+	expect(pluginShell.parsers).toHaveProperty('bats');
+	expect(pluginShell.parsers).toHaveProperty('mksh');
 	expect(pluginShell.parsers).toHaveProperty('sh');
+	expect(pluginShell.parsers).toHaveProperty('zsh');
 
 	expect(pluginShell).toHaveProperty('printers');
 	expect(pluginShell.printers).toHaveProperty('sh');
@@ -1502,10 +1522,40 @@ test.each([
 		variant: 'mksh',
 	},
 	{
+		filename: 'foo',
+		input: '#!/usr/bin/env zsh\nif (( $+commands[git] )); then\n  echo foo\nfi\n',
+		output: '#!/usr/bin/env zsh\n\nif (($+commands[git])); then\n  echo foo\nfi\n',
+		variant: 'Zsh',
+	},
+	{
 		filename: 'foo.BATS',
 		input: '@test "foo" {\nrun bar\n}\n',
 		output: '@test "foo" {\n  run bar\n}\n',
 		variant: 'Bats',
+	},
+	{
+		filename: 'foo.mksh',
+		input: 'foo   |&\n',
+		output: 'foo |&\n',
+		variant: 'mksh',
+	},
+	{
+		filename: 'foo.zsh',
+		input: 'if (( $+commands[git] )); then\n  echo foo\nfi\n',
+		output: 'if (($+commands[git])); then\n  echo foo\nfi\n',
+		variant: 'Zsh',
+	},
+	{
+		filename: 'foo.zsh-theme',
+		input: 'if (( $+commands[git] )); then\n  echo foo\nfi\n',
+		output: 'if (($+commands[git])); then\n  echo foo\nfi\n',
+		variant: 'Zsh',
+	},
+	{
+		filename: '.zshrc',
+		input: 'if (( $+commands[git] )); then\n  echo foo\nfi\n',
+		output: 'if (($+commands[git])); then\n  echo foo\nfi\n',
+		variant: 'Zsh',
 	},
 ])(
 	'formats $variant in a file named $filename with the inferred parser',
@@ -1879,19 +1929,34 @@ test('formats Bats files', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('formats Bats code in Markdown after a Bats shebang', async () => {
+test('formats `sh` fences as Bats when they have a Bats shebang', async () => {
 	const options = { filepath: 'foo.md', plugins: [pluginShell] };
 
 	const output = await format(
-		'```bats\n#!/usr/bin/env bats\n@test "foo" {\n  run bar # baz\n}\n```\n',
+		'```sh\n#!/usr/bin/env bats\n@test "foo" {\n  run bar # Comment\n}\n```\n',
 		options
 	);
 
 	expect(output).toBe(
-		'```bats\n#!/usr/bin/env bats\n\n@test "foo" {\n  # baz\n  run bar\n}\n```\n'
+		'```sh\n#!/usr/bin/env bats\n\n@test "foo" {\n  # Comment\n  run bar\n}\n```\n'
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 });
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'formats `bats` fences without a shebang using the `%s` parser',
+	async (parser) => {
+		const input = '```bats\n@test "foo" {\nrun bar # Comment\n}\n```\n';
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			'```bats\n@test "foo" {\n  # Comment\n  run bar\n}\n```\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
 
 test('formats mksh scripts', async () => {
 	const options = { filepath: 'foo.sh', plugins: [pluginShell] };
@@ -1910,6 +1975,101 @@ test('formats `.mksh` files as mksh', async () => {
 	expect(output).toBe('# bar\nfoo |&\n');
 	await expect(format(output, options)).resolves.toBe(output);
 });
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'formats `mksh` fences without a shebang using the `%s` parser',
+	async (parser) => {
+		const input = '```mksh\nfoo |& # Comment\n```\n';
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe('```mksh\n# Comment\nfoo |&\n```\n');
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'keeps the line break after a coprocess in `mksh` fences with the `%s` parser',
+	async (parser) => {
+		const input = '```mksh\nfoo |&\nprint -p bar\n```\n';
+
+		await expect(
+			format(input, { parser, plugins: [pluginShell] })
+		).resolves.toBe(input);
+	}
+);
+
+test.each([
+	{
+		input: 'if (( $+commands[git] )); then\n  echo foo\nfi\n',
+		output: 'if (($+commands[git])); then\n  echo foo\nfi\n',
+		syntax: 'command existence checks',
+	},
+	{
+		input: `echo   \${hook_com[branch-replace]}\n`,
+		output: `echo \${hook_com[branch-replace]}\n`,
+		syntax: 'hyphenated subscripts',
+	},
+])(
+	'formats `.zsh` files as Zsh, preserving $syntax',
+	async ({ input, output: expectedOutput }) => {
+		const options = { filepath: 'foo.zsh', plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('moves a trailing comment above a Zsh parameter expansion in a `.zsh` file', async () => {
+	const input = `print \${(j: :)foo} # Comment\n`;
+	const options = { filepath: 'foo.zsh', plugins: [pluginShell] };
+
+	const output = await format(input, options);
+
+	expect(output).toBe(`# Comment\nprint \${(j: :)foo}\n`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'formats `zsh` fences as Zsh beside `sh` fences with the `%s` parser',
+	async (parser) => {
+		const input = `\`\`\`zsh
+if (( $+commands[git] )); then
+  echo   \${hook_com[branch-replace]}
+fi
+print \${(j: :)foo} # Comment
+\`\`\`
+
+\`\`\`sh
+if (( $+commands[git] )); then
+  echo   foo
+fi
+\`\`\`
+`;
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`\`\`\`zsh
+if (($+commands[git])); then
+  echo \${hook_com[branch-replace]}
+fi
+# Comment
+print \${(j: :)foo}
+\`\`\`
+
+\`\`\`sh
+if (($ + commands[git])); then
+  echo foo
+fi
+\`\`\`
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
 
 test('keeps Bats `@test` comments on their function lines', async () => {
 	const input = 'foo() { # @test\n  run bar\n}\n';

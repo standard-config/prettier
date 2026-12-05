@@ -6,8 +6,11 @@ import separateShebang from '@standard-config/utilities/separate-shebang';
 import { basename, dirname } from 'node:path';
 import { createSourceIndex, ParseError, processor } from 'sh-syntax';
 import {
+	BATS_VARIANT,
 	LEADING_TRIVIA_LINE_PATTERN,
+	MKSH_VARIANT,
 	PRAGMA_PATTERN,
+	ZSH_VARIANT,
 } from './constants/index.ts';
 import inferVariant from './infer-variant/index.ts';
 import moveTrailingComments from './move-trailing-comments/index.ts';
@@ -15,6 +18,12 @@ import preservePrefixedComments from './preserve-prefixed-comments/index.ts';
 import wrapComments from './wrap-comments/index.ts';
 
 type ShellOptions = ParserOptions & { variant: number };
+
+const PARSER_VARIANTS = new Map<string, number>([
+	['bats', BATS_VARIANT],
+	['mksh', MKSH_VARIANT],
+	['zsh', ZSH_VARIANT],
+]);
 
 /**
  * Checks for a standalone `@format` or `@prettier` pragma in leading comments.
@@ -47,6 +56,17 @@ function getShOptions<T>(options: ParserOptions<T>): ParserOptions<T> {
 }
 
 /**
+ * Selects Bats, mksh, or Zsh by parser name. Otherwise, checks the file name
+ * and shebang for a recognized dialect.
+ */
+function getVariant(text: string, options: ParserOptions): number {
+	return (
+		PARSER_VARIANTS.get(options.parser as string) ??
+		inferVariant(text, options.filepath)
+	);
+}
+
+/**
  * Prints shell code with `sh-syntax`, separating a shebang from what follows
  * and wrapping comments as `shCommentWrap` selects.
  */
@@ -55,7 +75,7 @@ async function printShell(
 ): Promise<string> {
 	const shOptions: ShellOptions = {
 		...getShOptions(options),
-		variant: inferVariant(options.originalText, options.filepath),
+		variant: getVariant(options.originalText, options),
 	};
 
 	const printText = async (text: string) => {
@@ -100,7 +120,6 @@ export const languages: Plugin['languages'] = [
 			'openrc',
 			'sh',
 			'shell-script',
-			'zsh',
 		],
 		extensions: [
 			'.bash',
@@ -169,6 +188,21 @@ export const languages: Plugin['languages'] = [
 		parsers: ['sh'],
 		vscodeLanguageIds: ['shellscript'],
 	},
+	// Prettier matches Markdown fence labels to these language names. Keep file
+	// names, extensions, and interpreters on the Shell entry so standalone
+	// files use the `sh` parser.
+	{
+		name: 'Bats',
+		parsers: ['bats'],
+	},
+	{
+		name: 'mksh',
+		parsers: ['mksh'],
+	},
+	{
+		name: 'Zsh',
+		parsers: ['zsh'],
+	},
 ];
 
 export const options: Plugin['options'] = {
@@ -206,40 +240,45 @@ export const options: Plugin['options'] = {
 	},
 };
 
-// Prettier prints with the printer of the plugin that supplies the parser
-export const parsers: Plugin['parsers'] = {
-	sh: {
-		astFormat: 'sh',
-		hasPragma,
-		locEnd: (node) => node.end,
-		locStart: (node) => node.start,
-		// The printer uses the original text, so report syntax errors here
-		parse: async (text, options) => {
-			try {
-				return await processor(text, {
-					filepath: options.filepath,
-					variant: inferVariant(text, options.filepath),
-				});
-			} catch (error) {
-				if (error instanceof ParseError && error.pos) {
-					const { column, line, offset } = error.pos;
-					const sourceIndex = createSourceIndex(text);
+const SHELL_PARSER = {
+	astFormat: 'sh',
+	hasPragma,
+	locEnd: (node) => node.end,
+	locStart: (node) => node.start,
+	// The printer uses the original text, so report syntax errors here
+	parse: async (text, options) => {
+		try {
+			return await processor(text, {
+				filepath: options.filepath,
+				variant: getVariant(text, options),
+			});
+		} catch (error) {
+			if (error instanceof ParseError && error.pos) {
+				const { column, line, offset } = error.pos;
+				const sourceIndex = createSourceIndex(text);
 
-					// Convert the byte offsets to UTF-16 before measuring
-					// Prettier’s one-based column
-					const lineStart = sourceIndex(offset - column);
-					const start = {
-						column: sourceIndex(offset) - lineStart + 1,
-						line,
-					};
+				// Convert the byte offsets to UTF-16 before measuring
+				// Prettier’s one-based column
+				const lineStart = sourceIndex(offset - column);
+				const start = {
+					column: sourceIndex(offset) - lineStart + 1,
+					line,
+				};
 
-					Object.assign(error, { loc: { start } });
-				}
-
-				throw error;
+				Object.assign(error, { loc: { start } });
 			}
-		},
-	} satisfies Parser<File>,
+
+			throw error;
+		}
+	},
+} satisfies Parser<File>;
+
+// Register each parser name here so Prettier uses this plugin’s shell printer.
+export const parsers: Plugin['parsers'] = {
+	bats: SHELL_PARSER,
+	mksh: SHELL_PARSER,
+	sh: SHELL_PARSER,
+	zsh: SHELL_PARSER,
 };
 
 export const printers: Plugin['printers'] = {

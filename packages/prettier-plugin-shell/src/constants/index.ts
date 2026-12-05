@@ -26,3 +26,5 @@ export const PRESERVED_COMMENT_PREFIX_PATTERN = /^#[#:]/;
 // Scheduler directives, including forms disabled by spaces or extra `#` markers
 export const SCHEDULER_DIRECTIVE_PATTERN =
 	/^[# \t]*(?:\$[ \t]*-[A-Za-z]|(?:BSUB|MSUB|OAR|PBS|PJM|SBATCH)[ \t]*["']?-|(?:flux|FLUX):|SBATCH[ \t]+[Hh][Ee][Tt][Jj][Oo][Bb](?:[ \t]|$))/;
+
+export const ZSH_VARIANT = LangVariant.LangZsh;
