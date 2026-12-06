@@ -127,7 +127,7 @@ test('resolves `plugins` to a Prettier-compatible format', () => {
 				files: ['*.json'],
 				options: {
 					plugins: [
-						'prettier-plugin-expand-json',
+						'prettier-plugin-json-jsonc',
 						'prettier-plugin-bar',
 					],
 				},

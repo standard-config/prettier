@@ -14,13 +14,14 @@ import {
  */
 const BASE_CONFIG: StandardConfig = {
 	plugins: [
-		'prettier-plugin-expand-json',
+		'prettier-plugin-json-jsonc',
 		'prettier-plugin-markdown-html',
 		'prettier-plugin-shell',
 		'prettier-plugin-typescript',
 		'prettier-plugin-yaml',
 	],
 	bracketSpacing: true,
+	jsonCollectionWrap: 'expand',
 	printWidth: 80,
 	quoteProps: 'consistent',
 	singleQuote: true,
@@ -47,7 +48,7 @@ const BASE_CONFIG: StandardConfig = {
 			options: {
 				plugins: [
 					'prettier-plugin-sort-json',
-					'prettier-plugin-expand-json',
+					'prettier-plugin-json-jsonc',
 				],
 				jsonRecursiveSort: true,
 				jsonSortOrder: ['$schema'],
@@ -148,7 +149,7 @@ const BASE_CONFIG: StandardConfig = {
 				plugins: [
 					/* prettier-ignore */
 					'prettier-plugin-pkg',
-					'prettier-plugin-expand-json',
+					'prettier-plugin-json-jsonc',
 				],
 				packageSortOrder: [
 					'$schema',

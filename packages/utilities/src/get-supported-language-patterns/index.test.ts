@@ -14,6 +14,6 @@ test('throws when Prettier doesn’t define a language', () => {
 	expect(() =>
 		getSupportedLanguagePatterns('Rust')
 	).toThrowErrorMatchingInlineSnapshot(
-		`[Error: Standard Config error: expected Prettier to provide support for the \`Rust\` language]`
+		`[Error: [standard-config] Prettier did not list \`Rust\` among its supported languages]`
 	);
 });

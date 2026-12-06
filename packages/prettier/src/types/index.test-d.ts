@@ -5,7 +5,12 @@ test('exposes valid types', () => {
 	expectTypeOf<StandardConfig>().toBeObject();
 	expectTypeOf<StandardOptions>().toBeObject();
 
-	expectTypeOf<StandardOptions>().toHaveProperty('jsonSortOrder');
+	expectTypeOf<StandardOptions>()
+		.toHaveProperty('jsonCollectionWrap')
+		.toEqualTypeOf<'collapse' | 'expand' | 'inherit' | undefined>();
+	expectTypeOf<StandardOptions>()
+		.toHaveProperty('jsonSortOrder')
+		.toEqualTypeOf<string | string[] | undefined>();
 	expectTypeOf<StandardOptions>()
 		.toHaveProperty('shCommentWrap')
 		.toEqualTypeOf<'all' | 'full-line' | 'none' | undefined>();

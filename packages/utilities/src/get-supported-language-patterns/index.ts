@@ -17,7 +17,7 @@ export default function getSupportedLanguagePatterns(
 
 		if (!language) {
 			throw new Error(
-				`Standard Config error: expected Prettier to provide support for the \`${name}\` language`
+				`[standard-config] Prettier did not list \`${name}\` among its supported languages`
 			);
 		}
 

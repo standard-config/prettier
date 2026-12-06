@@ -3,8 +3,9 @@
 exports[`is a valid Prettier config 1`] = `
 {
   "bracketSpacing": true,
+  "jsonCollectionWrap": "expand",
   "plugins": [
-    "prettier-plugin-expand-json",
+    "prettier-plugin-json-jsonc",
     "prettier-plugin-markdown-html",
     "prettier-plugin-shell",
     "prettier-plugin-typescript",
@@ -147,7 +148,7 @@ exports[`is a valid Prettier config 2`] = `
         ],
         "plugins": [
           "prettier-plugin-sort-json",
-          "prettier-plugin-expand-json",
+          "prettier-plugin-json-jsonc",
         ],
       },
     },
@@ -326,7 +327,7 @@ exports[`is a valid Prettier config 2`] = `
         ],
         "plugins": [
           "prettier-plugin-pkg",
-          "prettier-plugin-expand-json",
+          "prettier-plugin-json-jsonc",
         ],
       },
     },

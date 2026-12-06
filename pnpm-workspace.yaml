@@ -22,7 +22,7 @@ lockfile:
 minimumReleaseAgeExclude:
   - '@standard-config/*'
   - prettier
-  - prettier-plugin-expand-json
+  - prettier-plugin-json-jsonc
   - prettier-plugin-markdown-html
   - prettier-plugin-yaml
 

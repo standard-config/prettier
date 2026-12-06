@@ -6,7 +6,7 @@ import type {
 import type { StandardConfig, StandardOptions } from '../types/index.d.ts';
 import prioritizeKeys from '@standard-config/utilities/prioritize-keys';
 import { fileURLToPath } from 'node:url';
-import * as pluginExpandJSON from 'prettier-plugin-expand-json';
+import * as pluginJSON from 'prettier-plugin-json-jsonc';
 import * as pluginMarkdownHTML from 'prettier-plugin-markdown-html';
 import * as pluginPkg from 'prettier-plugin-pkg';
 import * as pluginShell from 'prettier-plugin-shell';
@@ -18,7 +18,7 @@ import * as pluginYAML from 'prettier-plugin-yaml';
  * Maps shipped plugin names to their options and modules or absolute paths.
  */
 const PLUGINS = new Map([
-	registerPlugin('prettier-plugin-expand-json', pluginExpandJSON),
+	registerPlugin('prettier-plugin-json-jsonc', pluginJSON),
 	registerPlugin('prettier-plugin-markdown-html', pluginMarkdownHTML),
 	registerPlugin('prettier-plugin-pkg', pluginPkg),
 	registerPlugin('prettier-plugin-shell', pluginShell, true),

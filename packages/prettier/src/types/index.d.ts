@@ -1,6 +1,10 @@
 import type { Options as PrettierOptions } from 'prettier';
+import type {} from 'prettier-plugin-json-jsonc';
+import type {} from 'prettier-plugin-markdown-html';
 import type {} from 'prettier-plugin-shell';
+import type {} from 'prettier-plugin-sort-json';
 import type {} from 'prettier-plugin-typescript';
+import type {} from 'prettier-plugin-yaml';
 
 type DefaultOptions = {
 	/**
@@ -10,10 +14,18 @@ type DefaultOptions = {
 	 */
 	bracketSpacing?: PrettierOptions['bracketSpacing'];
 	/**
+	 * Choose how non-empty arrays and objects wrap. `collapse` uses one line
+	 * when they fit. `expand` puts each item or property on its own line.
+	 * `inherit` follows the current parser’s wrapping rules.
+	 *
+	 * @default 'expand'
+	 */
+	jsonCollectionWrap?: PrettierOptions['jsonCollectionWrap'];
+	/**
 	 * Set the order of keys in JSON files. In an array, place `*` where
 	 * unmatched keys should sort. Omit it to put them last.
 	 */
-	jsonSortOrder?: string | string[] | undefined;
+	jsonSortOrder?: PrettierOptions['jsonSortOrder'] | string[];
 	/**
 	 * Specify the line length that the printer will wrap on.
 	 *

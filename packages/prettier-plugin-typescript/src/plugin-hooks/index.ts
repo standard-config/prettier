@@ -75,7 +75,8 @@ export function callParserWithCompatibility(
 }
 
 /**
- * Creates a resolver that finds and caches the prior compatible parser.
+ * Creates a resolver for prior compatible parsers. Each options object has its
+ * own cache of hook lookups.
  */
 export function createPriorParserResolver(
 	name: ParserName,
@@ -202,8 +203,9 @@ async function findPriorParser(
 		const origin = Reflect.get(parser, PARSER_ORIGIN) as
 			ParserOrigin | undefined;
 
-		// Treat the selected copied wrapper as entered, even for lazy parsers.
-		// This assumes the plugin list has not changed before first entry.
+		// When this plugin’s hook first runs, skip the selected wrapper copy
+		// because it is already running, even if it was loaded lazily. This
+		// assumes the plugin list still matches the one Prettier used.
 		if (
 			(isSelectedParser && origin !== undefined) ||
 			parserHook === currentParser[hook] ||
@@ -258,7 +260,7 @@ async function findPriorParser(
 }
 
 /**
- * Resolves and caches a parser or initializer by plugin index.
+ * Shares a cached parser promise across hook lookups at the same plugin index.
  */
 async function resolveParser(
 	state: ResolverState,
@@ -331,8 +333,9 @@ function hasParsers(plugin: unknown): plugin is PluginWithParsers {
 }
 
 /**
- * Preserves lifecycle changes while invoking a prior hook. Only a successful
- * parse adopts the parser’s unchanged location functions.
+ * Runs the prior hook with its settings on the shared options object. Explicit
+ * changes to the plugin list or location functions survive errors. A successful
+ * parse also keeps any default location functions the hook leaves in place.
  */
 export async function withPriorParserOptions<T>(
 	options: ParserOptions,
@@ -409,7 +412,8 @@ export async function withPriorParserOptions<T>(
 		}
 
 		if (previousContext) {
-			// Nested handoffs are defaults, not explicit hook overrides.
+			// Reset the outer hook’s baseline so it can distinguish its own
+			// changes from those made during the nested call.
 			previousContext.snapshot = {
 				locEnd: options.locEnd,
 				locStart: options.locStart,

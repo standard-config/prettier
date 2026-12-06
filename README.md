@@ -83,7 +83,7 @@ ln -s node_modules/@standard-config/prettier/.editorconfig
 
 - [**@standard-config/oxlint**](https://github.com/standard-config/oxlint)
 - [**@standard-config/tsconfig**](https://github.com/standard-config/tsconfig)
-- [**prettier-plugin-expand-json**](https://github.com/porada/prettier-plugin-expand-json)
+- [**prettier-plugin-json-jsonc**](https://github.com/porada/prettier-plugin-json-jsonc)
 - [**prettier-plugin-markdown-html**](https://github.com/porada/prettier-plugin-markdown-html)
 - [**prettier-plugin-yaml**](https://github.com/porada/prettier-plugin-yaml)
 
