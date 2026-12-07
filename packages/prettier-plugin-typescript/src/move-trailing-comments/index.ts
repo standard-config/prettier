@@ -33,6 +33,7 @@ import createCommentSyntax, {
 	hasSonarMarker,
 	isDefaultCaseComment,
 	isNextLineDirective,
+	isNextNodeCoverageHint,
 } from '../create-comment-syntax/index.ts';
 
 type MoveContext = {
@@ -176,7 +177,7 @@ export default function moveTrailingComments(
 		// line, so place the comment above any directive covering the target
 		// line and any comments grouped with that directive.
 		let commentAbove = isRelocated
-			? findDirectiveAbove(text, targetLineStart, found)
+			? findCoveringDirective(text, targetLineStart, found)
 			: undefined;
 
 		while (commentAbove) {
@@ -191,7 +192,7 @@ export default function moveTrailingComments(
 				found
 			);
 			commentAbove =
-				findDirectiveAbove(text, targetLineStart, found) ??
+				findCoveringDirective(text, targetLineStart, found) ??
 				findOwnLineCommentAbove(text, targetLineStart, found);
 		}
 
@@ -227,7 +228,7 @@ export default function moveTrailingComments(
 				targetLineStart,
 				options.endOfLine
 			) ||
-			findDirectiveAbove(text, targetLineStart, found) !== undefined ||
+			findCoveringDirective(text, targetLineStart, found) !== undefined ||
 			blockCommentRanges.some(
 				({ end, start }) =>
 					start >= targetCodeStart &&
@@ -415,6 +416,74 @@ export function findDirectiveAbove(
 			end < lineStart &&
 			(followsSuppression || isNextLineDirective(text.slice(start, end)))
 	);
+}
+
+/**
+ * Returns the directive a moved comment could separate from this line’s code.
+ */
+function findCoveringDirective(
+	text: string,
+	lineStart: number,
+	found: FoundComments
+): TextRange | undefined {
+	return (
+		findDirectiveAbove(text, lineStart, found) ??
+		findCoverageHintAbove(text, lineStart, found)
+	);
+}
+
+/**
+ * Returns a coverage hint separated from this line’s code by blank lines.
+ * Vitest’s V8 coverage still applies the hint unless a comment intervenes.
+ */
+function findCoverageHintAbove(
+	text: string,
+	lineStart: number,
+	found: FoundComments
+): TextRange | undefined {
+	let index = lineStart;
+
+	while (index > 0 && /\s/.test(text[index - 1]!)) {
+		index -= 1;
+	}
+
+	if (text.slice(index, lineStart).split('\n').length < 3) {
+		return undefined;
+	}
+
+	const hint = findRange(index, getCoverageHints(text, found));
+
+	if (hint === undefined) {
+		return undefined;
+	}
+
+	const leadingSpace = /\s*/y;
+	leadingSpace.lastIndex = lineStart;
+	leadingSpace.exec(text);
+
+	return getAllComments(found).some(
+		({ start }) => start === leadingSpace.lastIndex
+	)
+		? undefined
+		: hint;
+}
+
+const coverageHints = new WeakMap<FoundComments, TextRange[]>();
+
+/**
+ * Lists the ranges of coverage hints the plugin keeps with the next node.
+ */
+function getCoverageHints(text: string, found: FoundComments): TextRange[] {
+	let hints = coverageHints.get(found);
+
+	if (hints === undefined) {
+		hints = getAllComments(found).filter(({ end, start }) =>
+			isNextNodeCoverageHint(text.slice(start, end))
+		);
+		coverageHints.set(found, hints);
+	}
+
+	return hints;
 }
 
 /**

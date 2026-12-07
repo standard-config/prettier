@@ -208,6 +208,13 @@ export function isNextLineDirective(comment: string): boolean {
 }
 
 /**
+ * Checks for a coverage hint the plugin keeps with the next node.
+ */
+export function isNextNodeCoverageHint(comment: string): boolean {
+	return COVERAGE_NEXT_LINE_PATTERN.test(getCommentText(comment));
+}
+
+/**
  * Checks the last line of a block comment for a TypeScript suppression after
  * any leading slashes or asterisks.
  */

@@ -359,6 +359,185 @@ test.each(JAVASCRIPT_PARSER_NAMES)(
 	}
 );
 
+test.each(
+	[
+		{
+			input: '/* v8 ignore next */\n\nfoo(); // bar\n',
+			subject: 'across a blank line',
+		},
+		{
+			input: '/* node:coverage ignore next */\n\n\nfoo(); // bar\n',
+			output: '/* node:coverage ignore next */\n\nfoo(); // bar\n',
+			subject: 'across several blank lines',
+			unwrapped: '/* node:coverage ignore next */\n\nfoo(); // bar\n',
+		},
+		{
+			input: '// c8 ignore next\n\nfoo(); // bar\n',
+			output: '/* c8 ignore next */\n\nfoo(); // bar\n',
+			subject: 'in a `//` comment across a blank line',
+		},
+		{
+			input: 'foo(); /* v8 ignore next */\n\nbar(); // baz\n',
+			subject: 'after code on its line across a blank line',
+		},
+		{
+			input: '/* istanbul ignore if */\n\nif (foo) bar(); // baz\n',
+			subject: 'for an `if` branch across a blank line',
+		},
+		{
+			input: '/* node:coverage ignore else */\n\nif (foo) bar(); // baz\n',
+			subject: 'for an `else` branch across a blank line',
+		},
+		{
+			input: 'function foo() {\n  /* v8 ignore next */\n\n  return bar(); // baz\n}\n',
+			subject: 'in a block across a blank line',
+		},
+		{
+			input: '/* v8 ignore next */\n\n\u00A0foo(); // bar\n',
+			output: '/* v8 ignore next */\n\nfoo(); // bar\n',
+			subject: 'across a blank line and a no-break space',
+			unwrapped: '/* v8 ignore next */\n\nfoo(); // bar\n',
+		},
+		{
+			input: '/* v8 ignore next */\n\nfoo(); // bar baz qux quux corge\n',
+			printWidth: 20,
+			subject: 'past the print width across a blank line',
+		},
+		{
+			input: 'const foo = [\n  /* v8 ignore next */\n\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
+			output: 'const foo = [\n  // waldo\n  /* v8 ignore next */\n\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
+			printWidth: 41,
+			subject: 'above JSX text across a blank line',
+		},
+		{
+			input: '/* v8 ignore next */\nfoo(); // bar\n',
+			subject: 'directly above',
+		},
+		{
+			input: 'const foo = [\n  /* v8 ignore next */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
+			output: 'const foo = [\n  // waldo\n  /* v8 ignore next */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
+			printWidth: 41,
+			subject: 'directly above JSX text',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'keeps a coverage hint next to its code $subject with the `$parser` parser',
+	async ({
+		input,
+		output: expectedOutput = input,
+		parser,
+		printWidth = 80,
+		unwrapped = input,
+	}) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			input: '// eslint-disable-next-line no-console\n\nconsole.log(1); // foo\n',
+			output: '/* eslint-disable-next-line no-console */\n\n// foo\nconsole.log(1);\n',
+			subject: 'an ESLint next-line directive across a blank line',
+		},
+		{
+			input: "// @ts-expect-error\n\nconst foo: number = 'bar'; // baz\n",
+			output: '/* @ts-expect-error */\n\n// baz\nconst foo: number = "bar";\n',
+			parsers: ['oxc-ts'],
+			subject: 'a TypeScript suppression across a blank line',
+			unwrapped:
+				'// @ts-expect-error\n\nconst foo: number = "bar"; // baz\n',
+		},
+		{
+			input: '/* v8 ignore next */\n\n// foo\nbar(); // baz\n',
+			output: '/* v8 ignore next */\n\n// foo\n//\n// baz\nbar();\n',
+			subject: 'a coverage hint and another comment',
+		},
+		{
+			input: '/* v8 ignore start */\n\nfoo(); // bar\n/* v8 ignore stop */\n',
+			output: '/* v8 ignore start */\n\n// bar\nfoo();\n/* v8 ignore stop */\n',
+			subject: 'a coverage range hint across a blank line',
+		},
+		{
+			input: '/* v8 ignore next */\n\nfoo(); // eslint-disable-line no-console\n',
+			output: '/* v8 ignore next */\n\nfoo(); /* eslint-disable-line no-console */\n',
+			subject: 'a coverage hint across a blank line into block comments',
+		},
+		{
+			input: '/* v8 ignore next */\n\n/* foo */ bar(); // baz\n',
+			output: '/* v8 ignore next */\n\n// baz\n/* foo */ bar();\n',
+			subject: 'a coverage hint and an inline block comment',
+		},
+		{
+			input: '/* v8 ignore next */\n\n/* istanbul ignore next */ foo(); // bar\n',
+			output: '/* v8 ignore next */\n\n// bar\n/* istanbul ignore next */ foo();\n',
+			subject: 'a coverage hint and an inline coverage hint',
+		},
+		{
+			input: 'const foo = [\n  /* v8 ignore next */\n\n  // eslint-disable-next-line\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
+			output: 'const foo = [\n  /* v8 ignore next */\n\n  // waldo\n  /* eslint-disable-next-line */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
+			printWidth: 41,
+			subject: 'a coverage hint and a directive above JSX text',
+		},
+		{
+			input: 'const foo = [\n  /* v8 ignore next */\n\n  /* fred */ <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
+			output: 'const foo = [\n  /* v8 ignore next */\n\n  // waldo\n  /* fred */ <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
+			printWidth: 41,
+			subject:
+				'a coverage hint and an inline block comment above JSX text',
+		},
+	].flatMap(({ parsers = OXC_PARSER_NAMES, ...example }) =>
+		parsers.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'formats trailing comments below $subject with the `$parser` parser',
+	async ({
+		input,
+		output: expectedOutput,
+		parser,
+		printWidth = 80,
+		unwrapped = input,
+	}) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'reflows adjacent doc comments as one comment with the `%s` parser',
 	async (parser) => {
@@ -7156,10 +7335,6 @@ const last = 4; // Comment 4
 `;
 		const expectedOutput = input
 			.replace('// c8 ignore next 1', '/* c8 ignore next 1 */')
-			.replace(
-				'const first = 1; // Comment 1',
-				'// Comment 1\nconst first = 1;'
-			)
 			.replace('// v8 ignore next 1', '/* v8 ignore next 1 */')
 			.replace(
 				'const third = 3; // Comment 3',
