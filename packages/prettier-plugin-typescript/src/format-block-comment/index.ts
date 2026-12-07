@@ -654,8 +654,9 @@ function formatSection(
 		rest.pop();
 	}
 
-	// Keep code examples as written.
-	if (tag === 'example') {
+	// Keep examples as written. TypeScript rejects some line breaks in
+	// `@import` tags, such as one between `from` and the module specifier.
+	if (['example', 'import'].includes(tag.toLowerCase())) {
 		return toCommentLines([tagLine, ...rest]);
 	}
 

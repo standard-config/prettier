@@ -725,6 +725,143 @@ export function bar(foo) {}
 	}
 );
 
+test.each(OXC_PARSER_NAMES)(
+	'keeps JSDoc `@import` tags as written with the `%s` parser',
+	async (parser) => {
+		const input = `/** @import { foo, bar, baz } from "./some/module.js" */
+
+/**
+ * Ordinary words in the description still wrap to the configured width.
+ *
+ * @import * as qux from "./some/module.js"
+ * @import Quux from "./some/module.js"
+ * @import { corge } from "./some/module.js" with { "resolution-mode": "import" }
+ * @param {Quux} grault Ordinary words in the parameter description still wrap.
+ */
+export function garply(grault) {}
+
+/**
+ * @import { waldo, fred }
+ *     from "./some/module.js"
+ * @returns {waldo} Ordinary words in the return description still wrap.
+ */
+export function plugh() {}
+
+/** @IMPORT { xyzzy } from "./some/module.js" */
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * @import { foo, bar, baz } from "./some/module.js"
+ */
+
+/**
+ * Ordinary words in the description
+ * still wrap to the configured width.
+ *
+ * @import * as qux from "./some/module.js"
+ * @import Quux from "./some/module.js"
+ * @import { corge } from "./some/module.js" with { "resolution-mode": "import" }
+ *
+ * @param {Quux} grault Ordinary words
+ *     in the parameter description
+ *     still wrap.
+ */
+export function garply(grault) {}
+
+/**
+ * @import { waldo, fred }
+ *     from "./some/module.js"
+ *
+ * @returns {waldo} Ordinary words in
+ *     the return description still
+ *     wrap.
+ */
+export function plugh() {}
+
+/**
+ * @IMPORT { xyzzy } from "./some/module.js"
+ */
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'keeps mixed-case JSDoc `@example` sections as written with the `%s` parser',
+	async (parser) => {
+		const input = `/**
+ * Ordinary words in the description still wrap to the configured width.
+ *
+ * @Example
+ * foo(bar, { baz: 'qux', quux: 'corge' }, grault);
+ *   garply(waldo);
+ * @param fred Ordinary words in the parameter description still wrap.
+ */
+export function plugh(fred) {}
+
+/** @EXAMPLE xyzzy(bar, { baz: 'qux', quux: 'corge' }, thud); */
+
+/**
+ * @examples foo(bar, { baz: 'qux', quux: 'corge' }, grault);
+ */
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`/**
+ * Ordinary words in the description
+ * still wrap to the configured width.
+ *
+ * @Example
+ * foo(bar, { baz: 'qux', quux: 'corge' }, grault);
+ *   garply(waldo);
+ *
+ * @param fred Ordinary words in the
+ *     parameter description still wrap.
+ */
+export function plugh(fred) {}
+
+/**
+ * @EXAMPLE xyzzy(bar, { baz: 'qux', quux: 'corge' }, thud);
+ */
+
+/**
+ * @examples foo(bar, { baz: 'qux',
+ *     quux: 'corge' }, grault);
+ */
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'keeps blank lines and tags after a protected JSDoc opener with the `%s` parser',
 	async (parser) => {

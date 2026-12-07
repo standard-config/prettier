@@ -180,6 +180,50 @@ test('keeps examples and code fences as written', () => {
 	expect(formatComment(input)).toBe(input);
 });
 
+test('keeps `@import` tags as written', () => {
+	const inputWithNamedImports =
+		'/**\n * @import { foo, bar } from "./baz/qux.js"\n */';
+	const inputWithNamespaceImport =
+		'/**\n * @import * as foo from "./bar/baz.js"\n */';
+	const inputWithDefaultImport =
+		'/**\n * @import Foo from "./bar/baz.js"\n */';
+	const inputWithAttributes =
+		'/**\n * @import { foo } from "./bar.js" with { "resolution-mode": "import" }\n */';
+	const inputWithContinuation =
+		'/**\n * @import { foo, bar }\n *     from "./baz.js"\n */';
+
+	expect(formatComment(inputWithNamedImports, { printWidth: 30 })).toBe(
+		inputWithNamedImports
+	);
+	expect(formatComment(inputWithNamespaceImport, { printWidth: 30 })).toBe(
+		inputWithNamespaceImport
+	);
+	expect(formatComment(inputWithDefaultImport, { printWidth: 30 })).toBe(
+		inputWithDefaultImport
+	);
+	expect(formatComment(inputWithAttributes, { printWidth: 30 })).toBe(
+		inputWithAttributes
+	);
+	expect(formatComment(inputWithContinuation)).toBe(inputWithContinuation);
+});
+
+test('ignores case when keeping `@import` tags as written', () => {
+	const input = '/**\n * @IMPORT { foo, bar } from "./baz/qux.js"\n */';
+
+	expect(formatComment(input, { printWidth: 30 })).toBe(input);
+});
+
+test('wraps the description and other tags around `@import` tags', () => {
+	expect(
+		formatComment(
+			'/**\n * foo bar\n * baz qux quux\n * @import { corge } from "./grault.js"\n * @param garply waldo fred plugh xyzzy\n */',
+			{ printWidth: 20 }
+		)
+	).toBe(
+		'/**\n * foo bar baz qux\n * quux\n *\n * @import { corge } from "./grault.js"\n *\n * @param garply waldo\n *     fred plugh\n *     xyzzy\n */'
+	);
+});
+
 test('reads only words that end at whitespace or a type as tags', () => {
 	expect(
 		formatComment(
