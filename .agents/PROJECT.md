@@ -18,6 +18,8 @@ When plugins declare the same file extension, Prettier checks later plugins firs
 
 Prettier selects `babel` explicitly for plain `<script>` blocks in Vue and HTML and for MDX imports and exports. It selects `typescript` for HTML `<script type="application/x-typescript">` blocks. Wrapping both built-in parsers keeps comment reflow active in these embeds, which bypass file name inference.
 
+Prettier’s MDX parser reads an import or export block as a paragraph if a comment moves above its opening `import` or `export`. When the parent parser is `mdx` and the embedded parser is `babel`, the plugin therefore keeps trailing comments from moving ahead of the first token. JavaScript and TypeScript fences normally use Oxc, so their comments can still move. A third-party language entry that selects `babel` for an MDX fence gives its first statement the same protection.
+
 ### Oxc Parser Parity
 
 The [**Oxc parser parity**](../AGENTS.md#plugins) rule preserves the formatting users get from Prettier’s built-in parsers. For example, `babel` keeps the parentheses in `/** @type {T} */ (obj.key) = value`. Using `@prettier/plugin-oxc` as the reference would drop them.

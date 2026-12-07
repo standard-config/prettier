@@ -1,8 +1,9 @@
-import type { Options, Parser, Plugin } from 'prettier';
+import type { Options, Parser, ParserOptions, Plugin } from 'prettier';
 import type { PluginOptions } from './index.ts';
 import { format, formatWithCursor } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginEstree from 'prettier/plugins/estree';
+import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { parsers as typescriptParsers } from 'prettier/plugins/typescript';
 import { expect, expectTypeOf, test } from 'vite-plus/test';
 import createOxcParser from './create-oxc-parser/index.ts';
@@ -218,6 +219,15 @@ async function formatEach(
 	);
 
 	return Object.fromEntries(entries) as Record<string, string>;
+}
+
+async function getMDXNodeTypes(text: string): Promise<string[]> {
+	const root = (await markdownParsers.mdx.parse(
+		text,
+		{} as unknown as ParserOptions
+	)) as { children: Array<{ type: string }> };
+
+	return root.children.map(({ type }) => type);
 }
 
 test('exposes correct public API', () => {
@@ -2469,6 +2479,63 @@ test.each([
 		const output = await format(input, options);
 
 		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each([
+	{
+		input: 'import foo from "bar"; // baz qux quux\n\n# Corge\n',
+		nodeTypes: ['import', 'heading'],
+		output: 'import foo from "bar"; // baz qux quux\n\n# Corge\n',
+		subject: 'a comment after the first import',
+	},
+	{
+		input: 'export const foo = { bar: 1 }; // baz qux quux\n\n# Corge\n',
+		nodeTypes: ['export', 'heading'],
+		output: 'export const foo = { bar: 1 }; // baz qux quux\n\n# Corge\n',
+		subject: 'a comment after the first export',
+	},
+	{
+		input: 'import foo from "bar";\nimport baz from "qux"; // quux corge grault\n\n# Garply\n',
+		nodeTypes: ['import', 'heading'],
+		output: 'import foo from "bar";\n// quux corge grault\nimport baz from "qux";\n\n# Garply\n',
+		subject: 'a comment after a later import',
+	},
+])(
+	'keeps an MDX block’s first statement first with $subject',
+	async ({ input, nodeTypes, output: expectedOutput }) => {
+		const options = { parser: 'mdx', plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(getMDXNodeTypes(output)).resolves.toStrictEqual(nodeTypes);
+	}
+);
+
+test.each([
+	{ language: 'js', parser: 'mdx' },
+	{ language: 'ts', parser: 'mdx' },
+	{ language: 'js', parser: 'markdown' },
+])(
+	'moves trailing comments in a `$language` code block with the `$parser` parser',
+	async ({ language, parser }) => {
+		const input = `# Foo\n\n\`\`\`${language}\nimport bar from "baz"; // qux quux corge\n\`\`\`\n`;
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			`# Foo\n\n\`\`\`${language}\n// qux quux corge\nimport bar from "baz";\n\`\`\`\n`
+		);
 		await expect(format(output, options)).resolves.toBe(output);
 	}
 );

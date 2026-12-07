@@ -192,6 +192,17 @@ export default function moveTrailingComments(
 				findOwnLineCommentAbove(text, targetLineStart, found);
 		}
 
+		// MDX reads an import or export block as a paragraph if a `//` comment
+		// comes first. Prettier uses `babel` for these blocks, and this plugin
+		// uses Oxc for JavaScript and TypeScript fences.
+		if (
+			options.parentParser === 'mdx' &&
+			options.parser === 'babel' &&
+			text.slice(0, targetCodeStart).trim() === ''
+		) {
+			continue;
+		}
+
 		// ESLint’s `no-fallthrough` checks only the last comment before `case`
 		// or `default`, or before the closing brace when a block forms the
 		// whole clause body. Moving a fall-through comment there would silence
