@@ -36,6 +36,17 @@ import createCommentSyntax, {
 	isNextNodeCoverageHint,
 } from '../create-comment-syntax/index.ts';
 
+type CommentIndex = {
+	/**
+	 * Returns the comment containing the character just before the offset.
+	 */
+	findAround: (offset: number) => TextRange | undefined;
+	/**
+	 * Returns the comment that starts at an offset.
+	 */
+	findAt: (offset: number) => TextRange | undefined;
+};
+
 type MoveContext = {
 	/**
 	 * Each moved comment’s source offset maps to its printed indentation.
@@ -207,11 +218,29 @@ export default function moveTrailingComments(
 			continue;
 		}
 
+		// Switch labels and closing braces can follow whitespace or line
+		// terminators. Only LF ends a line for the plugin’s comment scan.
+		const markerStart = skipLineSpace(text, targetCodeStart);
+
 		// ESLint expects `no default` to be the last comment before the closing
 		// brace. Moving this comment above the brace would hide the marker.
 		if (
-			text.startsWith('}', targetCodeStart) &&
-			isAfterDefaultCaseComment(text, targetCodeStart, found)
+			text.startsWith('}', markerStart) &&
+			isAfterDefaultCaseComment(text, markerStart, found)
+		) {
+			continue;
+		}
+
+		// By default, ESLint’s `no-fallthrough` rule can report an empty clause
+		// if moving this comment puts an extra line between the two labels.
+		const labelStart =
+			fallThroughOffsets.size > 0
+				? findCodeOnLine(text, markerStart, found)
+				: markerStart;
+
+		if (
+			fallThroughOffsets.has(labelStart) &&
+			isAfterEmptyClause(text, labelStart, found)
 		) {
 			continue;
 		}
@@ -237,11 +266,11 @@ export default function moveTrailingComments(
 						getCommentText(text.slice(start, end))
 					)
 			) ||
-			(fallThroughOffsets.has(targetCodeStart) &&
+			(fallThroughOffsets.has(markerStart) &&
 				(hasFallThroughMarker(commentText) ||
 					isAfterFallThrough(
 						text,
-						targetCodeStart,
+						markerStart,
 						found,
 						movedSources,
 						protectedComments
@@ -275,7 +304,7 @@ export default function moveTrailingComments(
 		});
 
 		if (
-			fallThroughOffsets.has(targetCodeStart) &&
+			fallThroughOffsets.has(markerStart) &&
 			hasFallThroughMarker(movedLines.at(-1)!)
 		) {
 			continue;
@@ -558,6 +587,112 @@ function isAfterDefaultCaseComment(
 		previous !== undefined &&
 		isDefaultCaseComment(text.slice(previous.start, previous.end))
 	);
+}
+
+const commentIndexes = new WeakMap<FoundComments, CommentIndex>();
+
+/**
+ * Indexes comment ranges so scans can skip comments in either direction.
+ */
+function getCommentIndex(found: FoundComments): CommentIndex {
+	const cached = commentIndexes.get(found);
+
+	if (cached !== undefined) {
+		return cached;
+	}
+
+	const byStart = new Map(
+		getAllComments(found).map((comment) => [comment.start, comment])
+	);
+	const starts = [...byStart.keys()].toSorted((a, b) => a - b);
+	const index: CommentIndex = {
+		findAround: (offset) => {
+			let low = 0;
+			let high = starts.length;
+
+			// Comments don’t overlap. Only the last comment starting before the
+			// offset can contain the preceding character.
+			while (low < high) {
+				const middle = Math.floor((low + high) / 2);
+
+				if (starts[middle]! < offset) {
+					low = middle + 1;
+				} else {
+					high = middle;
+				}
+			}
+
+			const comment = low > 0 ? byStart.get(starts[low - 1]!) : undefined;
+
+			return comment !== undefined && offset <= comment.end
+				? comment
+				: undefined;
+		},
+		findAt: (offset) => byStart.get(offset),
+	};
+
+	commentIndexes.set(found, index);
+	return index;
+}
+
+/**
+ * Skips whitespace from the given offset, stopping at a line feed.
+ */
+function skipLineSpace(text: string, offset: number): number {
+	const spacePattern = /[^\S\n]*/y;
+	spacePattern.lastIndex = offset;
+	spacePattern.exec(text);
+	return spacePattern.lastIndex;
+}
+
+/**
+ * Skips whitespace and comments, stopping at code or LF outside comments.
+ */
+function findCodeOnLine(
+	text: string,
+	offset: number,
+	found: FoundComments
+): number {
+	const comments = getCommentIndex(found);
+	let index = offset;
+
+	for (;;) {
+		index = skipLineSpace(text, index);
+
+		const comment = comments.findAt(index);
+
+		if (comment === undefined) {
+			return index;
+		}
+
+		index = comment.end;
+	}
+}
+
+/**
+ * Checks whether a switch label’s colon is the last token before the offset.
+ */
+function isAfterEmptyClause(
+	text: string,
+	offset: number,
+	found: FoundComments
+): boolean {
+	const comments = getCommentIndex(found);
+	let index = offset;
+
+	for (;;) {
+		while (index > 0 && /\s/.test(text[index - 1]!)) {
+			index -= 1;
+		}
+
+		const previous = comments.findAround(index);
+
+		if (previous === undefined) {
+			return text[index - 1] === ':';
+		}
+
+		index = previous.start;
+	}
 }
 
 /**

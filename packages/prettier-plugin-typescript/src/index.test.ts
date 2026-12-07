@@ -4833,6 +4833,432 @@ test.each(
 	}
 );
 
+test.each(
+	[
+		{
+			input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n    break;\n}\n',
+			subject: 'in grouped labels',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  case 1:\n  case 2: // bar\n    baz();\n    break;\n}\n',
+			subject: 'on the last of three grouped labels',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n  case 2:\n    baz();\n    break;\n}\n',
+			subject: 'on the middle of three grouped labels',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  default: // bar\n    baz();\n}\n',
+			subject: 'on `default`',
+		},
+		{
+			input: 'switch (foo) {\n  case a ? b : c:\n  case 1: // bar\n    baz();\n}\n',
+			subject: 'after a conditional label',
+		},
+		{
+			input: 'switch (foo) {\n  case 0: /* bar */\n  case 1: // baz\n    qux();\n}\n',
+			subject: 'after a block comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n    // bar\n  case 1: // baz\n    qux();\n}\n',
+			output: 'switch (foo) {\n  case 0:\n  // bar\n  case 1: // baz\n    qux();\n}\n',
+			subject: 'after a line comment',
+			unwrapped:
+				'switch (foo) {\n  case 0:\n  // bar\n  case 1: // baz\n    qux();\n}\n',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n\n  case 1: // bar\n    baz();\n}\n',
+			subject: 'after a blank line',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  case 1: // bar baz qux quux corge\n    grault();\n}\n',
+			printWidth: 20,
+			subject: 'past the print width',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  /* bar */ case 1: // baz\n    qux();\n}\n',
+			subject: 'behind an inline block comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 0: // bar\n  /* baz */ case 1: // qux\n    quux();\n}\n',
+			output: 'switch (foo) {\n  // bar\n  case 0:\n  /* baz */ case 1: // qux\n    quux();\n}\n',
+			subject: 'behind an inline block comment below a moved comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  /* bar */ default: // baz\n    qux();\n}\n',
+			subject: 'on `default` behind an inline block comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n\u00A0 case 1: // bar\n    baz();\n}\n',
+			output: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n}\n',
+			subject: 'indented with a no-break space',
+			unwrapped:
+				'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n}\n',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n\u00A0 default: // bar\n    baz();\n}\n',
+			output: 'switch (foo) {\n  case 0:\n  default: // bar\n    baz();\n}\n',
+			subject: 'on `default` indented with a no-break space',
+			unwrapped:
+				'switch (foo) {\n  case 0:\n  default: // bar\n    baz();\n}\n',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'keeps comments on labels after empty clauses $subject with the `$parser` parser',
+	async ({
+		input,
+		output: expectedOutput = input,
+		parser,
+		printWidth = 80,
+		unwrapped = input,
+	}) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			input: 'switch (foo) {\n  case 0:\n  case 1: // falls through\n  case 2:\n    bar();\n}\n',
+			output: 'switch (foo) {\n  case 0:\n  case 1: /* falls through */\n  case 2:\n    bar();\n}\n',
+			subject: 'with a fall-through comment on an empty clause',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  // falls through\n  case 1: // bar\n    baz();\n}\n',
+			output: 'switch (foo) {\n  case 0:\n  /* falls through */\n  case 1: // bar\n    baz();\n}\n',
+			subject: 'after a fall-through comment on its own line',
+		},
+		{
+			input: 'switch (foo) {\n  case 0: // falls through\n  case 1: // bar\n    baz();\n}\n',
+			output: 'switch (foo) {\n  case 0: /* falls through */\n  case 1: // bar\n    baz();\n}\n',
+			subject: 'after a trailing fall-through comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n    bar(); // falls through\n  case 1:\n  case 2: // baz\n    qux();\n}\n',
+			output: 'switch (foo) {\n  case 0:\n    bar(); /* falls through */\n  case 1:\n  case 2: // baz\n    qux();\n}\n',
+			subject: 'below a clause that falls through',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz(); // falls through\n  case 2:\n    qux();\n}\n',
+			output: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz(); /* falls through */\n  case 2:\n    qux();\n}\n',
+			subject: 'above a clause that falls through',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n  // no default\n}\n',
+			output: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n  // no default\n}\n',
+			subject: 'before a `no default` comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n  /* bar */ case 1: // baz\n    qux();\n  // no default\n}\n',
+			output: 'switch (foo) {\n  case 0:\n  /* bar */ case 1: // baz\n    qux();\n  // no default\n}\n',
+			subject:
+				'behind an inline block comment before a `no default` comment',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'formats switch comments around empty clauses $subject with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser }) => {
+		const options = { parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			input: 'switch (foo) {\n  case 0:\n    bar();\n    break;\n  case 1: // baz\n    qux();\n    break;\n}\n',
+			output: 'switch (foo) {\n  case 0:\n    bar();\n    break;\n  // baz\n  case 1:\n    qux();\n    break;\n}\n',
+			subject: 'after a clause with statements',
+		},
+		{
+			input: 'switch (foo) {\n  case 0: {}\n  case 1: // bar\n    baz();\n}\n',
+			output: 'switch (foo) {\n  case 0: {\n  }\n  // bar\n  case 1:\n    baz();\n}\n',
+			subject: 'after a clause with an empty block',
+			unwrapped:
+				'switch (foo) {\n  case 0: {\n  }\n  case 1: // bar\n    baz();\n}\n',
+		},
+		{
+			input: 'switch (foo) {\n  case 0: // bar\n    baz();\n}\n',
+			output: 'switch (foo) {\n  // bar\n  case 0:\n    baz();\n}\n',
+			subject: 'that start a switch',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n    switch (bar) {\n      case 1: // baz\n        qux();\n    }\n}\n',
+			output: 'switch (foo) {\n  case 0:\n    switch (bar) {\n      // baz\n      case 1:\n        qux();\n    }\n}\n',
+			subject: 'that start a nested switch',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n    bar();\n  /* baz */ case 1: // qux\n    quux();\n}\n',
+			output: 'switch (foo) {\n  case 0:\n    bar();\n  // qux\n  /* baz */ case 1:\n    quux();\n}\n',
+			subject: 'after a call and an inline block comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 0:\n    bar();\n\u00A0 case 1: // baz\n    qux();\n}\n',
+			output: 'switch (foo) {\n  case 0:\n    bar();\n  // baz\n  case 1:\n    qux();\n}\n',
+			subject: 'with no-break indentation after a call',
+			unwrapped:
+				'switch (foo) {\n  case 0:\n    bar();\n  case 1: // baz\n    qux();\n}\n',
+		},
+		{
+			input: 'switch (foo) {\n  /* bar */ case 0: // baz\n    qux();\n}\n',
+			output: 'switch (foo) {\n  // baz\n  /* bar */ case 0:\n    qux();\n}\n',
+			subject: 'behind a block comment at a switch start',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'moves comments above labels $subject with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser, unwrapped = input }) => {
+		const options = { parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			input: [
+				'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n',
+				' case 1: // baz\n    qux();\n}\n',
+			],
+			output: 'switch (foo) {\n  case 0:\n    bar();\n  /* falls through */\n  case 1: // baz\n    qux();\n}\n',
+			subject: 'a label after a fall-through comment',
+			unwrapped:
+				'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n  case 1: // baz\n    qux();\n}\n',
+		},
+		{
+			input: [
+				'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n',
+				' } // baz\n  default:\n    qux();\n}\n',
+			],
+			output: 'switch (foo) {\n  case 0: {\n    bar();\n    /* falls through */\n  } // baz\n  default:\n    qux();\n}\n',
+			subject: 'a block’s `}` after `falls through`',
+			unwrapped:
+				'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
+		},
+		{
+			input: [
+				'switch (foo) {\n  case 0:\n    bar();\n',
+				' case 1: // The code falls through\n    baz();\n}\n',
+			],
+			output: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // The code falls through\n    baz();\n}\n',
+			printWidth: 20,
+			subject: 'a label with `The code falls through`',
+		},
+		{
+			input: [
+				'switch (foo) {\n  case 0:\n    bar();\n',
+				' case 1: // falls   through\n    baz();\n}\n',
+			],
+			output: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // falls   through\n    baz();\n}\n',
+			subject: 'a label where reflow would form a marker',
+		},
+		{
+			input: [
+				'switch (foo) {\n  case 1:\n    bar();\n  // no default\n',
+				'} // baz\n',
+			],
+			output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+			subject: 'a switch’s `}` after `no default`',
+		},
+	].flatMap((example) =>
+		[
+			{ character: '\t', space: 'a tab' },
+			{ character: ' ', space: 'a space' },
+			{ character: '\u00A0', space: 'a no-break space' },
+			{ character: '\u3000', space: 'an ideographic space' },
+			{ character: '\uFEFF', space: 'a zero-width no-break space' },
+		].flatMap(({ character, space }) =>
+			OXC_PARSER_NAMES.map((parser) => ({
+				...example,
+				input: example.input.join(character),
+				parser,
+				space,
+			}))
+		)
+	)
+)(
+	'keeps trailing comments when $space precedes $subject with the `$parser` parser',
+	async ({
+		input,
+		output: expectedOutput,
+		parser,
+		printWidth = 80,
+		unwrapped = expectedOutput,
+	}) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			input: [
+				'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n',
+				'case 1: // baz\n    qux();\n    break;\n}\n',
+			],
+			output: 'switch (foo) {\n  case 0:\n    bar();\n  /* falls through */\n\n  case 1: // baz\n    qux();\n    break;\n}\n',
+			subject: 'a label after a fall-through comment',
+			unwrapped:
+				'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n\n  case 1: // baz\n    qux();\n    break;\n}\n',
+		},
+		{
+			input: [
+				'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n',
+				'} // baz\n  default:\n    qux();\n}\n',
+			],
+			output: 'switch (foo) {\n  case 0: {\n    bar();\n    /* falls through */\n  } // baz\n  default:\n    qux();\n}\n',
+			subject: 'a block’s `}` after `falls through`',
+			unwrapped:
+				'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
+		},
+		{
+			input: [
+				'switch (foo) {\n  case 0:\n    bar();\n',
+				'case 1: // The code falls through\n    baz();\n}\n',
+			],
+			output: 'switch (foo) {\n  case 0:\n    bar();\n\n  case 1: // The code falls through\n    baz();\n}\n',
+			printWidth: 20,
+			subject: 'a label with `The code falls through`',
+		},
+		{
+			input: [
+				'switch (foo) {\n  case 0:\n    bar();\n',
+				'case 1: // falls   through\n    baz();\n}\n',
+			],
+			output: 'switch (foo) {\n  case 0:\n    bar();\n\n  case 1: // falls   through\n    baz();\n}\n',
+			subject: 'a label where reflow would form a marker',
+		},
+		{
+			input: [
+				'switch (foo) {\n  case 0:\n',
+				'case 1: // baz\n    qux();\n}\n',
+			],
+			output: 'switch (foo) {\n  case 0:\n\n  case 1: // baz\n    qux();\n}\n',
+			subject: 'a label after an empty clause',
+		},
+		{
+			input: [
+				'switch (foo) {\n  case 1:\n    bar();\n  // no default\n',
+				'} // baz\n',
+			],
+			output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+			subject: 'a switch’s `}` after `no default`',
+		},
+	].flatMap((example) =>
+		[
+			{ break: 'a line separator', character: '\u2028' },
+			{ break: 'a paragraph separator', character: '\u2029' },
+		].flatMap(({ break: lineBreak, character }) =>
+			OXC_PARSER_NAMES.map((parser) => ({
+				...example,
+				break: lineBreak,
+				input: example.input.join(character),
+				parser,
+			}))
+		)
+	)
+)(
+	'keeps trailing comments when $break precedes $subject with the `$parser` parser',
+	async ({
+		input,
+		output: expectedOutput,
+		parser,
+		printWidth = 80,
+		unwrapped = expectedOutput,
+	}) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'preserves Deno lint directives in raw block comments and wraps inactive mentions with the `%s` parser',
 	async (parser) => {
