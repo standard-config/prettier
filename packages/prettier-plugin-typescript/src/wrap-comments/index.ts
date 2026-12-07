@@ -30,6 +30,7 @@ import createCommentSyntax, {
 	hasSameLineLintDirective,
 	hasSplitFallThroughPhrase,
 	hasTypeScriptLineSuppression,
+	isDefaultCaseComment,
 	isNextLineDirective,
 } from '../create-comment-syntax/index.ts';
 import findComments, { formatCode } from '../find-comments/index.ts';
@@ -316,10 +317,13 @@ function createEdits(
 			context.found
 		);
 
+		// Reflow would put an asterisk before a `no default` comment’s text,
+		// which ESLint’s `default-case` rule then no longer accepts.
 		if (
 			isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
 			findDirectiveAbove(text, lineStart, context.found) !== undefined ||
-			(isFallThroughPosition && hasFallThroughMarker(comment))
+			(isFallThroughPosition && hasFallThroughMarker(comment)) ||
+			isDefaultCaseComment(comment)
 		) {
 			return [];
 		}

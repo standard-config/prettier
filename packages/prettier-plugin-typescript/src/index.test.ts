@@ -4376,6 +4376,147 @@ qux();
 	}
 );
 
+test.each(
+	[
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream.\n  // no default\n}\n',
+			subject: 'apart from prose above it',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n  // All other values are handled upstream.\n}\n',
+			subject: 'apart from prose below it',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream.\n  // No Default\n}\n',
+			subject: 'in mixed case apart from prose',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream, so this switch only needs its first case.\n  // no default\n}\n',
+			output: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream, so this switch only needs its first\n  // case.\n  // no default\n}\n',
+			subject: 'apart from wrapping prose',
+		},
+		{
+			input: '// Explains the call below.\n// no default\nbar();\n',
+			subject: 'apart from prose outside a switch',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar(); // no default\n}\n',
+			subject: 'after its code',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+			subject: 'last before a closing brace with a trailing comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default */\n} // baz\n',
+			subject:
+				'as a block comment last before a closing brace with a trailing comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   no default\n  */\n} // baz\n',
+			subject:
+				'as a multi-line block comment last before a closing brace with a trailing comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default\n   */\n} // baz\n',
+			subject:
+				'as a block comment with text after its opener last before a closing brace with a trailing comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar(); // no default\n} // baz\n',
+			subject:
+				'after code last before a closing brace with a trailing comment',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n\n} // baz\n',
+			output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+			subject:
+				'across a blank line last before a closing brace with a trailing comment',
+			unwrapped:
+				'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'keeps ESLint’s `no default` comment $subject with the `$parser` parser',
+	async ({
+		input,
+		output: expectedOutput = input,
+		parser,
+		unwrapped = input,
+	}) => {
+		const options = { parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream.\n  // no defaults\n}\n',
+			output: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream. no defaults\n}\n',
+			subject: 'joins prose above it',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar(); // no default here\n}\n',
+			output: 'switch (foo) {\n  case 1:\n    // no default here\n    bar();\n}\n',
+			subject: 'moves above its code',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  // no defaults\n} // baz\n',
+			output: 'switch (foo) {\n  case 1:\n    bar();\n  // no defaults\n  //\n  // baz\n}\n',
+			subject: 'lets a closing brace’s trailing comment move below it',
+		},
+		{
+			input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no defaults\n   */\n} // baz\n',
+			output: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   * no defaults\n   */\n  // baz\n}\n',
+			subject:
+				'reflows as a block comment and lets a closing brace’s trailing comment move below it',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'formats a `no default` look-alike that $subject with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser }) => {
+		const options = { parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'preserves Deno lint directives in raw block comments and wraps inactive mentions with the `%s` parser',
 	async (parser) => {

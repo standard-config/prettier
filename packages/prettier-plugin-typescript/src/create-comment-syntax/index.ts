@@ -24,6 +24,7 @@ const COVERAGE_DIRECTIVE_PREFIX =
 	/^(?:(?:c8|istanbul|v8)\s+ignore\b|node:coverage\b)/;
 const COVERAGE_NEXT_LINE_PATTERN =
 	/^(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:else|if|next)\b/;
+const DEFAULT_CASE_COMMENT_PATTERN = /^no default$/iu;
 const ESLINT_DIRECTIVE_PATTERN =
 	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
 // Flow accepts spaces, tabs, and line breaks around a pragma, as well as
@@ -64,8 +65,10 @@ export default function createCommentSyntax(): CommentSyntax {
 			NEXT_LINE_DIRECTIVE_PATTERN.test(text) ||
 			TYPESCRIPT_DIRECTIVE_PATTERN.test(text),
 		// A directive that covers the next line stays right above that line,
-		// and a comment there stays as written.
+		// and a comment there stays as written. Joining prose to `no default`
+		// would hide that marker from ESLint.
 		isLineKept: (_, index, lines) =>
+			isDefaultCaseComment(lines[index]!) ||
 			isNextLineDirective(lines[index]!) ||
 			isNextLineDirective(lines[index - 1] ?? '') ||
 			hasPhysicalNextLineSuppression(lines[index - 1] ?? ''),
@@ -149,6 +152,15 @@ export function hasSplitFallThroughPhrase(
 	return (
 		/falls?$/iu.test(first.trimEnd()) && /^\/+[ \t]*through/iu.test(second)
 	);
+}
+
+/**
+ * Checks whether the trimmed comment reads `no default`, ignoring case.
+ */
+export function isDefaultCaseComment(comment: string): boolean {
+	const body = comment.slice(2, comment.startsWith('/*') ? -2 : undefined);
+
+	return DEFAULT_CASE_COMMENT_PATTERN.test(body.trim());
 }
 
 /**

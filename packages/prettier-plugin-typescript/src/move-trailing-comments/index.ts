@@ -31,6 +31,7 @@ import createCommentSyntax, {
 	hasReactRefreshReset,
 	hasSameLineLintDirective,
 	hasSonarMarker,
+	isDefaultCaseComment,
 	isNextLineDirective,
 } from '../create-comment-syntax/index.ts';
 
@@ -148,9 +149,11 @@ export default function moveTrailingComments(
 
 		// Keep line-sensitive comments here when the conversion rules above
 		// don’t handle them. An unfinished rule setting can continue below.
+		// ESLint’s `default-case` rule reads its comment after the last clause.
 		if (
 			directive === '' ||
 			hasLineSensitiveMarker(commentText) ||
+			isDefaultCaseComment(commentText) ||
 			hasReactRefreshReset(commentText) ||
 			hasSameLineLintDirective(commentText) ||
 			LINE_DIRECTIVE_PATTERN.test(directive) ||
@@ -199,6 +202,15 @@ export default function moveTrailingComments(
 			options.parentParser === 'mdx' &&
 			options.parser === 'babel' &&
 			text.slice(0, targetCodeStart).trim() === ''
+		) {
+			continue;
+		}
+
+		// ESLint expects `no default` to be the last comment before the closing
+		// brace. Moving this comment above the brace would hide the marker.
+		if (
+			text.startsWith('}', targetCodeStart) &&
+			isAfterDefaultCaseComment(text, targetCodeStart, found)
 		) {
 			continue;
 		}
@@ -452,6 +464,30 @@ function findOwnLineCommentAbove(
 			text.startsWith('//', start) &&
 			end >= previousLineStart &&
 			end < lineStart
+	);
+}
+
+/**
+ * Checks for a `no default` comment before the offset, skipping whitespace.
+ */
+function isAfterDefaultCaseComment(
+	text: string,
+	offset: number,
+	found: FoundComments
+): boolean {
+	let index = offset;
+
+	while (index > 0 && /\s/.test(text[index - 1]!)) {
+		index -= 1;
+	}
+
+	const previous = getAllComments(found).find(
+		({ end, start }) => start < index && index <= end
+	);
+
+	return (
+		previous !== undefined &&
+		isDefaultCaseComment(text.slice(previous.start, previous.end))
 	);
 }
 
