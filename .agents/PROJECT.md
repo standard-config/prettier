@@ -124,6 +124,8 @@ The shell plugin keeps comments below `# prettier-ignore` in place, as the TypeS
 
 ### Shell Directives
 
+Of Prettier’s pragma options, the shell plugin honors only `requirePragma`. It formats a script that starts with `# @noformat` even with `checkIgnorePragma` enabled, and `insertPragma` adds no pragma.
+
 Shell comment reflow skips [recognized scheduler lines](../packages/prettier-plugin-shell/src/constants/index.ts). For Slurm, that includes the `#SBATCH hetjob` boundary between job components and disabled options such as `# SBATCH --time=01:00:00`. LoadLeveler directives, Slurm burst buffer directives, Cobalt options, and Zsh completion headers receive ordinary comment formatting.
 
 A trailing backslash continues a Torque PBS directive onto the next line, even without a `#PBS` marker. The plugin preserves comment lines in the continuation and avoids moving trailing comments into it.

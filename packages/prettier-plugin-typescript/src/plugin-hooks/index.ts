@@ -333,9 +333,7 @@ function hasParsers(plugin: unknown): plugin is PluginWithParsers {
 }
 
 /**
- * Runs the prior hook with its settings on the shared options object. Explicit
- * changes to the plugin list or location functions survive errors. A successful
- * parse also keeps any default location functions the hook leaves in place.
+ * Runs a callback with the shared options configured for the prior parser.
  */
 export async function withPriorParserOptions<T>(
 	options: ParserOptions,
@@ -400,6 +398,9 @@ export async function withPriorParserOptions<T>(
 
 		return result;
 	} finally {
+		// Keep explicit changes to the plugin list and location functions even
+		// on error. A successful parse also keeps the prior parser’s location
+		// functions if the hook leaves them in place.
 		context.syncOptions();
 		options.astFormat = astFormat;
 		options.locEnd =
