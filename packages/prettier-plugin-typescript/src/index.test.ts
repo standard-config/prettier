@@ -972,6 +972,217 @@ waldo();
 	}
 );
 
+test.each(
+	[
+		{
+			input: `// eslint no-alert: "off"
+// @ts-expect-error
+// Prose here.
+// eslint no-console: "off", no-alert: "off", no-debugger: "off", no-restricted-globals: "off"
+// The call below logs a warning, which these settings allow in every environment we support.
+foo();
+`,
+			output: `/* eslint no-alert: "off" */
+/* @ts-expect-error */
+// Prose here.
+// eslint no-console: "off", no-alert: "off", no-debugger: "off", no-restricted-globals: "off"
+// The call below logs a warning, which these settings allow in every
+// environment we support.
+foo();
+`,
+			subject: 'a long ESLint setting',
+		},
+		{
+			input: `// @ts-expect-error
+
+// eslint no-console: "off"
+// The call below logs a warning, which the setting allows in every environment we support.
+foo();
+`,
+			output: `/* @ts-expect-error */
+
+// eslint no-console: "off"
+// The call below logs a warning, which the setting allows in every environment
+// we support.
+foo();
+`,
+			subject: 'an ESLint setting above prose',
+		},
+		{
+			input: `// @ts-expect-error
+
+// The call below reads two browser objects, which the comment below declares for every build.
+// global windowObject, documentObject
+foo();
+`,
+			output: `/* @ts-expect-error */
+
+// The call below reads two browser objects, which the comment below declares
+// for every build.
+// global windowObject, documentObject
+foo();
+`,
+			subject: 'a `global` comment below prose',
+		},
+		{
+			input: `// @ts-expect-error
+
+// The cache below is shared by every request in the process, so
+// global state survives between calls.
+foo();
+`,
+			output: `/* @ts-expect-error */
+
+// The cache below is shared by every request in the process, so
+// global state survives between calls.
+foo();
+`,
+			subject: 'prose that starts with `global`',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'keeps $subject as written below a TypeScript suppression with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser }) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			input: '// @ts-expect-error\n \n// global foo\nfoo();\n',
+			output: '/* @ts-expect-error */\n// global foo\nfoo();\n',
+			subject: 'across a nonbreaking space line',
+			unwrapped: '// @ts-expect-error\n// global foo\nfoo();\n',
+		},
+		{
+			input: '// @ts-expect-error\n\t　 \n// global foo\nfoo();\n',
+			output: '/* @ts-expect-error */\n// global foo\nfoo();\n',
+			subject: 'across an ideographic space line',
+			unwrapped: '// @ts-expect-error\n// global foo\nfoo();\n',
+		},
+		{
+			input: '// @ts-expect-error\n\n// global foo\nfoo();\n',
+			output: '/* @ts-expect-error */\n\n// global foo\nfoo();\n',
+			subject: 'across a blank line',
+		},
+		{
+			input: '/// @ts-expect-error\n\n// global foo\nfoo();\n',
+			output: '/// @ts-expect-error\n\n// global foo\nfoo();\n',
+			subject: 'after a `///` suppression',
+		},
+		{
+			input: '/* @ts-expect-error */\n\n// global foo\nfoo();\n',
+			output: '/* @ts-expect-error */\n\n// global foo\nfoo();\n',
+			subject: 'after a one-line block suppression',
+		},
+		{
+			input: '/*\n * @ts-expect-error */\n\n// global foo\nfoo();\n',
+			output: '/*\n * @ts-expect-error */\n\n// global foo\nfoo();\n',
+			subject: 'after a multi-line block suppression',
+		},
+		{
+			input: 'bar(); // @ts-expect-error\n\n// global foo\nfoo();\n',
+			output: 'bar(); /* @ts-expect-error */\n\n// global foo\nfoo();\n',
+			subject: 'after a trailing suppression',
+		},
+		{
+			filepath: 'bar.tsx',
+			input: `const bar = (
+  <div>
+    {/* @ts-expect-error */
+
+    // global foo
+    foo()}
+  </div>
+);
+`,
+			output: `const bar = (
+  <div>
+    {
+      /* @ts-expect-error */
+
+      // global foo
+      foo()
+    }
+  </div>
+);
+`,
+			subject: 'after a suppression in a JSX expression container',
+			unwrapped: `const bar = (
+  <div>
+    {
+      /* @ts-expect-error */
+
+      // global foo
+      foo()
+    }
+  </div>
+);
+`,
+		},
+		{
+			input: 'const bar = "// @ts-ignore";\n// global foo\nfoo();\n',
+			output: 'const bar = "// @ts-ignore";\n/* global foo */\nfoo();\n',
+			subject: 'past a suppression in a string',
+		},
+		{
+			input: 'const bar = `baz\n// @ts-ignore`;\n// global foo\nfoo();\n',
+			output: 'const bar = `baz\n// @ts-ignore`;\n/* global foo */\nfoo();\n',
+			subject: 'past a suppression in template text',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'matches TypeScript’s suppression scan $subject with the `$parser` parser',
+	async ({
+		filepath,
+		input,
+		output: expectedOutput,
+		parser,
+		unwrapped = input,
+	}) => {
+		const options = { filepath, parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
 test.each(OXC_PARSER_NAMES)(
 	'keeps trailing suppressions on the same code with the `%s` parser',
 	async (parser) => {

@@ -55,7 +55,8 @@ export default function createCommentSyntax(): CommentSyntax {
 		isBlockKept: (line) =>
 			line.startsWith('//!') || /@(?:license|preserve)\b/.test(line),
 		// ESLint ignores its configuration comments in `//` comments, so a line
-		// starting with `global` can join the prose above.
+		// starting with `global` can join the prose above. Below a TypeScript
+		// suppression, `wrapComments` keeps such a line as written instead.
 		isDirective: (text) =>
 			(BLOCK_DIRECTIVE_PATTERN.test(text) &&
 				!CONFIGURATION_COMMENT_PATTERN.test(text)) ||

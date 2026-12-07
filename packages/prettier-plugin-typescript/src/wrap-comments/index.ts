@@ -47,6 +47,10 @@ type GroupContext = {
 	 * These offsets mark comments that must stay as `//` comments.
 	 */
 	keptStarts: ReadonlySet<number>;
+	/**
+	 * These line endings mark TypeScript suppression comments.
+	 */
+	suppressionLineEnds: ReadonlySet<number>;
 };
 
 const EMPTY_LINE_PATTERN = /^\/+[ \t]*$/;
@@ -106,11 +110,13 @@ export default async function wrapComments(
 	);
 	const indentations = new Map<number, string>();
 	const keptStarts = new Set<number>();
+	const suppressionLineEnds = findSuppressionLineEnds(text, found);
 	const createAllEdits = () =>
 		createEdits(text, groups, blockComments, options, {
 			found,
 			indentations,
 			keptStarts,
+			suppressionLineEnds,
 		});
 
 	let edits = createAllEdits();
@@ -569,7 +575,7 @@ function formatGroup(
 	text: string,
 	group: ReadonlyArray<FoundComment>,
 	options: ParserOptions,
-	{ found, keptStarts }: GroupContext
+	{ found, keptStarts, suppressionLineEnds }: GroupContext
 ): {
 	conversions: Conversion[];
 	endsWithCoveredEmptyLine?: boolean;
@@ -666,7 +672,11 @@ function formatGroup(
 
 	// TypeScript skips only empty lines and `//` lines between a suppression
 	// and the code it covers, so keep later comments in the group as `//`.
-	let isAfterSuppression = isBelowSuppression(text, group[0]!.start);
+	let isAfterSuppression = isBelowSuppression(
+		text,
+		group[0]!.start,
+		suppressionLineEnds
+	);
 
 	const convert = (commentText: string, start: number) => {
 		conversions.push({
@@ -787,11 +797,14 @@ function formatGroup(
 			convert(commentText, group[index]!.start);
 		} else {
 			// Reflow can complete a partial configuration directive and trigger
-			// conversion on the next pass.
+			// conversion on the next pass. Below a TypeScript suppression, the
+			// directive stays `//`, and joining prose into it would change the
+			// setting a later conversion applies.
 			if (
 				isBlockDirective &&
 				CONFIGURATION_COMMENT_PATTERN.test(commentText) &&
-				(keptStarts.has(group[index]!.start) ||
+				(isAfterSuppression ||
+					keptStarts.has(group[index]!.start) ||
 					(/^\/\/(?!\/)/.test(line) && !canConvertLine(line)))
 			) {
 				keptConfigurations.add(block.length);
@@ -850,30 +863,55 @@ function isBelowContinuedDirective(
 }
 
 /**
- * Returns whether a TypeScript suppression comes before an offset, with only
- * empty lines and `//` comments in between, as TypeScript reads them.
+ * Finds the line endings of TypeScript suppression comments. In a block
+ * comment, only the closing line can contain the suppression.
  */
-function isBelowSuppression(text: string, offset: number): boolean {
+function findSuppressionLineEnds(
+	text: string,
+	{ blockCommentRanges, comments }: FoundComments
+): Set<number> {
+	const lineEnds = new Set<number>();
+
+	for (const { end, start } of [...comments, ...blockCommentRanges]) {
+		const comment = text.slice(start, end);
+
+		if (
+			comment.startsWith('//')
+				? hasTypeScriptLineSuppression(comment)
+				: hasClosingLineSuppression(comment)
+		) {
+			lineEnds.add(text.indexOf('\n', end));
+		}
+	}
+
+	return lineEnds;
+}
+
+/**
+ * Checks for a preceding TypeScript suppression, skipping blank lines and lines
+ * that start with `//` after trimming.
+ */
+function isBelowSuppression(
+	text: string,
+	offset: number,
+	suppressionLineEnds: ReadonlySet<number>
+): boolean {
 	let lineEnd = text.lastIndexOf('\n', offset - 1);
 
 	while (lineEnd !== -1) {
+		if (suppressionLineEnds.has(lineEnd)) {
+			return true;
+		}
+
 		// `lastIndexOf` treats a negative position as `0`, so it would find the
 		// newline at offset `0` again.
 		const lineStart =
 			lineEnd > 0 ? text.lastIndexOf('\n', lineEnd - 1) + 1 : 0;
-		const line = text.slice(lineStart, lineEnd);
+		const line = text.slice(lineStart, lineEnd).trim();
 
-		// A suppression can follow code in a `//` comment or a one-line block
-		// comment. TypeScript reads block suppressions from the closing line,
-		// skipping any leading run of slashes and asterisks, including `/*`.
-		if (
-			/(?:\/\/\/?|\/\*[*/]*)\s*@ts-(?:expect-error|ignore)/.test(line) ||
-			hasClosingLineSuppression(line)
-		) {
-			return true;
-		}
-
-		if (!/^[ \t]*(?:\/\/|$)/.test(line)) {
+		// TypeScript trims each line, including Unicode whitespace, before
+		// checking for an empty line or a `//` comment.
+		if (line !== '' && !line.startsWith('//')) {
 			return false;
 		}
 
