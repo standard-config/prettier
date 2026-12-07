@@ -1046,19 +1046,8 @@ foo();
 		await expect(
 			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
 		).resolves.toBe(input);
-		expect(output)
-			.toBe(`console.log("just a sample value", /* gitleaks:allow */ details); // c8 ignore file
-console.log("sample value", /* fixture note gitleaks:allow */ details); // c8 ignore file
-console.log(
-  \`Processed \${count} records from \${source}\`,
-  details,
-); /* c8 ignore file */
-// gitleaks:allow
-foo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
+		expect(output).toBe(input);
 		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
 	}
 );
 
@@ -1120,6 +1109,177 @@ console.log(x, y);
 		await expect(format(wideOutput, wideReferenceOptions)).resolves.toBe(
 			wideOutput
 		);
+	}
+);
+
+test.each(
+	[
+		{
+			input: `// @ts-expect-error
+// The literal is deliberately a number.
+const result = takesString(12345, otherArgument + otherArgument); // c8 ignore next
+
+// Reports the result, which the coverage hint excludes from the totals in every run.
+foo(result); // c8 ignore next
+`,
+			output: `/* @ts-expect-error */
+// The literal is deliberately a number.
+const result = takesString(12345, otherArgument + otherArgument); // c8 ignore next
+
+// Reports the result, which the coverage hint excludes from the totals in every
+// run.
+foo(result); /* c8 ignore next */
+`,
+			subject: 'below a suppression',
+		},
+		{
+			input: `/* c8 ignore next 2 */
+if (!x) throw new Error("x");
+const result = takesString("12345", otherArgument + otherArgument + otherA); // @ts-ignore
+
+// Reports the result, which the suppression covers even when the declaration changes.
+foo(result); // @ts-ignore
+`,
+			output: `/* c8 ignore next 2 */
+if (!x) throw new Error("x");
+const result = takesString("12345", otherArgument + otherArgument + otherA); // @ts-ignore
+
+// Reports the result, which the suppression covers even when the declaration
+// changes.
+foo(result); /* @ts-ignore */
+`,
+			subject: 'in a counted coverage range',
+		},
+		{
+			input: `// @ts-expect-error
+// The literal is deliberately a number.
+const result = takesString(
+  12345,
+  otherArgument + otherArgument,
+) // c8 ignore next
+
+foo( result ) // c8 ignore next
+`,
+			output: `/* @ts-expect-error */
+// The literal is deliberately a number.
+const result = takesString(12345, otherArgument + otherArgument); // c8 ignore next
+
+foo(result); /* c8 ignore next */
+`,
+			subject: 'after Prettier rewrites it',
+			unwrapped: `// @ts-expect-error
+// The literal is deliberately a number.
+const result = takesString(12345, otherArgument + otherArgument); // c8 ignore next
+
+foo(result); // c8 ignore next
+`,
+		},
+		{
+			input: 'const result = cond // plain comment\n  ? a\n  : b; // @ts-ignore\n',
+			output: '// plain comment\nconst result = cond ? a : b; // @ts-ignore\n',
+			printWidth: 36,
+			subject: 'joined after a comment moves at width 36',
+		},
+		{
+			input: 'const result = cond // plain comment\n  ? a\n  : b; // @ts-ignore\n',
+			output: '// plain comment\nconst result = cond ? a : b; // @ts-ignore\n',
+			printWidth: 44,
+			subject: 'joined after a comment moves at width 44',
+		},
+		{
+			input: 'foo(\n  bar, // c8 ignore next\n  baz,\n); // eslint-disable-line no-console\n',
+			output: 'foo(\n  bar, // c8 ignore next\n  baz,\n); // eslint-disable-line no-console\n',
+			subject: 'beside another directive in the same statement',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'keeps trailing directives as `//` $subject with the `$parser` parser',
+	async ({
+		input,
+		output: expectedOutput,
+		parser,
+		printWidth = 80,
+		unwrapped = input,
+	}) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			directive: '@ts-ignore',
+			input: 'const result = cond // plain comment\n  ? a\n  : b; // @ts-ignore\n',
+			output: '// plain comment\nconst result = cond ? a : b; /* @ts-ignore */\n',
+			subject: 'after a comment moves out of a conditional',
+		},
+		{
+			directive: '@ts-ignore',
+			input: 'const result = foo // plain comment\n  + bar; // @ts-ignore\n',
+			output: 'const result =\n  // plain comment\n  foo + bar; /* @ts-ignore */\n',
+			subject: 'after a comment moves out of a binary expression',
+			unwrapped:
+				'const result =\n  foo + // plain comment\n  bar; // @ts-ignore\n',
+		},
+		{
+			directive: 'c8 ignore next',
+			input: 'const result = foo // plain comment\n  + bar; // c8 ignore next\n',
+			output: 'const result =\n  // plain comment\n  foo + bar; /* c8 ignore next */\n',
+			subject: 'after a comment moves out of a binary expression',
+			unwrapped:
+				'const result =\n  foo + // plain comment\n  bar; // c8 ignore next\n',
+		},
+		{
+			directive: 'eslint-disable-line',
+			input: 'const result = foo // plain comment\n  + bar; // eslint-disable-line no-console\n',
+			output: 'const result =\n  // plain comment\n  foo + bar; /* eslint-disable-line no-console */\n',
+			subject: 'after a comment moves out of a binary expression',
+			unwrapped:
+				'const result =\n  foo + // plain comment\n  bar; // eslint-disable-line no-console\n',
+		},
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'converts `$directive` in one pass $subject with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser, unwrapped = input }) => {
+		const options = { parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
 	}
 );
 

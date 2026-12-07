@@ -135,19 +135,30 @@ export default async function wrapComments(
 				.filter(({ isTrailing }) => !isTrailing)
 				.map((comment) => [comment.start, comment])
 		);
+		const trailingStarts = conversions
+			.filter(({ isTrailing }) => isTrailing)
+			.map(({ start }) => start);
+		const referencePrefixes =
+			trailingStarts.length > 0
+				? await findReferencePrefixes(text, edits, trailingStarts, {
+						found,
+						name,
+						options,
+					})
+				: new Map<number, string | undefined>();
 		let rejectedConversion = false;
 
 		for (const { isTrailing, offset, start } of conversions) {
-			const original = found.lineEndComments.get(start);
 			const printed = lineEndComments.get(offset);
 
-			// A conversion can split the code on a suppressed line even when
-			// the converted comment still prints at the end of a line.
+			// Converting a trailing directive can split the code on its line
+			// even if the directive still prints at the end. Compare all
+			// candidates with one reference to catch changes caused by
+			// neighboring conversions too.
 			if (
 				isTrailing
 					? printed === undefined ||
-						(original?.hasSameLineSuppression === true &&
-							printed.prefix !== original.prefix)
+						printed !== referencePrefixes.get(start)
 					: !ownLineComments.has(offset)
 			) {
 				keptStarts.add(start);
@@ -196,6 +207,51 @@ function hasUnnormalizedCSpellGap(text: string): boolean {
 				text.slice(text.lastIndexOf('\n', index - 1) + 1, index)
 			)
 		);
+}
+
+/**
+ * Maps each candidate’s original offset to its printed line prefix with all
+ * edits except trailing conversions applied.
+ */
+async function findReferencePrefixes(
+	text: string,
+	edits: ReadonlyArray<CommentEdit>,
+	starts: ReadonlyArray<number>,
+	{
+		found,
+		name,
+		options,
+	}: { found: FoundComments; name: ParserName; options: ParserOptions }
+): Promise<Map<number, string | undefined>> {
+	const otherEdits = edits.filter(({ conversions }) =>
+		conversions.every(({ isTrailing }) => !isTrailing)
+	);
+
+	if (otherEdits.length === 0) {
+		return new Map(
+			starts.map((start) => [start, found.lineEndComments.get(start)])
+		);
+	}
+
+	const { lineEndComments } = await findComments(
+		applyEdits(text, otherEdits),
+		name,
+		options
+	);
+
+	return new Map(
+		starts.map((start) => {
+			const offset = otherEdits
+				.filter(({ end }) => end <= start)
+				.reduce(
+					(result, edit) =>
+						result + edit.text.length - (edit.end - edit.start),
+					start
+				);
+
+			return [start, lineEndComments.get(offset)];
+		})
+	);
 }
 
 /**

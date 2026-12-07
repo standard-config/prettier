@@ -1,10 +1,7 @@
 import type { Options, ParserOptions, Printer } from 'prettier';
 import type { ParserName, TextRange } from '../types/index.d.ts';
-import { GITLEAKS_ALLOW_MARKER } from '@standard-config/utilities/constants';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { format, formatWithCursor, getSupportInfo } from 'prettier';
-import { COVERAGE_RANGE_PATTERN } from '../constants/index.ts';
-import { hasSameLineLintDirective } from '../create-comment-syntax/index.ts';
 
 export type FoundComment = {
 	/**
@@ -54,19 +51,14 @@ export type FoundComments = {
 	jsxTextRanges: TextRange[];
 	/**
 	 * For single-line comments at the end of a printed line, this map records
-	 * the line prefix and suppression status by source offset.
+	 * the trimmed text before each comment by source offset.
 	 */
-	lineEndComments: Map<number, LineEndComment>;
+	lineEndComments: Map<number, string>;
 	/**
 	 * Insertions inside these strings, template text, or block comments would
 	 * become part of the text.
 	 */
 	textRanges: TextRange[];
-};
-
-type LineEndComment = {
-	hasSameLineSuppression: boolean;
-	prefix: string;
 };
 
 type SwitchStatement = {
@@ -198,10 +190,9 @@ export default async function findComments(
 	}
 
 	const comments = new Map<number, FoundComment>();
-	const lineEndComments = new Map<number, LineEndComment>();
+	const lineEndComments = new Map<number, string>();
 	let hasRelocatedLineComment = false;
 	let hasRewrittenLines = false;
-	let lastLintDirectiveEnd = -1;
 
 	for (const match of markedCode.matchAll(MARK_PATTERN)) {
 		const index = match[1]!
@@ -221,25 +212,11 @@ export default async function findComments(
 		const commentText = text.slice(comment.start, comment.end).trimEnd();
 		const printedEnd = match.index + match[0].length + commentText.length;
 
-		if (hasSameLineLintDirective(commentText)) {
-			lastLintDirectiveEnd = printedEnd;
-		}
-
 		if (
 			!commentText.includes('\n') &&
 			/^[ \t]*(?:\n|$)/.test(markedCode.slice(printedEnd))
 		) {
-			// A line break can separate code from its Gitleaks marker or move
-			// it into or out of a coverage range.
-			lineEndComments.set(comment.start, {
-				hasSameLineSuppression:
-					lastLintDirectiveEnd >= lineStart ||
-					linePrefix.includes(GITLEAKS_ALLOW_MARKER) ||
-					commentText.includes(GITLEAKS_ALLOW_MARKER) ||
-					COVERAGE_RANGE_PATTERN.test(linePrefix) ||
-					COVERAGE_RANGE_PATTERN.test(commentText),
-				prefix: linePrefix.trim(),
-			});
+			lineEndComments.set(comment.start, linePrefix.trim());
 		}
 
 		const sourcePrefix = text.slice(
