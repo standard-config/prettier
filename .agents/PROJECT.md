@@ -134,7 +134,7 @@ Three checks follow another reader’s line boundaries. To find a TypeScript sup
 
 Prettier counts only spaces and tabs as indentation when deciding whether a comment is on its own line. The plugin uses the same rule for comment reflow. If the indentation includes other ECMAScript whitespace, such as U+00A0, the first pass can leave a directive as `//`, adjacent prose lines separate, or a JSDoc comment unwrapped. When Prettier reindents the comment with spaces or tabs and keeps it on its own line, the plugin makes the deferred edit on the second pass. If Prettier prints the comment after the preceding code on the same line, the plugin formats it as that code’s trailing comment on the first pass.
 
-The output must be stable after the second pass. The criteria in [**General formatter defects**](../AGENTS.md#plugins) and the directive target rule in [**Whole comments**](../AGENTS.md#plugins) apply on every pass.
+The output must be stable after the second pass, excluding [the run that merges `@format` into an existing docblock](#typescript-limitations). The criteria in [**General formatter defects**](../AGENTS.md#plugins) and the directive target rule in [**Whole comments**](../AGENTS.md#plugins) apply on every pass.
 
 Before adding a line to a paragraph, [`parseNodes`](../packages/utilities/src/format-comment-block/index.ts) checks whether joining lines or collapsing spaces would create a directive. Some directives can start mid-sentence. For example, joining a line ending in `cspell:` to one beginning with `words` can turn prose into a word list. When the plugin recognizes a directive in the proposed text, the line stays as written on its own. Starting a new paragraph with that line could change where the next formatting pass splits the paragraph.
 
@@ -150,7 +150,7 @@ ShellCheck directives are deliberately excluded from the [shared next-line patte
 
 Semgrep checks a finding’s own line and the line immediately above it for `nosem` or `nosemgrep`, ignoring case. Moving a block comment’s closing `*/` onto its own line can separate a suppression from the code it covers. See [Semgrep’s matcher](https://github.com/semgrep/semgrep/blob/v1.187.0/src/reporting/Nosemgrep.ml#L154-L177).
 
-The shell plugin keeps comments below `# prettier-ignore` in place, as the TypeScript plugin does for its ignore marker. `sh-syntax` still formats the command beneath the marker.
+After `sh-syntax` prints the script, the shell plugin groups consecutive full-line `#` comments at the same indentation into a block. Because shell has no block comments, a `# prettier-ignore` line protects its whole block from reflow, including the lines above and below the marker. `sh-syntax` still formats the command beneath the marker. The TypeScript plugin keeps its marker with the comment directly below it, preserves that comment as written, and can wrap the surrounding prose.
 
 ### Shell Directives
 
@@ -170,4 +170,4 @@ The TypeScript plugin accepts these limitations.
 - Comments in indented embeds, such as code blocks in Markdown list items, are measured from column 0 of the embedded code. The surrounding indentation can make the final lines exceed the requested print width.
 - In the body of a doc comment, a line containing `|` outside code spans and inline tags counts as a Markdown table row. Prose on that line stays as written. A block tag’s opening line follows the tag’s own formatting rules, so the description after `@param {string | number}` can wrap.
 - JetBrains inspection and language injection comments, JSHint directives, and TSLint directives receive ordinary comment formatting.
-- When Prettier inserts `@format` into an existing docblock with `insertPragma`, the plugin defers its comment edits for that run. On the next run, comments outside the docblock can wrap, move, or convert. The docblock’s prose stays as printed.
+- When Prettier merges `@format` into an existing docblock with `insertPragma`, the plugin defers its comment edits for that run. On the next run, comments outside the docblock can wrap, move, or convert. The docblock’s prose stays as printed. The output is stable by the end of the second run after the merge.

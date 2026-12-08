@@ -3107,6 +3107,69 @@ foo();
 	}
 );
 
+test('stabilizes two passes after the one that merges a pragma into a docblock', async () => {
+	const input = `/**
+ * Existing docblock.
+ */
+/** Short doc */ // trailing comment
+const y = 2;
+`;
+	const options = {
+		insertPragma: true,
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+	};
+	const referenceOptions = { ...options, parser: 'typescript' };
+	const merged = `/**
+ * Existing docblock.
+ *
+ * @format
+ */
+
+/** Short doc */ // trailing comment
+const y = 2;
+`;
+
+	const firstPass = await format(input, options);
+	const secondPass = await format(firstPass, options);
+	const thirdPass = await format(secondPass, options);
+
+	await expect(
+		format(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(merged);
+	await expect(
+		format(merged, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(merged);
+	expect(firstPass).toBe(merged);
+	expect(secondPass).toBe(`/**
+ * Existing docblock.
+ *
+ * @format
+ */
+
+// trailing comment
+/** Short doc */
+const y = 2;
+`);
+	expect(thirdPass).toBe(`/**
+ * Existing docblock.
+ *
+ * @format
+ */
+
+// trailing comment
+/**
+ * Short doc
+ */
+const y = 2;
+`);
+	await expect(format(thirdPass, options)).resolves.toBe(thirdPass);
+	await expect(format(input, referenceOptions)).resolves.toBe(firstPass);
+	await expect(format(firstPass, referenceOptions)).resolves.toBe(secondPass);
+	await expect(format(secondPass, referenceOptions)).resolves.toBe(thirdPass);
+	await expect(format(thirdPass, referenceOptions)).resolves.toBe(thirdPass);
+});
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'adds an empty line after a shebang when inserting a pragma with the `%s` parser',
 	async (parser) => {

@@ -320,6 +320,34 @@ echo "; codespell:ignore wrod" # wrod text
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('keeps every line of a `prettier-ignore` comment block and wraps other blocks', async () => {
+	const input = `# foo bar baz qux quux corge grault garply waldo fred plugh
+
+# This is a very long prose comment before prettier-ignore that exceeds forty columns.
+# prettier-ignore
+# Another very long prose comment after prettier-ignore that exceeds forty columns.
+# foo bar baz qux quux corge grault garply waldo fred plugh
+echo   foo
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 40 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input.replace('echo   foo', 'echo foo'));
+	expect(output).toBe(`# foo bar baz qux quux corge grault
+# garply waldo fred plugh
+
+# This is a very long prose comment before prettier-ignore that exceeds forty columns.
+# prettier-ignore
+# Another very long prose comment after prettier-ignore that exceeds forty columns.
+# foo bar baz qux quux corge grault garply waldo fred plugh
+echo foo
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('reflows line comment list prose below protected lines', async () => {
 	const input = `# 1. foo   bar gitleaks:allow
 #    baz   qux quux corge grault garply waldo fred plugh xyzzy
