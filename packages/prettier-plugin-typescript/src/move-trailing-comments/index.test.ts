@@ -37,7 +37,6 @@ async function move(text: string, options: Options = {}): Promise<string> {
 	return moveTrailingComments(text, found, parserOptions, {
 		indentations: new Map(),
 		keptStarts: new Set(),
-		protectedComments: new Set(),
 	})
 		.toSorted((a, b) => a.start - b.start)
 		.toReversed()
@@ -243,6 +242,11 @@ test('moves fall-through comments elsewhere like other comments', async () => {
 	await expect(move('foo(); // falls through')).resolves.toBe(
 		'// falls through\nfoo();'
 	);
+	await expect(
+		move('switch (foo) {\ncase 1:\nbar();\ncase 2: // falls through\n}\n')
+	).resolves.toBe(
+		'switch (foo) {\ncase 1:\nbar();\n// falls through\ncase 2:\n}\n'
+	);
 });
 
 test('moves comments above clauses that follow other comments', async () => {
@@ -263,8 +267,6 @@ test('keeps comments that would change meaning in place', async () => {
 	const inputWithLegalComment = 'foo(); //! bar\n';
 	const inputInTemplate = 'const foo = `bar\nbaz`; // qux\n';
 	const inputAfterTemplate = 'const foo = `bar\n`; // baz\n';
-	const inputFallThroughOnCase =
-		'switch (foo) {\ncase 1:\nbar();\ncase 2: // falls through\n}\n';
 	const inputBelowFallThrough =
 		'switch (foo) {\ncase 1:\nbar();\n// falls through\n\ncase 2: // baz\n}\n';
 	const inputBelowBlockFallThrough =
@@ -292,9 +294,6 @@ test('keeps comments that would change meaning in place', async () => {
 	);
 	await expect(move(inputInTemplate)).resolves.toBe(inputInTemplate);
 	await expect(move(inputAfterTemplate)).resolves.toBe(inputAfterTemplate);
-	await expect(move(inputFallThroughOnCase)).resolves.toBe(
-		inputFallThroughOnCase
-	);
 	await expect(move(inputBelowFallThrough)).resolves.toBe(
 		inputBelowFallThrough
 	);

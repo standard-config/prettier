@@ -87,7 +87,7 @@ test('converts an exact fall-through marker before a `case`', async () => {
 			printWidth: 80,
 		})
 	).resolves.toBe(
-		'switch (foo) {\ncase 1:\n// bar fall\n// through\ncase 2:\n}\n'
+		'switch (foo) {\ncase 1:\n// bar fall through\ncase 2:\n}\n'
 	);
 });
 
@@ -99,20 +99,6 @@ test('keeps fall-through comments at the end of a `case` block apart', async () 
 		)
 	).resolves.toBe(
 		'switch (foo) {\ncase 1: {\nbar();\n// baz qux quux corge\n/* falls through */\n}\ndefault:\n}\n'
-	);
-});
-
-test('preserves split or spaced fall-through phrases past the print width', async () => {
-	const inputWithSplitPhrase =
-		'switch (foo) {\ncase 1:\n// Execution falls\n// through\ncase 2: // Comment\n}\n';
-	const inputWithSpacedPhrase =
-		'switch (foo) {\ncase 1:\n// falls  through\ncase 2: // Comment\n}\n';
-
-	await expect(wrap(inputWithSplitPhrase)).resolves.toBe(
-		inputWithSplitPhrase
-	);
-	await expect(wrap(inputWithSpacedPhrase)).resolves.toBe(
-		inputWithSpacedPhrase
 	);
 });
 

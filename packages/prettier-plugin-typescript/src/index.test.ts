@@ -974,7 +974,7 @@ switch (foo) {
 switch (bar) {
   case 0:
     baz();
-  case 1: // falls   through
+  case 1:
     qux();
   default: // Ordinary trailing comment
     quux();
@@ -1023,7 +1023,7 @@ switch (foo) {
 switch (bar) {
   case 0:
     baz();
-  case 1: // falls   through
+  case 1:
     qux();
   // Ordinary trailing comment
   default:
@@ -2226,12 +2226,10 @@ baz(); // eslint-disable-line no-console -- cspell:ignore_reg_exp
 switch (foo) {
   case 0:
     bar();
-  // falls
-  // through -- cspell:includeRegExp
+  // falls through -- cspell:includeRegExp
   case 1:
     baz();
-  // falls through cspell:
-  // ignoreRegExp
+  // falls through cspell: ignoreRegExp
   default:
     qux();
 }
@@ -3730,31 +3728,24 @@ baz();
     bar();
   // cspell:disable-next-line
   // falls through
-  //
   case 2:
     bar();
-  // falls through
-  //
+  /* falls through */
   case 3:
     bar();
-  /// falls
-  // through
+  /* falls through */
   case 4:
     bar();
-  // falls
-  /// through
+  /* falls through */
   case 5:
     bar();
-  /// Extra details for readers
-  // falls
-  // through
+  // Extra details for readers
+  /* falls through */
   case 6:
     bar();
   // Ordinary prose can still
   // wrap at the end of a case
-  //
-  // falls
-  // through
+  /* falls through */
   case 7:
     bar();
   // \`\`\`js
@@ -3765,13 +3756,11 @@ baz();
   }
   case 9:
     bar();
-  // falls
-  // through
+  /* falls through */
   case 10:
     bar();
   // - Extra details for readers
-  //   falls
-  //   through
+  /* falls through */
   default:
     baz();
 }
@@ -3781,8 +3770,63 @@ baz();
 		await expect(format(output, referenceOptions)).resolves.toBe(output);
 	});
 
+	test('converts a fall-through marker that reflow forms after reindentation', async () => {
+		const input = `switch (foo) {
+  case 0:
+    bar(); // baz
+\u00A0// falls
+\u00A0// through
+  case 1:
+    qux();
+}
+`;
+		const options: Options = {
+			parser,
+			plugins: [pluginTypeScript],
+			tsCommentWrap: 'full-line',
+		};
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`switch (foo) {
+  case 0:
+    bar(); // baz
+  // falls
+  // through
+  case 1:
+    qux();
+}
+`);
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+
+		const secondOutput = await format(output, options);
+
+		expect(secondOutput).toBe(`switch (foo) {
+  case 0:
+    bar(); // baz
+  /* falls through */
+  case 1:
+    qux();
+}
+`);
+		await expect(format(secondOutput, options)).resolves.toBe(secondOutput);
+		await expect(format(output, referenceOptions)).resolves.toBe(
+			secondOutput
+		);
+		await expect(format(secondOutput, referenceOptions)).resolves.toBe(
+			secondOutput
+		);
+	});
+
 	if (OXC_PARSER_NAMES.includes(parser)) {
-		test('preserves split fall-through comments at switch boundaries', async () => {
+		test('moves label comments below fall-through markers that reflow forms', async () => {
 			const input = `switch (foo) {
   case 0:
     bar();
@@ -3850,16 +3894,18 @@ switch (qux) {
 			expect(output).toBe(`switch (foo) {
   case 0:
     bar();
-  // falls
-  // through
-  case 1: // Comment 1
+  /* falls through */
+  // Comment 1
+  case 1:
     bar();
-  // falls  through
-  case 2: // Comment 2
+  /* falls through */
+  // Comment 2
+  case 2:
     bar();
-  // Execution falls
-  // through
-  case 3: // Comment 3
+  // Execution falls through
+  //
+  // Comment 3
+  case 3:
     bar();
   /* falls through */
   case 4: // Comment 4
@@ -3870,24 +3916,24 @@ switch (qux) {
   case 5:
     bar();
   /**
-   * falls
-   * through
+   * falls through
    */
-  default: // Comment 6
+  // Comment 6
+  default:
     baz();
 }
 
 switch (qux) {
   case 0: {
     bar();
-    // falls
-    // through
-  } // Comment 7
+    /* falls through */
+    // Comment 7
+  }
   case 1: {
     bar();
-    // falls through
-    //
-  } // Comment 8
+    /* falls through */
+    // Comment 8
+  }
   default:
     baz();
 }
@@ -3895,86 +3941,6 @@ switch (qux) {
 			await expect(format(output, options)).resolves.toBe(output);
 			await expect(format(input, referenceOptions)).resolves.toBe(output);
 			await expect(format(output, referenceOptions)).resolves.toBe(
-				output
-			);
-		});
-
-		test('keeps switch comments in place when reflow would expose a fall-through marker', async () => {
-			const input = `switch (foo) {
-  case 0:
-    bar();
-  // The code falls through
-  // to the next case
-  default: // Comment 1
-    baz();
-}
-
-switch (qux) {
-  case 0: {
-    bar();
-    // The code falls through
-    // to the next case
-  } // Comment 2
-  default:
-    baz();
-}
-`;
-			const options = {
-				parser,
-				plugins: [pluginTypeScript],
-				printWidth: 80,
-			};
-			const referenceOptions = {
-				...options,
-				parser: BUILT_IN_PARSER_NAMES[parser],
-			};
-			const narrowOptions = { ...options, printWidth: 22 };
-			const narrowReferenceOptions = {
-				...referenceOptions,
-				printWidth: 22,
-			};
-
-			await expect(
-				format(input, { ...options, tsCommentWrap: 'none' })
-			).resolves.toBe(input);
-			await expect(
-				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-			).resolves.toBe(input);
-			await expect(format(input, options)).resolves.toBe(input);
-			await expect(format(input, referenceOptions)).resolves.toBe(input);
-
-			const output = await format(input, narrowOptions);
-
-			expect(output).toBe(`switch (foo) {
-  case 0:
-    bar();
-  // The code falls
-  // through to the
-  // next case
-  //
-  // Comment 1
-  default:
-    baz();
-}
-
-switch (qux) {
-  case 0: {
-    bar();
-    // The code falls
-    // through to the
-    // next case
-    //
-    // Comment 2
-  }
-  default:
-    baz();
-}
-`);
-			await expect(format(output, narrowOptions)).resolves.toBe(output);
-			await expect(format(input, narrowReferenceOptions)).resolves.toBe(
-				output
-			);
-			await expect(format(output, narrowReferenceOptions)).resolves.toBe(
 				output
 			);
 		});
@@ -4329,13 +4295,6 @@ baz(); // c8 ignore next
   // Execution falls through so the next case can run
   case 3:
     bar();
-  // foo */ falls
-  // through
-  case 4: {
-    bar();
-    // falls
-    // through
-  }
   default:
     baz();
 }
@@ -4372,13 +4331,6 @@ qux();
   // Execution falls through so the next case can run
   case 3:
     bar();
-  // foo */ falls
-  // through
-  case 4: {
-    bar();
-    // falls
-    // through
-  }
   default:
     baz();
 }
@@ -4393,7 +4345,7 @@ qux();
 	});
 
 	if (OXC_PARSER_NAMES.includes(parser)) {
-		test('keeps the empty comment masking a fall-through marker after a suppression', async () => {
+		test('removes the empty comment after a fall-through marker below a suppression', async () => {
 			const input = `switch (foo) {
   case 0:
     bar();
@@ -4427,7 +4379,6 @@ qux();
     bar();
   /* @ts-expect-error -- foo */
   // falls through
-  //
   default:
     baz();
 }
@@ -4440,7 +4391,7 @@ qux();
 		});
 	}
 
-	test('preserves fall-through recognition in block comments at switch boundaries', async () => {
+	test('preserves fall-through markers and lets reflow create new ones in block comments', async () => {
 		const input = `switch (foo) {
   /**
    * foo
@@ -4514,6 +4465,14 @@ qux();
 				.replace(
 					'   * foo\n   * falls\n   * through',
 					'   * foo falls through'
+				)
+				.replace(
+					'  /* foo bar\n   * falls\n   * through */',
+					'  /*\n   * foo bar falls through\n   */'
+				)
+				.replace(
+					'   * falls\n   * through\n   */\n  case 2:',
+					'   * falls through\n   */\n  case 2:'
 				)
 				.replace(
 					'     * foo\n     * falls\n     * through',
@@ -4924,6 +4883,63 @@ qux();
 			}
 		);
 
+		test.each([
+			{
+				input: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // The code falls through\n    baz();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n    bar();\n  // The code falls through\n  case 1:\n    baz();\n}\n',
+				subject: 'with fall-through text',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // falls   through\n    baz();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n  case 1:\n    baz();\n}\n',
+				secondOutput:
+					'switch (foo) {\n  case 0:\n    bar();\n  /* falls through */\n  case 1:\n    baz();\n}\n',
+				subject: 'that reflow turns into a fall-through marker',
+			},
+		])(
+			'moves trailing label comments $subject',
+			async ({
+				input,
+				output: expectedOutput,
+				secondOutput: expectedSecondOutput = expectedOutput,
+			}) => {
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+
+				const secondOutput = await format(output, options);
+
+				expect(secondOutput).toBe(expectedSecondOutput);
+				await expect(format(secondOutput, options)).resolves.toBe(
+					secondOutput
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					secondOutput
+				);
+				await expect(
+					format(secondOutput, referenceOptions)
+				).resolves.toBe(secondOutput);
+			}
+		);
+
 		test.each(
 			[
 				{
@@ -4945,23 +4961,6 @@ qux();
 					subject: 'a block’s `}` after `falls through`',
 					unwrapped:
 						'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
-				},
-				{
-					input: [
-						'switch (foo) {\n  case 0:\n    bar();\n',
-						' case 1: // The code falls through\n    baz();\n}\n',
-					],
-					output: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // The code falls through\n    baz();\n}\n',
-					printWidth: 20,
-					subject: 'a label with `The code falls through`',
-				},
-				{
-					input: [
-						'switch (foo) {\n  case 0:\n    bar();\n',
-						' case 1: // falls   through\n    baz();\n}\n',
-					],
-					output: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // falls   through\n    baz();\n}\n',
-					subject: 'a label where reflow would form a marker',
 				},
 				{
 					input: [
@@ -4992,14 +4991,9 @@ qux();
 			async ({
 				input,
 				output: expectedOutput,
-				printWidth = 80,
 				unwrapped = expectedOutput,
 			}) => {
-				const options = {
-					parser,
-					plugins: [pluginTypeScript],
-					printWidth,
-				};
+				const options = { parser, plugins: [pluginTypeScript] };
 				const referenceOptions = {
 					...options,
 					parser: BUILT_IN_PARSER_NAMES[parser],
@@ -5051,23 +5045,6 @@ qux();
 				},
 				{
 					input: [
-						'switch (foo) {\n  case 0:\n    bar();\n',
-						'case 1: // The code falls through\n    baz();\n}\n',
-					],
-					output: 'switch (foo) {\n  case 0:\n    bar();\n\n  case 1: // The code falls through\n    baz();\n}\n',
-					printWidth: 20,
-					subject: 'a label with `The code falls through`',
-				},
-				{
-					input: [
-						'switch (foo) {\n  case 0:\n    bar();\n',
-						'case 1: // falls   through\n    baz();\n}\n',
-					],
-					output: 'switch (foo) {\n  case 0:\n    bar();\n\n  case 1: // falls   through\n    baz();\n}\n',
-					subject: 'a label where reflow would form a marker',
-				},
-				{
-					input: [
 						'switch (foo) {\n  case 0:\n',
 						'case 1: // baz\n    qux();\n}\n',
 					],
@@ -5097,14 +5074,9 @@ qux();
 			async ({
 				input,
 				output: expectedOutput,
-				printWidth = 80,
 				unwrapped = expectedOutput,
 			}) => {
-				const options = {
-					parser,
-					plugins: [pluginTypeScript],
-					printWidth,
-				};
+				const options = { parser, plugins: [pluginTypeScript] };
 				const referenceOptions = {
 					...options,
 					parser: BUILT_IN_PARSER_NAMES[parser],

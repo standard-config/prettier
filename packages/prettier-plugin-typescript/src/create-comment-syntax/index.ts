@@ -214,31 +214,6 @@ export function hasFallThroughMarker(comment: string): boolean {
 }
 
 /**
- * Checks for a fall-through marker that is already present or could appear when
- * reflow removes extra whitespace or leading asterisks.
- */
-export function hasFallThroughPhrase(comment: string): boolean {
-	return (
-		hasFallThroughMarker(comment) ||
-		hasFallThroughMarker(
-			comment.replaceAll(/\n[ \t]*\*(?!\/)/g, ' ').replaceAll(/\s+/g, ' ')
-		)
-	);
-}
-
-/**
- * Checks whether a fall-through phrase crosses two line comments.
- */
-export function hasSplitFallThroughPhrase(
-	first: string,
-	second: string
-): boolean {
-	return (
-		/falls?$/iu.test(first.trimEnd()) && /^\/+[ \t]*through/iu.test(second)
-	);
-}
-
-/**
  * Checks whether the trimmed comment reads `no default`, ignoring case.
  */
 export function isDefaultCaseComment(comment: string): boolean {

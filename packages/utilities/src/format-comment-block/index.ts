@@ -59,13 +59,11 @@ const MARKDOWN_SINGLE_LINE_PATTERN =
 const SETEXT_UNDERLINE_PATTERN = /^(?:-{2,}|=+)[ \t]*$/;
 
 /**
- * Formats one comment block without its indentation. The final-line check can
- * preserve the last paragraph or list item as written.
+ * Formats one comment block without its indentation.
  */
 export default function formatCommentBlock(
 	lines: ReadonlyArray<string>,
-	options: CommentBlockOptions,
-	isUnsafeLastLine?: (line: string) => boolean
+	options: CommentBlockOptions
 ): string[] {
 	if (lines.some((line) => options.syntax.isBlockKept(line))) {
 		return [...lines];
@@ -74,7 +72,7 @@ export default function formatCommentBlock(
 	const nodes = separateNodes(parseNodes(lines, options));
 	const markerPattern = getMarkerPattern(options.syntax.marker);
 
-	return nodes.flatMap((node, index) => {
+	return nodes.flatMap((node) => {
 		const formatted = printNode(node, options);
 
 		return 'lines' in node &&
@@ -85,9 +83,7 @@ export default function formatCommentBlock(
 						: line.replace(markerPattern, '')
 				)
 			) ||
-				options.syntax.isUnsafeReflow?.(formatted) === true ||
-				(index === nodes.length - 1 &&
-					isUnsafeLastLine?.(formatted.at(-1)!)))
+				options.syntax.isUnsafeReflow?.(formatted) === true)
 			? node.lines
 			: formatted;
 	});

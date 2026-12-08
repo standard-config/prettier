@@ -24,11 +24,9 @@ import {
 import createCommentSyntax, {
 	hasClosingLineSuppression,
 	hasFallThroughMarker,
-	hasFallThroughPhrase,
 	hasFlowPragma,
 	hasLineSuppression,
 	hasSameLineLintDirective,
-	hasSplitFallThroughPhrase,
 	hasTypeScriptLineSuppression,
 	isBlockDirectiveInAnyCase,
 	isDefaultCaseComment,
@@ -289,42 +287,22 @@ function createEdits(
 	options: ParserOptions,
 	context: GroupContext & { indentations: ReadonlyMap<number, string> }
 ): CommentEdit[] {
-	// Moving a comment between a paragraph and its switch boundary could let
-	// the next run reflow a protected fall-through phrase.
-	const protectedComments = new Set<number>();
-	const groupEdits = groups.map((group) => {
-		const { protectsFallThrough, ...formatted } = formatGroup(
-			text,
-			group,
-			options,
-			context
-		);
-
-		if (protectsFallThrough) {
-			const terminal = group.findLast(
-				({ end, start }) =>
-					!EMPTY_LINE_PATTERN.test(text.slice(start, end))
-			)!;
-			protectedComments.add(terminal.start);
-		}
-
-		return { ...formatted, end: group.at(-1)!.end, start: group[0]!.start };
-	});
+	const groupEdits = groups.map((group) => ({
+		...formatGroup(text, group, options, context),
+		end: group.at(-1)!.end,
+		start: group[0]!.start,
+	}));
 	const blockEdits = blockComments.flatMap(({ end, indentation, start }) => {
 		const comment = text.slice(start, end);
 		const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-		const isFallThroughPosition = isAtFallThroughPosition(
-			text,
-			end,
-			context.found
-		);
 
 		// Reflow would put an asterisk before a `no default` comment’s text,
 		// which ESLint’s `default-case` rule then no longer accepts.
 		if (
 			isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
 			findDirectiveAbove(text, lineStart, context.found) !== undefined ||
-			(isFallThroughPosition && hasFallThroughMarker(comment)) ||
+			(isAtFallThroughPosition(text, end, context.found) &&
+				hasFallThroughMarker(comment)) ||
 			isDefaultCaseComment(comment)
 		) {
 			return [];
@@ -336,16 +314,9 @@ function createEdits(
 			tabWidth: options.tabWidth,
 		});
 
-		if (formatted === undefined) {
-			return [];
-		}
-
-		if (isFallThroughPosition && hasFallThroughMarker(formatted)) {
-			protectedComments.add(start);
-			return [];
-		}
-
-		return [{ conversions: [], end, start, text: formatted }];
+		return formatted === undefined
+			? []
+			: [{ conversions: [], end, start, text: formatted }];
 	});
 	const moves =
 		(options as PluginOptions).tsCommentWrap === 'full-line'
@@ -353,7 +324,6 @@ function createEdits(
 			: moveTrailingComments(text, context.found, options, {
 					indentations: context.indentations,
 					keptStarts: context.keptStarts,
-					protectedComments,
 				});
 	const movedStarts = new Set(
 		moves.filter(({ source }) => source).map(({ start }) => start)
@@ -585,7 +555,6 @@ function formatGroup(
 ): {
 	conversions: Conversion[];
 	endsWithCoveredEmptyLine?: boolean;
-	protectsFallThrough?: boolean;
 	text: string;
 } {
 	const lines = group.map(({ end, start }) =>
@@ -608,7 +577,6 @@ function formatGroup(
 	const keptConfigurations = new Set<number>();
 	let block: string[] = [];
 	let coveredEmptyLine: number | undefined;
-	let protectsFallThrough = false;
 
 	const lineStart = text.lastIndexOf('\n', group[0]!.start - 1) + 1;
 
@@ -707,9 +675,6 @@ function formatGroup(
 	};
 
 	const flushBlock = (isFinal = false) => {
-		const canEndWithFallThrough =
-			isFinal && keptIndex === -1 && isFallThroughPosition;
-
 		// Removing this empty `//` line would change the directive’s target.
 		if (isBelowDirective && EMPTY_LINE_PATTERN.test(block[0] ?? '')) {
 			coveredEmptyLine = formattedLines.length;
@@ -717,64 +682,40 @@ function formatGroup(
 		}
 
 		if (block.some((line) => !EMPTY_LINE_PATTERN.test(line))) {
-			const lastProseIndex = block.findLastIndex(
-				(line) => !EMPTY_LINE_PATTERN.test(line)
-			);
-			const endsWithSplitPhrase =
-				canEndWithFallThrough &&
-				hasSplitFallThroughPhrase(
-					block[lastProseIndex - 1] ?? '',
-					block[lastProseIndex]!
-				);
+			// Preserve the group’s final line if it already matches ESLint’s
+			// default fall-through pattern at this switch boundary.
 			const keepsLastLine =
-				canEndWithFallThrough &&
-				hasFallThroughPhrase(block[lastProseIndex]!);
-			protectsFallThrough ||= endsWithSplitPhrase || keepsLastLine;
+				isFinal &&
+				keptIndex === -1 &&
+				isFallThroughPosition &&
+				hasFallThroughMarker(block.at(-1)!);
 			const blockSyntax: typeof syntax =
-				isBelowDirective ||
-				keptConfigurations.size > 0 ||
-				canEndWithFallThrough
+				isBelowDirective || keptConfigurations.size > 0 || keepsLastLine
 					? {
 							...syntax,
 							// The directive above covers the first line.
 							isLineKept: (texts, index, lines) =>
 								(isBelowDirective && index === 0) ||
 								keptConfigurations.has(index) ||
-								(keepsLastLine && index === lastProseIndex) ||
+								(keepsLastLine && index === lines.length - 1) ||
 								syntax.isLineKept(texts, index, lines),
 						}
 					: syntax;
 
 			formattedLines.push(
-				...formatCommentBlock(
-					block,
-					{
-						indentation,
-						printWidth: options.printWidth,
-						syntax: blockSyntax,
-						tabWidth: options.tabWidth,
-					},
-					canEndWithFallThrough
-						? (line) => {
-								const protectsParagraph =
-									endsWithSplitPhrase ||
-									hasFallThroughMarker(line);
-								protectsFallThrough ||= protectsParagraph;
-								return protectsParagraph;
-							}
-						: undefined
-				)
+				...formatCommentBlock(block, {
+					indentation,
+					printWidth: options.printWidth,
+					syntax: blockSyntax,
+					tabWidth: options.tabWidth,
+				})
 			);
 		}
 
-		const lastLine = formattedLines.at(-1) ?? '';
-
-		// Keep an empty `//` that separates a directive from its new target or
-		// hides a fall-through comment from ESLint.
+		// Keep an empty `//` that separates a directive from its new target.
 		if (
 			EMPTY_LINE_PATTERN.test(block.at(-1) ?? '') &&
-			(shouldKeepEmptyAfter(formattedLines.length - 1) ||
-				(canEndWithFallThrough && hasFallThroughMarker(lastLine)))
+			shouldKeepEmptyAfter(formattedLines.length - 1)
 		) {
 			formattedLines.push('//');
 		}
@@ -792,15 +733,11 @@ function formatGroup(
 		const commentText = line.replace(/^\/+[ \t]*/, '');
 		const directive = trimDirectiveWhitespace(commentText);
 		const isBlockDirective = BLOCK_DIRECTIVE_PATTERN.test(directive);
-		const isFallThrough =
-			isFallThroughPosition &&
-			index === lastIndex &&
-			EXACT_FALL_THROUGH_PATTERN.test(commentText);
 
 		if (
 			!isAfterSuppression &&
 			canConvertSource(index) &&
-			(isBlockDirective || isFallThrough)
+			isBlockDirective
 		) {
 			flushBlock();
 			convert(commentText, group[index]!.start);
@@ -828,6 +765,41 @@ function formatGroup(
 	}
 
 	flushBlock(true);
+
+	// Check the formatted line so even an exact fall-through marker created by
+	// reflow can convert to a block comment on this pass.
+	const markerLine = formattedLines.at(-1) ?? '';
+	const markerText = markerLine.replace(/^\/\/[ \t]*/, '');
+	const lineAbove = formattedLines.at(-2);
+
+	if (
+		keptIndex === -1 &&
+		isFallThroughPosition &&
+		!isAfterSuppression &&
+		!literalLines.has(lastIndex) &&
+		!keptStarts.has(group[lastIndex]!.start) &&
+		EXACT_FALL_THROUGH_PATTERN.test(markerText) &&
+		canConvertLine(markerLine) &&
+		!(lineAbove === undefined
+			? firstLineCovered
+			: isNextLineDirective(lineAbove) ||
+				hasPhysicalNextLineSuppression(lineAbove))
+	) {
+		formattedLines.pop();
+
+		// Reflow leaves at most one empty `//` above the marker. Keep it if
+		// removing it could change a directive’s target.
+		if (
+			EMPTY_LINE_PATTERN.test(formattedLines.at(-1) ?? '') &&
+			coveredEmptyLine !== formattedLines.length - 1 &&
+			!shouldKeepEmptyAfter(formattedLines.length - 2)
+		) {
+			formattedLines.pop();
+		}
+
+		convert(markerText, group[lastIndex]!.start);
+	}
+
 	formattedLines.push(
 		...lines.slice(keptIndex === -1 ? lines.length : keptIndex)
 	);
@@ -836,7 +808,6 @@ function formatGroup(
 		conversions,
 		endsWithCoveredEmptyLine:
 			coveredEmptyLine === formattedLines.length - 1,
-		protectsFallThrough,
 		// Removing all the comment lines would leave a blank line.
 		text: (formattedLines.length > 0 ? formattedLines : ['//']).join('\n'),
 	};

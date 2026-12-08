@@ -25,7 +25,6 @@ import {
 import createCommentSyntax, {
 	getCommentText,
 	hasFallThroughMarker,
-	hasFallThroughPhrase,
 	hasFlowPragma,
 	hasLineSensitiveMarker,
 	hasReactRefreshReset,
@@ -59,10 +58,6 @@ type MoveContext = {
 	 * These offsets mark trailing directives that must stay as `//` comments.
 	 */
 	keptStarts: ReadonlySet<number>;
-	/**
-	 * These offsets mark comments that must stay last at a switch boundary.
-	 */
-	protectedComments: ReadonlySet<number>;
 };
 
 /**
@@ -75,7 +70,7 @@ export default function moveTrailingComments(
 	text: string,
 	found: FoundComments,
 	options: ParserOptions,
-	{ indentations, keptStarts, protectedComments }: MoveContext
+	{ indentations, keptStarts }: MoveContext
 ): CommentEdit[] {
 	const { blockCommentRanges, comments, fallThroughOffsets, textRanges } =
 		found;
@@ -83,7 +78,6 @@ export default function moveTrailingComments(
 	const syntax = createCommentSyntax();
 
 	const movedTargets = new Set<number>();
-	const movedSources = new Set<number>();
 
 	for (const comment of comments) {
 		const lineStart = text.lastIndexOf('\n', comment.start - 1) + 1;
@@ -254,11 +248,10 @@ export default function moveTrailingComments(
 			continue;
 		}
 
-		// ESLint’s `no-fallthrough` checks only the last comment before `case`
-		// or `default`, or before the closing brace when a block forms the
-		// whole clause body. Moving a fall-through comment there would silence
-		// the rule. Moving another comment there could hide an existing
-		// fall-through comment.
+		// An intervening comment can hide a fall-through marker from ESLint.
+		// Its `no-fallthrough` rule reads only the last comment before the next
+		// `case` or `default`, or just inside the closing brace of a block that
+		// forms the whole clause body.
 		if (
 			isInsideText(targetCodeStart, textRanges) ||
 			isBelowPhysicalSuppression(
@@ -276,14 +269,7 @@ export default function moveTrailingComments(
 					)
 			) ||
 			(fallThroughOffsets.has(markerStart) &&
-				(hasFallThroughMarker(commentText) ||
-					isAfterFallThrough(
-						text,
-						markerStart,
-						found,
-						movedSources,
-						protectedComments
-					)))
+				isAfterFallThrough(text, markerStart, found))
 		) {
 			continue;
 		}
@@ -312,13 +298,6 @@ export default function moveTrailingComments(
 			tabWidth: options.tabWidth,
 		});
 
-		if (
-			fallThroughOffsets.has(markerStart) &&
-			hasFallThroughMarker(movedLines.at(-1)!)
-		) {
-			continue;
-		}
-
 		// An empty `//` line keeps a moved comment apart from the one moved
 		// above the same line before it.
 		const isAfterComment = movedTargets.has(targetCodeStart);
@@ -328,7 +307,6 @@ export default function moveTrailingComments(
 		}
 
 		movedTargets.add(targetCodeStart);
-		movedSources.add(comment.start);
 
 		const linePrefix = text.slice(targetLineStart, targetCodeStart);
 
@@ -705,42 +683,24 @@ function isAfterEmptyClause(
 }
 
 /**
- * Checks whether a move at a switch boundary could hide a fall-through marker
- * or let reflow create one. Skips empty `//` lines and excludes trailing
- * comments that already moved.
+ * Skips whitespace before a switch boundary to look for a fall-through marker.
  */
 function isAfterFallThrough(
 	text: string,
 	offset: number,
-	found: FoundComments,
-	movedSources: ReadonlySet<number>,
-	protectedComments: ReadonlySet<number>
+	found: FoundComments
 ): boolean {
 	let index = offset;
 
-	for (;;) {
-		while (index > 0 && /\s/.test(text[index - 1]!)) {
-			index -= 1;
-		}
-
-		const lineStart = text.lastIndexOf('\n', index - 1) + 1;
-
-		if (!/^[ \t]*\/{2,}$/.test(text.slice(lineStart, index))) {
-			break;
-		}
-
-		index = lineStart;
+	while (index > 0 && /\s/.test(text[index - 1]!)) {
+		index -= 1;
 	}
 
-	const previous = getAllComments(found).find(
-		({ end, start }) => start < index && index <= end
-	);
+	const previous = getCommentIndex(found).findAround(index);
 
 	return (
 		previous !== undefined &&
-		!movedSources.has(previous.start) &&
-		(protectedComments.has(previous.start) ||
-			hasFallThroughPhrase(text.slice(previous.start, previous.end)))
+		hasFallThroughMarker(text.slice(previous.start, previous.end))
 	);
 }
 
