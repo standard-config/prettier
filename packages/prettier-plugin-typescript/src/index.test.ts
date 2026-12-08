@@ -4576,45 +4576,80 @@ qux();
 				input: 'switch (foo) {\n  case 1:\n    bar(); // no default\n}\n',
 				subject: 'after its code',
 			},
+		])(
+			'keeps ESLint’s `no default` comment $subject',
+			async ({ input, output: expectedOutput = input }) => {
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each([
 			{
 				input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
-				subject: 'last before a closing brace with a trailing comment',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n  //\n  // baz\n}\n',
+				subject: 'line comment',
 			},
 			{
 				input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default */\n} // baz\n',
-				subject:
-					'as a block comment last before a closing brace with a trailing comment',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default */\n  // baz\n}\n',
+				subject: 'block comment',
 			},
 			{
 				input: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   no default\n  */\n} // baz\n',
-				subject:
-					'as a multi-line block comment last before a closing brace with a trailing comment',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   no default\n  */\n  // baz\n}\n',
+				subject: 'multi-line block comment',
 			},
 			{
 				input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default\n   */\n} // baz\n',
-				subject:
-					'as a block comment with text after its opener last before a closing brace with a trailing comment',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default\n   */\n  // baz\n}\n',
+				subject: 'block comment with text after its opener',
 			},
 			{
 				input: 'switch (foo) {\n  case 1:\n    bar(); // no default\n} // baz\n',
-				subject:
-					'after code last before a closing brace with a trailing comment',
+				output: 'switch (foo) {\n  case 1:\n    bar(); // no default\n  // baz\n}\n',
+				subject: 'trailing comment after code',
 			},
 			{
 				input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n\n} // baz\n',
-				output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
-				subject:
-					'across a blank line last before a closing brace with a trailing comment',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n\n  // baz\n}\n',
+				subject: 'line comment across a blank line',
+				unwrapped:
+					'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n\u2028} // baz\n',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n  //\n  // baz\n}\n',
+				subject: 'line comment across a line separator',
 				unwrapped:
 					'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
 			},
 		])(
-			'keeps ESLint’s `no default` comment $subject',
-			async ({
-				input,
-				output: expectedOutput = input,
-				unwrapped = input,
-			}) => {
+			'moves a closing brace’s trailing comment below a `no default` $subject',
+			async ({ input, output: expectedOutput, unwrapped = input }) => {
 				const options = { parser, plugins: [pluginTypeScript] };
 				const referenceOptions = {
 					...options,
@@ -4653,12 +4688,6 @@ qux();
 				input: 'switch (foo) {\n  case 1:\n    bar(); // no default here\n}\n',
 				output: 'switch (foo) {\n  case 1:\n    // no default here\n    bar();\n}\n',
 				subject: 'moves above its code',
-			},
-			{
-				input: 'switch (foo) {\n  case 1:\n    bar();\n  // no defaults\n} // baz\n',
-				output: 'switch (foo) {\n  case 1:\n    bar();\n  // no defaults\n  //\n  // baz\n}\n',
-				subject:
-					'lets a closing brace’s trailing comment move below it',
 			},
 			{
 				input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no defaults\n   */\n} // baz\n',
@@ -5023,14 +5052,6 @@ qux();
 					unwrapped:
 						'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
 				},
-				{
-					input: [
-						'switch (foo) {\n  case 1:\n    bar();\n  // no default\n',
-						'} // baz\n',
-					],
-					output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
-					subject: 'a switch’s `}` after `no default`',
-				},
 			].flatMap((example) =>
 				[
 					{ character: '\t', space: 'a tab' },
@@ -5049,11 +5070,7 @@ qux();
 			)
 		)(
 			'keeps trailing comments when $space precedes $subject',
-			async ({
-				input,
-				output: expectedOutput,
-				unwrapped = expectedOutput,
-			}) => {
+			async ({ input, output: expectedOutput, unwrapped }) => {
 				const options = { parser, plugins: [pluginTypeScript] };
 				const referenceOptions = {
 					...options,
@@ -5111,14 +5128,6 @@ qux();
 					],
 					output: 'switch (foo) {\n  case 0:\n\n  case 1: // baz\n    qux();\n}\n',
 					subject: 'a label after an empty clause',
-				},
-				{
-					input: [
-						'switch (foo) {\n  case 1:\n    bar();\n  // no default\n',
-						'} // baz\n',
-					],
-					output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
-					subject: 'a switch’s `}` after `no default`',
 				},
 			].flatMap((example) =>
 				[

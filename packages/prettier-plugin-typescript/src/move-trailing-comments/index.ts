@@ -213,15 +213,6 @@ export default function moveTrailingComments(
 		// terminators. Only LF ends a line for the plugin’s comment scan.
 		const markerStart = skipLineSpace(text, targetCodeStart);
 
-		// ESLint expects `no default` to be the last comment before the closing
-		// brace. Moving this comment above the brace would hide the marker.
-		if (
-			text.startsWith('}', markerStart) &&
-			isAfterDefaultCaseComment(text, markerStart, found)
-		) {
-			continue;
-		}
-
 		// By default, ESLint’s `no-fallthrough` rule can report an empty clause
 		// if moving this comment puts an extra line between the two labels.
 		const labelStart =
@@ -437,30 +428,6 @@ function findOwnLineCommentAbove(
 			text.startsWith('//', start) &&
 			end >= previousLineStart &&
 			end < lineStart
-	);
-}
-
-/**
- * Checks for a `no default` comment before the offset, skipping whitespace.
- */
-function isAfterDefaultCaseComment(
-	text: string,
-	offset: number,
-	found: FoundComments
-): boolean {
-	let index = offset;
-
-	while (index > 0 && /\s/.test(text[index - 1]!)) {
-		index -= 1;
-	}
-
-	const previous = getAllComments(found).find(
-		({ end, start }) => start < index && index <= end
-	);
-
-	return (
-		previous !== undefined &&
-		isDefaultCaseComment(text.slice(previous.start, previous.end))
 	);
 }
 
