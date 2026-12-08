@@ -13,7 +13,6 @@ import formatCommentBlock, {
 } from '@standard-config/utilities/format-comment-block';
 import {
 	hasCSpellDirective,
-	hasCSpellNextLineSuppression,
 	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
 import {
@@ -83,13 +82,12 @@ export default async function wrapComments(
 		found = await findComments(text, name, options);
 	};
 
-	// Prettier can change the code beside a trailing comment or collapse blank
-	// lines after a CSpell suppression. Reflow uses the printed positions.
+	// Prettier can move a comment or rewrite the code before it. Reflow needs
+	// the comment’s position in the printed code.
 	if (
 		found.hasRelocatedLineComment ||
 		((options as PluginOptions).tsCommentWrap !== 'full-line' &&
-			found.hasRewrittenLines) ||
-		(options.endOfLine !== 'crlf' && hasUnnormalizedCSpellGap(text))
+			found.hasRewrittenLines)
 	) {
 		await normalize();
 
@@ -203,20 +201,6 @@ export default async function wrapComments(
 }
 
 /**
- * Finds CSpell markers above blank lines that Prettier can collapse to one
- * empty line, bringing the following line into the suppression’s range.
- */
-function hasUnnormalizedCSpellGap(text: string): boolean {
-	return text
-		.matchAll(/\n(?:[ \t]+\n|\n[ \t]*\n)/g)
-		.some(({ index }) =>
-			hasCSpellNextLineSuppression(
-				text.slice(text.lastIndexOf('\n', index - 1) + 1, index)
-			)
-		);
-}
-
-/**
  * Maps each candidate’s original offset to its printed line prefix with all
  * edits except trailing conversions applied.
  */
@@ -299,7 +283,7 @@ function createEdits(
 		// Reflow would put an asterisk before a `no default` comment’s text,
 		// which ESLint’s `default-case` rule then no longer accepts.
 		if (
-			isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
+			isBelowPhysicalSuppression(text, lineStart) ||
 			findDirectiveAbove(text, lineStart, context.found) !== undefined ||
 			(isAtFallThroughPosition(text, end, context.found) &&
 				hasFallThroughMarker(comment)) ||
@@ -608,7 +592,7 @@ function formatGroup(
 	// A next-line directive can sit above the group or end up outside the
 	// following block after conversion.
 	const firstLineCovered =
-		isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
+		isBelowPhysicalSuppression(text, lineStart) ||
 		findDirectiveAbove(text, lineStart, found) !== undefined;
 	let isBelowDirective = firstLineCovered;
 

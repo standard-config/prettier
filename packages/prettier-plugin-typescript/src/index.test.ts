@@ -2250,77 +2250,24 @@ grault(); /* eslint-disable-line no-console */
 		});
 	}
 
-	test('keeps lines CSpell covers across an empty line', async () => {
+	test('formats comments separated from `cspell:disable-next-line` by a blank line', async () => {
 		const input = `// cspell:disable-next-line
 
-// These ordinary words stay together on the next covered line
 // These ordinary words still wrap across comment lines
 foo();
 
 bar(); // cspell:disable-next-line
 
-const baz = 1; // These ordinary words stay together on the next covered line
+const baz = 1; // These ordinary words still wrap across comment lines
 
-// codespell:ignore-next-line foo
+// cspell:disable-next-line
 
-// These ordinary words still wrap across comment lines
+/* These ordinary words still wrap
+ * across comment lines
+ */
 qux();
 `;
 		const options = { parser, plugins: [pluginTypeScript], printWidth: 36 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-		const unnormalized = input
-			.replace('next-line\n\n// These', 'next-line\n \t\n// These')
-			.replace('next-line\n\nconst', 'next-line\n\n\nconst');
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(unnormalized, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(unnormalized, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// cspell:disable-next-line
-
-// These ordinary words stay together on the next covered line
-// These ordinary words still wrap
-// across comment lines
-foo();
-
-bar(); // cspell:disable-next-line
-
-const baz = 1; // These ordinary words stay together on the next covered line
-
-// codespell:ignore-next-line foo
-
-// These ordinary words still wrap
-// across comment lines
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(unnormalized, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(unnormalized, referenceOptions)).resolves.toBe(
-			output
-		);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	});
-
-	test('reflows comments after a CRLF blank line below a CSpell directive', async () => {
-		const input =
-			'// cspell:disable-next-line\r\n\r\n// These ordinary words still wrap across comment lines\r\nfoo();\r\n';
-		const options = {
-			endOfLine: 'auto' as const,
-			parser,
-			plugins: [pluginTypeScript],
-			printWidth: 36,
-		};
 		const referenceOptions = {
 			...options,
 			parser: BUILT_IN_PARSER_NAMES[parser],
@@ -2334,9 +2281,26 @@ qux();
 		await expect(
 			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
 		).resolves.toBe(input);
-		expect(output).toBe(
-			'// cspell:disable-next-line\r\n\r\n// These ordinary words still wrap\r\n// across comment lines\r\nfoo();\r\n'
-		);
+		expect(output).toBe(`// cspell:disable-next-line
+
+// These ordinary words still wrap
+// across comment lines
+foo();
+
+bar(); // cspell:disable-next-line
+
+// These ordinary words still wrap
+// across comment lines
+const baz = 1;
+
+// cspell:disable-next-line
+
+/*
+ * These ordinary words still wrap
+ * across comment lines
+ */
+qux();
+`);
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, referenceOptions)).resolves.toBe(output);
 		await expect(format(output, referenceOptions)).resolves.toBe(output);
@@ -2913,13 +2877,6 @@ const grault = 6;
 /* c8 ignore next */
 /** @customTag */
 const garply = 7;
-
-// cspell:disable-next-line
-
-/* These ordinary words stay together on the next covered line
- * These ordinary words stay on the original line
- */
-waldo();
 `;
 		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
 		const referenceOptions = {
@@ -2975,13 +2932,6 @@ const grault = 6;
 /* c8 ignore next */
 /** @customTag */
 const garply = 7;
-
-// cspell:disable-next-line
-
-/* These ordinary words stay together on the next covered line
- * These ordinary words stay on the original line
- */
-waldo();
 `);
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, referenceOptions)).resolves.toBe(output);
@@ -6639,17 +6589,10 @@ qux();
 quux();
 
 // cspell:disable-next-line
-
-/** foo \`bar
- * baz  qux\` quux
- */
-corge();
-
-// cspell:disable-next-line
 /** @remarks foo \`bar
  *     baz  qux\` quux
  */
-grault();
+corge();
 `;
 			const options = {
 				parser,
@@ -6703,17 +6646,10 @@ qux();
 quux();
 
 // cspell:disable-next-line
-
-/** foo \`bar
- * baz  qux\` quux
- */
-corge();
-
-// cspell:disable-next-line
 /** @remarks foo \`bar
  *     baz  qux\` quux
  */
-grault();
+corge();
 `);
 			await expect(format(output, options)).resolves.toBe(output);
 			await expect(format(input, referenceOptions)).resolves.toBe(output);

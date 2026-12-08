@@ -857,74 +857,35 @@ echo ready
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('keeps lines CSpell covers across an empty line', async () => {
+test('formats comments separated from `cspell:disable-next-line` by a blank line', async () => {
 	const input = `# cspell:disable-next-line
 
-# These ordinary words stay together on the next covered line
 # These ordinary words still wrap across comment lines
 echo foo
 
 echo bar # cspell:disable-next-line
 
-echo baz # These ordinary words stay together on the next covered line
-
-# codespell:ignore-next-line foo
-
-# These ordinary words still wrap across comment lines
-echo qux
+echo baz # These ordinary words still wrap across comment lines
 `;
 	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 36 };
-	const unnormalized = input
-		.replace('next-line\n\n# These', 'next-line\n \t\n# These')
-		.replace('next-line\n\necho', 'next-line\n\n\necho');
 
 	const output = await format(input, options);
 
 	await expect(
 		format(input, { ...options, shCommentWrap: 'none' })
-	).resolves.toBe(input);
-	await expect(
-		format(unnormalized, { ...options, shCommentWrap: 'none' })
 	).resolves.toBe(input);
 	expect(output).toBe(`# cspell:disable-next-line
 
-# These ordinary words stay together on the next covered line
 # These ordinary words still wrap
 # across comment lines
 echo foo
 
 echo bar # cspell:disable-next-line
 
-echo baz # These ordinary words stay together on the next covered line
-
-# codespell:ignore-next-line foo
-
 # These ordinary words still wrap
 # across comment lines
-echo qux
+echo baz
 `);
-	await expect(format(output, options)).resolves.toBe(output);
-	await expect(format(unnormalized, options)).resolves.toBe(output);
-});
-
-test('reflows comments after a CRLF blank line below a CSpell directive', async () => {
-	const input =
-		'# cspell:disable-next-line\r\n\r\n# These ordinary words still wrap across comment lines\r\necho foo\r\n';
-	const options = {
-		endOfLine: 'auto' as const,
-		parser: 'sh',
-		plugins: [pluginShell],
-		printWidth: 36,
-	};
-
-	const output = await format(input, options);
-
-	await expect(
-		format(input, { ...options, shCommentWrap: 'none' })
-	).resolves.toBe(input);
-	expect(output).toBe(
-		'# cspell:disable-next-line\r\n\r\n# These ordinary words still wrap\r\n# across comment lines\r\necho foo\r\n'
-	);
 	await expect(format(output, options)).resolves.toBe(output);
 });
 

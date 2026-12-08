@@ -71,8 +71,7 @@ export default async function findComments(
 export function isBelowNextLineDirective(
 	lines: ReadonlyArray<string>,
 	index: number,
-	{ fullLine, trailing }: FoundComments,
-	endOfLine: ParserOptions['endOfLine']
+	{ fullLine, trailing }: FoundComments
 ): boolean {
 	const lineAbove = lines[index - 1] ?? '';
 	const column = fullLine.has(index - 1)
@@ -80,7 +79,7 @@ export function isBelowNextLineDirective(
 		: trailing.get(index - 1);
 
 	return (
-		isBelowPhysicalSuppression(lines, index, endOfLine) ||
+		isBelowPhysicalSuppression(lines, index) ||
 		(column !== undefined &&
 			NEXT_LINE_DIRECTIVE_PATTERN.test(
 				lineAbove.slice(column).replace(/^#[ \t]*/, '')
@@ -89,15 +88,11 @@ export function isBelowNextLineDirective(
 }
 
 /**
- * Checks the preceding physical lines for a next-line suppression.
+ * Checks the preceding physical line for a next-line suppression.
  */
 export function isBelowPhysicalSuppression(
 	lines: ReadonlyArray<string>,
-	index: number,
-	endOfLine: ParserOptions['endOfLine']
+	index: number
 ): boolean {
-	return hasPhysicalNextLineSuppression(
-		lines[index - 1] ?? '',
-		endOfLine === 'crlf' ? undefined : lines[index - 2]
-	);
+	return hasPhysicalNextLineSuppression(lines[index - 1] ?? '');
 }

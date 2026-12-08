@@ -5,7 +5,7 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 ## Accepted Limitations
 
 - Changing line placement around [editor modelines](#editor-modelines) can change which settings Emacs or Vim reads. Emacs file-local variable blocks receive ordinary comment formatting.
-- [Comment reflow](#comment-formatting) can turn ordinary prose into a marker that a linter recognizes.
+- [Comment reflow](#comment-formatting) can change which line a suppression covers or turn ordinary prose into a marker that a linter recognizes.
 - [Converting `eslint-env`](#directive-conversion) triggers an error in ESLint 10.
 - [Formatting some comments takes a second pass](#formatting-stability) when Prettier changes the indentation or line breaks on the first pass.
 - [Oxc output](#oxc-parser-parity) can differ from the built-in parser’s output when the built-in parser includes a neighboring comment in a node’s range.
@@ -155,7 +155,7 @@ Before adding a line to a paragraph, [`parseNodes`](../packages/utilities/src/fo
 
 ### Next-Line Directives
 
-CSpell’s `cspell:disable-next-line` can cover text after one empty line. Its matcher can consume two consecutive LF or CR characters between the directive and the text it ignores. With CRLF line endings it reaches only the empty line. Moving a trailing comment above a command that CSpell covers can expose the command to spell checking. See [CSpell’s next-line matcher](https://github.com/streetsidesoftware/cspell/blob/v10.6.0/packages/cspell-lib/src/lib/Settings/RegExpPatterns.ts#L15).
+The shell and TypeScript plugins protect only the line directly below `cspell:disable-next-line`, even when that line is empty. With CRLF line endings, CSpell’s matcher reaches only the empty line. With LF or CR line endings, it can skip one empty line and ignore text on the following line. Wrapping a comment on that line or moving a trailing comment above its code can expose words to spell checking. That loss of suppression is an accepted limitation. See [CSpell’s next-line matcher](https://github.com/streetsidesoftware/cspell/blob/v10.6.0/packages/cspell-lib/src/lib/Settings/RegExpPatterns.ts#L15).
 
 For detect-secrets to recognize a C-style `pragma: allowlist nextline secret`, the line must start with the `/*` opener after any indentation and include the closing `*/`. A bare `* pragma: allowlist nextline secret` continuation can reflow as prose. See the [detect-secrets allowlist matcher](https://github.com/Yelp/detect-secrets/blob/v1.5.0/detect_secrets/filters/allowlist.py#L72-L87).
 

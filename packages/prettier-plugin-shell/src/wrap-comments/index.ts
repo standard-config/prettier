@@ -49,12 +49,7 @@ export default async function wrapComments(
 
 		const indentation = getIndentation(lines[index]!);
 		const isLeading = index < leadingEnd;
-		const isBelowDirective = isBelowNextLineDirective(
-			lines,
-			index,
-			found,
-			options.endOfLine
-		);
+		const isBelowDirective = isBelowNextLineDirective(lines, index, found);
 		const block: string[] = [];
 		const start = index;
 

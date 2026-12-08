@@ -102,7 +102,7 @@ export default function moveTrailingComments(
 			hasPhysicalLineSuppression(commentText) ||
 			hasPhysicalLineSuppression(line) ||
 			hasSonarMarker(commentText.slice(2)) ||
-			isBelowPhysicalSuppression(text, lineStart, options.endOfLine) ||
+			isBelowPhysicalSuppression(text, lineStart) ||
 			findDirectiveAbove(text, lineStart, found) !== undefined ||
 			keptStarts.has(comment.start) ||
 			syntax.isBlockKept(commentText) ||
@@ -254,11 +254,7 @@ export default function moveTrailingComments(
 		// forms the whole clause body.
 		if (
 			isInsideText(targetCodeStart, textRanges) ||
-			isBelowPhysicalSuppression(
-				text,
-				targetLineStart,
-				options.endOfLine
-			) ||
+			isBelowPhysicalSuppression(text, targetLineStart) ||
 			findCoveringDirective(text, targetLineStart, found) !== undefined ||
 			blockCommentRanges.some(
 				({ end, start }) =>
@@ -503,32 +499,18 @@ function getCoverageHints(text: string, found: FoundComments): TextRange[] {
 }
 
 /**
- * Checks the preceding physical lines for a next-line suppression.
+ * Checks the preceding physical line for a next-line suppression.
  */
 export function isBelowPhysicalSuppression(
 	text: string,
-	lineStart: number,
-	endOfLine?: ParserOptions['endOfLine']
+	lineStart: number
 ): boolean {
 	if (lineStart === 0) {
 		return false;
 	}
 
-	const previousStart = getPreviousLineStart(text, lineStart);
-	const lineBeforeBlank =
-		endOfLine !== undefined &&
-		endOfLine !== 'crlf' &&
-		previousStart > 0 &&
-		previousStart === lineStart - 1
-			? text.slice(
-					getPreviousLineStart(text, previousStart),
-					previousStart - 1
-				)
-			: undefined;
-
 	return hasPhysicalNextLineSuppression(
-		text.slice(previousStart, lineStart - 1),
-		lineBeforeBlank
+		text.slice(getPreviousLineStart(text, lineStart), lineStart - 1)
 	);
 }
 

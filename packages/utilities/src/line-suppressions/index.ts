@@ -68,21 +68,14 @@ export function hasPhysicalLineSuppression(line: string): boolean {
 }
 
 /**
- * Checks for a suppression that applies after this line, including CSpell
- * markers immediately before an empty line if the caller supplies both lines.
+ * Checks for a next-line suppression. Comment formatting protects only the next
+ * physical line, even though CSpell can reach past an empty line.
  */
-export function hasPhysicalNextLineSuppression(
-	line: string,
-	lineBeforeBlank?: string
-): boolean {
+export function hasPhysicalNextLineSuppression(line: string): boolean {
 	return (
 		CODESPELL_NEXT_LINE_PATTERN.test(line) ||
 		hasCSpellNextLineSuppression(line) ||
 		DETECT_SECRETS_NEXT_LINE_PATTERN.test(line) ||
-		SEMGREP_PREVIOUS_LINE_PATTERN.test(line) ||
-		// CSpell’s separator can consume both newlines around a blank line.
-		(line === '' &&
-			lineBeforeBlank !== undefined &&
-			hasCSpellNextLineSuppression(lineBeforeBlank))
+		SEMGREP_PREVIOUS_LINE_PATTERN.test(line)
 	);
 }

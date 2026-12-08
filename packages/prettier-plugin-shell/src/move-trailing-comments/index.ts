@@ -93,7 +93,7 @@ export default async function moveTrailingComments(
 			hasCSpellDirective(line) ||
 			hasPhysicalLineSuppression(comment) ||
 			hasPhysicalLineSuppression(line) ||
-			isBelowPhysicalSuppression(lines, index, options.endOfLine) ||
+			isBelowPhysicalSuppression(lines, index) ||
 			SUPPRESSION_PATTERN.test(comment)
 		) {
 			continue;
@@ -135,7 +135,7 @@ export default async function moveTrailingComments(
 		// take that line’s place, and one moved below a PBS directive that ends
 		// in a backslash would continue the directive.
 		if (
-			isBelowNextLineDirective(lines, target, found, options.endOfLine) ||
+			isBelowNextLineDirective(lines, target, found) ||
 			hasTrailingDirectiveMarker(lines, target - 1)
 		) {
 			continue;
