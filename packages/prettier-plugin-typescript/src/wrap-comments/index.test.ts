@@ -103,13 +103,17 @@ test('keeps fall-through comments at the end of a `case` block apart', async () 
 });
 
 test('preserves split or spaced fall-through phrases past the print width', async () => {
-	const split =
+	const inputWithSplitPhrase =
 		'switch (foo) {\ncase 1:\n// Execution falls\n// through\ncase 2: // Comment\n}\n';
-	const spaced =
+	const inputWithSpacedPhrase =
 		'switch (foo) {\ncase 1:\n// falls  through\ncase 2: // Comment\n}\n';
 
-	await expect(wrap(split)).resolves.toBe(split);
-	await expect(wrap(spaced)).resolves.toBe(spaced);
+	await expect(wrap(inputWithSplitPhrase)).resolves.toBe(
+		inputWithSplitPhrase
+	);
+	await expect(wrap(inputWithSpacedPhrase)).resolves.toBe(
+		inputWithSpacedPhrase
+	);
 });
 
 test('treats fall-through comments elsewhere as text', async () => {
@@ -427,7 +431,7 @@ test('keeps directives after more than two slashes as written', async () => {
 	await expect(wrap(input, { printWidth: 80 })).resolves.toBe(input);
 });
 
-test('keeps an empty line after a directive', async () => {
+test('keeps an empty line after a directive that covers the next line', async () => {
 	const inputAfterSuppression =
 		'// @ts-expect-error\n// eslint-disable-next-line no-console\n//\nfoo();\n';
 	const inputWithBlockEnd =

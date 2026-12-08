@@ -74,12 +74,43 @@ test('separates moved comments from comments above them', async () => {
 });
 
 test('keeps suppression comments at the end of their lines', async () => {
-	const input =
-		'foo=bar # gitleaks:allow\nbaz=qux # pragma: allowlist secret\nquux # nosemgrep\ncorge # codespell:ignore\ngrault # cspell:disable-line\ngarply # NOSONAR\nwaldo=fred # trufflehog:ignore\nplugh=xyzzy # ggignore\nthud # pragma: allowlist nextline secret\n';
+	const inputWithGitleaks = 'foo=bar # gitleaks:allow\n';
+	const inputWithDetectSecrets = 'foo=bar # pragma: allowlist secret\n';
+	const inputWithSemgrep = 'foo # nosemgrep\n';
+	const inputWithCodespell = 'foo # codespell:ignore\n';
+	const inputWithCSpell = 'foo # cspell:disable-line\n';
+	const inputWithSonar = 'foo # NOSONAR\n';
+	const inputWithTruffleHog = 'foo=bar # trufflehog:ignore\n';
+	const inputWithGitGuardian = 'foo=bar # ggignore\n';
+	const inputWithNextLineSecret = 'foo # pragma: allowlist nextline secret\n';
 
-	await expect(moveTrailingComments(input, OPTIONS, reprint)).resolves.toBe(
-		input
-	);
+	await expect(
+		moveTrailingComments(inputWithGitleaks, OPTIONS, reprint)
+	).resolves.toBe(inputWithGitleaks);
+	await expect(
+		moveTrailingComments(inputWithDetectSecrets, OPTIONS, reprint)
+	).resolves.toBe(inputWithDetectSecrets);
+	await expect(
+		moveTrailingComments(inputWithSemgrep, OPTIONS, reprint)
+	).resolves.toBe(inputWithSemgrep);
+	await expect(
+		moveTrailingComments(inputWithCodespell, OPTIONS, reprint)
+	).resolves.toBe(inputWithCodespell);
+	await expect(
+		moveTrailingComments(inputWithCSpell, OPTIONS, reprint)
+	).resolves.toBe(inputWithCSpell);
+	await expect(
+		moveTrailingComments(inputWithSonar, OPTIONS, reprint)
+	).resolves.toBe(inputWithSonar);
+	await expect(
+		moveTrailingComments(inputWithTruffleHog, OPTIONS, reprint)
+	).resolves.toBe(inputWithTruffleHog);
+	await expect(
+		moveTrailingComments(inputWithGitGuardian, OPTIONS, reprint)
+	).resolves.toBe(inputWithGitGuardian);
+	await expect(
+		moveTrailingComments(inputWithNextLineSecret, OPTIONS, reprint)
+	).resolves.toBe(inputWithNextLineSecret);
 });
 
 test('leaves comments in place when moving them would change the code', async () => {
@@ -114,22 +145,44 @@ test('moves the other comments when one has to stay', async () => {
 	).resolves.toBe('echo foo\\  # bar\nbaz\n# quux\nqux\n');
 });
 
-test('keeps directives, pragmas, and `prettier-ignore` markers at the end of their lines', async () => {
-	const input =
-		'foo # shellcheck disable=SC2086\nbar # @format\nbaz # prettier-ignore\n';
+test('keeps directives, pragmas, and `prettier-ignore` at the end of their lines', async () => {
+	const inputWithDirective = 'foo # shellcheck disable=SC2086\n';
+	const inputWithPragma = 'foo # @format\n';
+	const inputWithIgnoreMarker = 'foo # prettier-ignore\n';
 	const inputWithNextLineDirective = 'foo # cspell:disable-next-line\nbar\n';
-	const inputWithSchedulerDirectives =
-		'foo # SBATCH --time=1\nbar #$ -cwd\nbaz # PBS -N qux\nquux #SBATCH--mem=1G\ncorge # flux: -N 4\n';
+	const inputWithSlurmDirective = 'foo # SBATCH --time=1\n';
+	const inputWithGridEngineDirective = 'foo #$ -cwd\n';
+	const inputWithPbsDirective = 'foo # PBS -N bar\n';
+	const inputWithAttachedDirective = 'foo #SBATCH--mem=1G\n';
+	const inputWithFluxDirective = 'foo # flux: -N 4\n';
 
-	await expect(moveTrailingComments(input, OPTIONS, reprint)).resolves.toBe(
-		input
-	);
+	await expect(
+		moveTrailingComments(inputWithDirective, OPTIONS, reprint)
+	).resolves.toBe(inputWithDirective);
+	await expect(
+		moveTrailingComments(inputWithPragma, OPTIONS, reprint)
+	).resolves.toBe(inputWithPragma);
+	await expect(
+		moveTrailingComments(inputWithIgnoreMarker, OPTIONS, reprint)
+	).resolves.toBe(inputWithIgnoreMarker);
 	await expect(
 		moveTrailingComments(inputWithNextLineDirective, OPTIONS, reprint)
 	).resolves.toBe(inputWithNextLineDirective);
 	await expect(
-		moveTrailingComments(inputWithSchedulerDirectives, OPTIONS, reprint)
-	).resolves.toBe(inputWithSchedulerDirectives);
+		moveTrailingComments(inputWithSlurmDirective, OPTIONS, reprint)
+	).resolves.toBe(inputWithSlurmDirective);
+	await expect(
+		moveTrailingComments(inputWithGridEngineDirective, OPTIONS, reprint)
+	).resolves.toBe(inputWithGridEngineDirective);
+	await expect(
+		moveTrailingComments(inputWithPbsDirective, OPTIONS, reprint)
+	).resolves.toBe(inputWithPbsDirective);
+	await expect(
+		moveTrailingComments(inputWithAttachedDirective, OPTIONS, reprint)
+	).resolves.toBe(inputWithAttachedDirective);
+	await expect(
+		moveTrailingComments(inputWithFluxDirective, OPTIONS, reprint)
+	).resolves.toBe(inputWithFluxDirective);
 });
 
 test('keeps comments below directives that cover the next line in place', async () => {
@@ -196,9 +249,6 @@ test('keeps comments in place when moving them would continue a PBS directive', 
 		moveTrailingComments(inputWithContinuedLine, OPTIONS, reprint)
 	).resolves.toBe(inputWithContinuedLine);
 	await expect(
-		moveTrailingComments('# foo \\\nbar # baz\n', OPTIONS, reprint)
-	).resolves.toBe('# foo \\\n#\n# baz\nbar\n');
-	await expect(
 		moveTrailingComments(
 			'#SBATCH --time=1 # foo \\\nbar # baz\n',
 			OPTIONS,
@@ -258,12 +308,19 @@ test('keeps `#!` comments at the end of their lines', async () => {
 });
 
 test('ignores backslashes that don’t continue a command', async () => {
-	const input =
-		'# foo \\\nbar # baz\nqux \\\\\nquux # corge\ngrault \\|\ngarply # waldo\n';
+	const inputBelowComment = '# foo \\\nbar # baz\n';
+	const inputWithEscapedBackslash = 'foo \\\\\nbar # baz\n';
+	const inputWithEscapedPipe = 'foo \\|\nbar # baz\n';
 
-	await expect(moveTrailingComments(input, OPTIONS, reprint)).resolves.toBe(
-		'# foo \\\n#\n# baz\nbar\nqux \\\\\n# corge\nquux\ngrault \\|\n# waldo\ngarply\n'
-	);
+	await expect(
+		moveTrailingComments(inputBelowComment, OPTIONS, reprint)
+	).resolves.toBe('# foo \\\n#\n# baz\nbar\n');
+	await expect(
+		moveTrailingComments(inputWithEscapedBackslash, OPTIONS, reprint)
+	).resolves.toBe('foo \\\\\n# baz\nbar\n');
+	await expect(
+		moveTrailingComments(inputWithEscapedPipe, OPTIONS, reprint)
+	).resolves.toBe('foo \\|\n# baz\nbar\n');
 });
 
 test('moves comments on lines continued with `&&` above their first line', async () => {

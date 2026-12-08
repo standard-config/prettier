@@ -1,4 +1,9 @@
-import type { ParserOptions, Options as PrettierOptions } from 'prettier';
+import type {
+	Parser,
+	ParserOptions,
+	Plugin,
+	Options as PrettierOptions,
+} from 'prettier';
 import type {
 	CommentEdit,
 	Conversion,
@@ -9,7 +14,6 @@ import type {
 	ParserInitializer,
 	ParserName,
 	ParseWithCompatibility,
-	PluginOptions,
 	PluginWithParsers,
 	ResolvedPriorParser,
 	TextEdit,
@@ -45,31 +49,38 @@ test('exposes valid types', () => {
 
 	expectTypeOf<ParserHookName>().toEqualTypeOf<'parse' | 'preprocess'>();
 
-	expectTypeOf<ParserInitializer>().toBeFunction();
+	expectTypeOf<ParserInitializer>().toEqualTypeOf<
+		() => Parser | Promise<Parser>
+	>();
 
 	expectTypeOf<ParserName>().toEqualTypeOf<
 		'babel' | 'oxc' | 'oxc-ts' | 'typescript'
 	>();
 
-	expectTypeOf<ParseWithCompatibility>().toBeFunction();
+	expectTypeOf<ParseWithCompatibility>().toEqualTypeOf<
+		(
+			this: Parser,
+			text: string,
+			options: ParserOptions,
+			optionsForCompatibility: ParserOptions
+		) => unknown
+	>();
 
-	expectTypeOf<PluginOptions>()
-		.toHaveProperty('tsCommentWrap')
-		.toEqualTypeOf<'all' | 'full-line' | 'none' | undefined>();
+	expectTypeOf<PluginWithParsers>().toEqualTypeOf<
+		Omit<Plugin, 'parsers'> & {
+			parsers: Record<string, Parser | ParserInitializer>;
+		}
+	>();
 
-	expectTypeOf<PluginWithParsers>().toBeObject();
-	expectTypeOf<PluginWithParsers>().toHaveProperty('parsers');
-
-	expectTypeOf<ResolvedPriorParser>().toBeObject();
-	expectTypeOf<
-		Pick<ResolvedPriorParser, 'delegation' | 'entryOptions'>
-	>().toEqualTypeOf<{
+	expectTypeOf<ResolvedPriorParser>().toEqualTypeOf<{
 		delegation?: ParserDelegation;
 		entryOptions?: Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>;
+		lifecycleState: Partial<
+			Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>
+		>;
+		parser: Parser;
+		plugins: ParserOptions['plugins'];
 	}>();
-	expectTypeOf<ResolvedPriorParser>().toHaveProperty('lifecycleState');
-	expectTypeOf<ResolvedPriorParser>().toHaveProperty('parser');
-	expectTypeOf<ResolvedPriorParser>().toHaveProperty('plugins');
 
 	expectTypeOf<TextEdit>().toEqualTypeOf<{
 		end: number;

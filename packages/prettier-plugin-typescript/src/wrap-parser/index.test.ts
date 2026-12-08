@@ -4,7 +4,7 @@ import { printers as estreePrinters } from 'prettier/plugins/estree';
 import { expect, test } from 'vite-plus/test';
 import wrapParser from './index.ts';
 
-const TEST_SHEBANG = '#!/usr/bin/env node\nfoo(  bar  )';
+const TEST_JAVASCRIPT = '#!/usr/bin/env node\nfoo(  bar  )';
 
 function createOptions(
 	text: string,
@@ -29,41 +29,41 @@ async function preprocess(
 }
 
 test('adds an empty line after a shebang', async () => {
-	await expect(preprocess(TEST_SHEBANG)).resolves.toBe(
+	await expect(preprocess(TEST_JAVASCRIPT)).resolves.toBe(
 		'#!/usr/bin/env node\n\nfoo(  bar  )'
 	);
 });
 
-test('preserves the syntax error message and location when adding an empty line after a shebang', async () => {
+test('keeps the syntax error message and location after separating a shebang', async () => {
 	const input = '#!/usr/bin/env node\nconst foo = ;\n';
 	const parser = wrapParser('babel', babelParsers.babel);
 	const options = createOptions(input);
-	const errors: unknown[] = [];
+	let result: unknown;
+	let expectedResult: unknown;
 
 	const text = await parser.preprocess!(input, options);
 
-	for (const [parse, code] of [
-		[parser.parse, `${text}\n\n`],
-		[babelParsers.babel.parse, input],
-	] as const) {
-		try {
-			await parse(code, options);
-		} catch (error) {
-			errors.push(error);
-		}
+	try {
+		await parser.parse(`${text}\n\n`, options);
+	} catch (error) {
+		result = error;
+	}
+
+	try {
+		await babelParsers.babel.parse(input, options);
+	} catch (error) {
+		expectedResult = error;
 	}
 
 	expect(text).not.toBe(input);
-	expect(errors).toStrictEqual([
-		expect.any(SyntaxError),
-		expect.any(SyntaxError),
-	]);
-	expect(errors[0]).toHaveProperty(
+	expect(result).toBeInstanceOf(SyntaxError);
+	expect(expectedResult).toBeInstanceOf(SyntaxError);
+	expect(result).toHaveProperty(
 		'loc',
-		(errors[1] as SyntaxError & { loc: unknown }).loc
+		(expectedResult as SyntaxError & { loc: unknown }).loc
 	);
-	expect((errors[0] as SyntaxError).message).toBe(
-		(errors[1] as SyntaxError).message
+	expect((result as SyntaxError).message).toBe(
+		(expectedResult as SyntaxError).message
 	);
 });
 
@@ -79,24 +79,24 @@ test.each([
 		suffix: ':\n\nUnexpected token',
 	},
 	{ kind: 'an error with no message', error: new Error(), suffix: '' },
-	{ kind: 'null', error: null, suffix: '' },
+	{ kind: '`null`', error: null, suffix: '' },
 ])(
 	'reports a parse failure in the edited code when the parser throws $kind',
 	async ({ error, suffix }) => {
 		const parser = wrapParser('babel', {
 			...babelParsers.babel,
 			parse(text) {
-				if (text !== TEST_SHEBANG) {
+				if (text !== TEST_JAVASCRIPT) {
 					throw error;
 				}
 
 				return {};
 			},
 		});
-		const options = createOptions(TEST_SHEBANG);
+		const options = createOptions(TEST_JAVASCRIPT);
 		let result: unknown;
 
-		const text = await parser.preprocess!(TEST_SHEBANG, options);
+		const text = await parser.preprocess!(TEST_JAVASCRIPT, options);
 
 		try {
 			await parser.parse(text, options);
@@ -135,34 +135,40 @@ test('keeps the cursor before an added line in place', async () => {
 
 test('leaves a range that starts after the beginning to Prettier', async () => {
 	await expect(
-		preprocess(TEST_SHEBANG, createOptions(TEST_SHEBANG, { rangeStart: 1 }))
-	).resolves.toBe(TEST_SHEBANG);
+		preprocess(
+			TEST_JAVASCRIPT,
+			createOptions(TEST_JAVASCRIPT, { rangeStart: 1 })
+		)
+	).resolves.toBe(TEST_JAVASCRIPT);
 });
 
 test('leaves a range that ends before the end to Prettier', async () => {
 	await expect(
-		preprocess(TEST_SHEBANG, createOptions(TEST_SHEBANG, { rangeEnd: 4 }))
-	).resolves.toBe(TEST_SHEBANG);
+		preprocess(
+			TEST_JAVASCRIPT,
+			createOptions(TEST_JAVASCRIPT, { rangeEnd: 4 })
+		)
+	).resolves.toBe(TEST_JAVASCRIPT);
 });
 
 test('leaves the selected range Prettier parses again to Prettier', async () => {
 	await expect(
 		preprocess(
-			TEST_SHEBANG,
-			createOptions(TEST_SHEBANG, {
-				originalText: `${TEST_SHEBANG}\nbaz();\n`,
+			TEST_JAVASCRIPT,
+			createOptions(TEST_JAVASCRIPT, {
+				originalText: `${TEST_JAVASCRIPT}\nbaz();\n`,
 				rangeEnd: Number.POSITIVE_INFINITY,
 			})
 		)
-	).resolves.toBe(TEST_SHEBANG);
+	).resolves.toBe(TEST_JAVASCRIPT);
 });
 
 test('adds an empty line after a shebang in code embedded in another language', async () => {
 	await expect(
 		preprocess(
-			TEST_SHEBANG,
-			createOptions(TEST_SHEBANG, {
-				originalText: TEST_SHEBANG,
+			TEST_JAVASCRIPT,
+			createOptions(TEST_JAVASCRIPT, {
+				originalText: TEST_JAVASCRIPT,
 				rangeEnd: Number.POSITIVE_INFINITY,
 			})
 		)
@@ -170,12 +176,12 @@ test('adds an empty line after a shebang in code embedded in another language', 
 });
 
 test('adds an empty line after a shebang when Prettier inserted a pragma', async () => {
-	const text = estreePrinters.estree.insertPragma!(TEST_SHEBANG);
+	const text = estreePrinters.estree.insertPragma!(TEST_JAVASCRIPT);
 
 	await expect(
 		preprocess(
 			text,
-			createOptions(TEST_SHEBANG, {
+			createOptions(TEST_JAVASCRIPT, {
 				insertPragma: true,
 				printer: estreePrinters.estree,
 			})
@@ -199,12 +205,12 @@ test('leaves a range that ends before the end to Prettier when inserting pragmas
 });
 
 test('leaves a range that ends before the end to Prettier when requiring pragmas', async () => {
-	const text = estreePrinters.estree.insertPragma!(TEST_SHEBANG);
+	const text = estreePrinters.estree.insertPragma!(TEST_JAVASCRIPT);
 
 	await expect(
 		preprocess(
 			text,
-			createOptions(TEST_SHEBANG, {
+			createOptions(TEST_JAVASCRIPT, {
 				insertPragma: true,
 				printer: estreePrinters.estree,
 				requirePragma: true,
@@ -214,12 +220,12 @@ test('leaves a range that ends before the end to Prettier when requiring pragmas
 });
 
 test('leaves a range that ends before the end to Prettier without a pragma printer', async () => {
-	const text = estreePrinters.estree.insertPragma!(TEST_SHEBANG);
+	const text = estreePrinters.estree.insertPragma!(TEST_JAVASCRIPT);
 
 	await expect(
 		preprocess(
 			text,
-			createOptions(TEST_SHEBANG, {
+			createOptions(TEST_JAVASCRIPT, {
 				insertPragma: true,
 				printer: { print: () => '' },
 			})

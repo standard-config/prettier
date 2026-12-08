@@ -5,8 +5,34 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { format, formatWithCursor } from 'prettier';
-import { expect, test } from 'vite-plus/test';
+import { describe, expect, test } from 'vite-plus/test';
 import { defineConfig } from '../../prettier/src/index.ts';
+
+const BASH_ARITHMETIC = {
+	behavior: 'arithmetic expansions',
+	input: [
+		"n='1 + 2'",
+		'  printf \'%s\\n\' "$(( $n * 2 ))"',
+		"n='1 || 2'",
+		'  printf \'%s\\n\' "$(( $n + 1 ))" "$(( 2 + 3 ))"',
+		'',
+	].join('\n'),
+	output: [
+		"n='1 + 2'",
+		'printf \'%s\\n\' "$(($n * 2))"',
+		"n='1 || 2'",
+		'printf \'%s\\n\' "$(($n + 1))" "$((2 + 3))"',
+		'',
+	].join('\n'),
+	result: '5\n1\n5\n',
+};
+
+const BASH_SUBSHELL = {
+	behavior: 'Bash subshell depth',
+	input: '( (echo "$BASH_SUBSHELL") )\necho    foo\n',
+	output: '( (echo "$BASH_SUBSHELL") )\necho foo\n',
+	result: '2\nfoo\n',
+};
 
 const PRETTIER_BIN = fileURLToPath(
 	import.meta.resolve('prettier/bin/prettier.cjs')
@@ -16,11 +42,6 @@ const SHELL_FENCE_START = '```bash\n';
 const TEST_TYPESCRIPT = 'const foo: number = 1;\n';
 const TEST_YAML = '{ foo: bar }\n';
 const execFileAsync = promisify(execFile);
-const EDITOR_PARSER_PAIRS = [
-	['oxc', 'babel'],
-	['oxc-ts', 'typescript'],
-	['sh', 'sh'],
-] as const;
 
 async function runPrettier(path: string, input: string) {
 	const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1' };
@@ -49,63 +70,59 @@ export default defineConfig(${JSON.stringify(options)});
 	);
 }
 
-test.each(
-	EDITOR_PARSER_PAIRS.flatMap(([parser, reference]) =>
-		(['all', 'full-line'] as const).map((mode) => ({
-			mode,
-			parser,
-			reference,
-		}))
-	)
-)(
-	'keeps Vim and Emacs modelines as written in `$mode` mode with the `$parser` parser',
-	async ({ mode, parser, reference }) => {
-		const shell = parser === 'sh';
-		const marker = shell ? '#' : '//';
-		const code = shell ? 'echo foo' : 'foo();';
-		const prose =
-			'These notes explain the values used later in the script.';
-		const wrapped = `${marker} These notes explain the values used\n${marker} later in the script.\n`;
-		const vim = `${marker} vim: set tabstop=4 shiftwidth=2 expandtab:\n`;
-		const emacs = shell
-			? '# -*- mode: sh; sh-basic-offset: 2 -*-'
-			: '// -*- mode: js; indent-tabs-mode: nil -*-';
-		const input = `${marker} ${prose}\n${vim}${marker} ${prose}\n${code} ${emacs}\n\n${code} ${marker} Comment\n`;
-		const trailing =
-			mode === 'all'
-				? `${marker} Comment\n${code}\n`
-				: `${code} ${marker} Comment\n`;
-		const expectedOutput = `${wrapped}${vim}${wrapped}${code} ${emacs}\n\n${trailing}`;
-		const options = {
-			...defineConfig(),
-			parser,
-			printWidth: 38,
-			shCommentWrap: mode,
-			tsCommentWrap: mode,
-			useTabs: false,
-		};
-		const wrapOff = {
-			...options,
-			shCommentWrap: 'none',
-			tsCommentWrap: 'none',
-		} as const;
-		const paired = { ...options, parser: reference };
-		const output = await format(input, options);
+describe.each([
+	['JavaScript', 'oxc', 'babel'],
+	['TypeScript', 'oxc-ts', 'typescript'],
+	['Shell', 'sh', 'sh'],
+] as const)('%s', (_, parser, reference) => {
+	test.each(['all', 'full-line'] as const)(
+		'keeps Vim and Emacs modelines as written in `%s` mode',
+		async (mode) => {
+			const shell = parser === 'sh';
+			const marker = shell ? '#' : '//';
+			const code = shell ? 'echo foo' : 'foo();';
+			const prose =
+				'These notes explain the values used later in the script.';
+			const wrapped = `${marker} These notes explain the values used\n${marker} later in the script.\n`;
+			const vim = `${marker} vim: set tabstop=4 shiftwidth=2 expandtab:\n`;
+			const emacs = shell
+				? '# -*- mode: sh; sh-basic-offset: 2 -*-'
+				: '// -*- mode: js; indent-tabs-mode: nil -*-';
+			const input = `${marker} ${prose}\n${vim}${marker} ${prose}\n${code} ${emacs}\n\n${code} ${marker} Comment\n`;
+			const trailing =
+				mode === 'all'
+					? `${marker} Comment\n${code}\n`
+					: `${code} ${marker} Comment\n`;
+			const expectedOutput = `${wrapped}${vim}${wrapped}${code} ${emacs}\n\n${trailing}`;
+			const options = {
+				...defineConfig(),
+				parser,
+				printWidth: 38,
+				shCommentWrap: mode,
+				tsCommentWrap: mode,
+				useTabs: false,
+			};
+			const wrapOff = {
+				...options,
+				shCommentWrap: 'none',
+				tsCommentWrap: 'none',
+			} as const;
+			const paired = { ...options, parser: reference };
 
-		await expect(format(input, wrapOff)).resolves.toBe(input);
-		await expect(
-			format(input, { ...wrapOff, parser: reference })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, paired)).resolves.toBe(output);
-		await expect(format(output, paired)).resolves.toBe(output);
-	}
-);
+			const output = await format(input, options);
 
-test.each(EDITOR_PARSER_PAIRS)(
-	'preserves comments with Vim modeline prefixes while wrapping nearby prose with the `%s` parser',
-	async (parser, reference) => {
+			await expect(format(input, wrapOff)).resolves.toBe(input);
+			await expect(
+				format(input, { ...wrapOff, parser: reference })
+			).resolves.toBe(input);
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, paired)).resolves.toBe(output);
+			await expect(format(output, paired)).resolves.toBe(output);
+		}
+	);
+
+	test('preserves comments with Vim modeline prefixes while wrapping nearby prose', async () => {
 		const shell = parser === 'sh';
 		const marker = shell ? '#' : '//';
 		const code = shell ? 'echo foo' : 'foo();';
@@ -139,6 +156,7 @@ ${code}
 			tsCommentWrap: 'none',
 		} as const;
 		const paired = { ...options, parser: reference };
+
 		const output = await format(input, options);
 
 		await expect(format(input, wrapOff)).resolves.toBe(input);
@@ -149,12 +167,9 @@ ${code}
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, paired)).resolves.toBe(output);
 		await expect(format(output, paired)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(EDITOR_PARSER_PAIRS)(
-	'wraps comments around a modeline in literal text with the `%s` parser',
-	async (parser, reference) => {
+	test('wraps comments around a modeline in literal text', async () => {
 		const shell = parser === 'sh';
 		const marker = shell ? '#' : '//';
 		const literal = shell
@@ -169,6 +184,7 @@ test.each(EDITOR_PARSER_PAIRS)(
 			shCommentWrap: 'none',
 			tsCommentWrap: 'none',
 		} as const;
+
 		const output = await format(input, options);
 
 		await expect(format(input, wrapOff)).resolves.toBe(input);
@@ -179,12 +195,9 @@ test.each(EDITOR_PARSER_PAIRS)(
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, paired)).resolves.toBe(output);
 		await expect(format(output, paired)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(EDITOR_PARSER_PAIRS)(
-	'separates the shebang from an editor modeline with the `%s` parser',
-	async (parser, reference) => {
+	test('separates the shebang from an editor modeline', async () => {
 		const shell = parser === 'sh';
 		const shebang = shell ? '#!/bin/sh\n' : '#!/usr/bin/env node\n';
 		const rest = shell
@@ -194,137 +207,88 @@ test.each(EDITOR_PARSER_PAIRS)(
 		const expectedOutput = `${shebang}\n${rest}`;
 		const options = { ...defineConfig(), parser, printWidth: 38 };
 		const paired = { ...options, parser: reference };
+
 		const output = await format(input, options);
 
 		expect(output).toBe(expectedOutput);
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, paired)).resolves.toBe(output);
 		await expect(format(output, paired)).resolves.toBe(output);
+	});
+
+	if (parser !== 'sh') {
+		test('preserves the cursor while separating a shebang', async () => {
+			const shebang = '#!/usr/bin/env node\n';
+			const input = `${shebang}foo();\nfoo();\n// Comment\n${'\n'.repeat(8)}foo();\n`;
+			const cursorOffset = input.lastIndexOf('foo') + 1;
+			const options = {
+				...defineConfig(),
+				cursorOffset,
+				parser,
+				tsCommentWrap: 'none',
+			} as const;
+			const nativeOutput = await format(input, { parser: reference });
+			const expectedOutput = nativeOutput.replace(
+				shebang,
+				`${shebang}\n`
+			);
+			const expectedResult = {
+				cursorOffset: expectedOutput.lastIndexOf('foo') + 1,
+				formatted: expectedOutput,
+			};
+
+			const result = await formatWithCursor(input, options);
+
+			expect(result).toMatchObject(expectedResult);
+			await expect(
+				formatWithCursor(input, { ...options, parser: reference })
+			).resolves.toMatchObject(expectedResult);
+		});
 	}
-);
+});
 
 test.each([
-	['oxc', 'babel'],
-	['oxc-ts', 'typescript'],
-] as const)(
-	'preserves the cursor while separating a shebang with the `%s` parser',
-	async (parser, reference) => {
-		const shebang = '#!/usr/bin/env node\n';
-		const prefix = `${shebang}foo();\nfoo();\n// Comment\n`;
-		const input = `${prefix}${'\n'.repeat(8)}foo();\n`;
-		const native = `${prefix}\nfoo();\n`;
-		const expectedOutput = native.replace(shebang, `${shebang}\n`);
-		const options = {
-			...defineConfig(),
-			parser,
-			tsCommentWrap: 'none',
-		} as const;
-		const paired = { ...options, parser: reference };
-		const cursorOffset = input.lastIndexOf('foo') + 1;
-		const expectedCursor = expectedOutput.lastIndexOf('foo') + 1;
-		const output = await formatWithCursor(input, {
-			...options,
-			cursorOffset,
-		});
-
-		await expect(format(input, { parser: reference })).resolves.toBe(
-			native
-		);
-		expect(output.formatted).toBe(expectedOutput);
-		expect(output.cursorOffset).toBe(expectedCursor);
-		await expect(
-			formatWithCursor(input, { ...paired, cursorOffset })
-		).resolves.toMatchObject({
-			formatted: expectedOutput,
-			cursorOffset: expectedCursor,
-		});
-		await expect(format(output.formatted, options)).resolves.toBe(
-			expectedOutput
-		);
-		await expect(format(output.formatted, paired)).resolves.toBe(
-			expectedOutput
-		);
-	}
-);
-
-test.each(['foo.md', 'foo.mdx', 'foo.sh'])(
-	'preserves arithmetic expansions when formatting `%s` with the resolved config',
+	{ ...BASH_ARITHMETIC, filepath: 'foo.md' },
+	{ ...BASH_ARITHMETIC, filepath: 'foo.mdx' },
+	{ ...BASH_ARITHMETIC, filepath: 'foo.sh' },
+	{ ...BASH_SUBSHELL, filepath: 'foo.md' },
+	{ ...BASH_SUBSHELL, filepath: 'foo.mdx' },
+	{ ...BASH_SUBSHELL, filepath: 'foo.sh' },
+])(
+	'preserves $behavior when formatting `$filepath` with the resolved config',
 	{ timeout: 30_000 },
-	async (filepath) => {
+	async ({
+		filepath,
+		input,
+		output: expectedOutput,
+		result: expectedResult,
+	}) => {
 		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
 		writeConfig(directory.path);
 		const path = join(directory.path, filepath);
 		const isScript = filepath.endsWith('.sh');
-		const input = [
-			"n='1 + 2'",
-			'  printf \'%s\\n\' "$(( $n * 2 ))"',
-			"n='1 || 2'",
-			'  printf \'%s\\n\' "$(( $n + 1 ))" "$(( 2 + 3 ))"',
-			'',
-		].join('\n');
-		const expectedOutput = [
-			"n='1 + 2'",
-			'printf \'%s\\n\' "$(($n * 2))"',
-			"n='1 || 2'",
-			'printf \'%s\\n\' "$(($n + 1))" "$((2 + 3))"',
-			'',
-		].join('\n');
+
 		const { stdout: output } = await runPrettier(
 			path,
 			isScript ? input : `${SHELL_FENCE_START}${input}${SHELL_FENCE_END}`
 		);
-		const script = isScript
-			? output
-			: output.slice(SHELL_FENCE_START.length, -SHELL_FENCE_END.length);
 
 		expect(output).toBe(
 			isScript
 				? expectedOutput
 				: `${SHELL_FENCE_START}${expectedOutput}${SHELL_FENCE_END}`
 		);
-
-		const { stdout: secondPass } = await runPrettier(path, output);
-
-		expect(secondPass).toBe(output);
-
-		const expectedResult = await runBash(input);
-
-		expect(expectedResult).toBe('5\n1\n5\n');
-		await expect(runBash(script)).resolves.toBe(expectedResult);
-	}
-);
-
-test.each(['foo.md', 'foo.mdx', 'foo.sh'])(
-	'preserves Bash subshell depth when formatting `%s` with the resolved config',
-	{ timeout: 30_000 },
-	async (filepath) => {
-		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
-		writeConfig(directory.path);
-		const path = join(directory.path, filepath);
-		const isScript = filepath.endsWith('.sh');
-		const input = '( (echo "$BASH_SUBSHELL") )\necho    foo\n';
-		const expectedOutput = '( (echo "$BASH_SUBSHELL") )\necho foo\n';
-		const { stdout: output } = await runPrettier(
-			path,
-			isScript ? input : `${SHELL_FENCE_START}${input}${SHELL_FENCE_END}`
+		await expect(runPrettier(path, output)).resolves.toHaveProperty(
+			'stdout',
+			output
 		);
+
 		const script = isScript
 			? output
 			: output.slice(SHELL_FENCE_START.length, -SHELL_FENCE_END.length);
 
-		const expectedResult = await runBash(input);
-
-		expect(expectedResult).toBe('2\nfoo\n');
+		await expect(runBash(input)).resolves.toBe(expectedResult);
 		await expect(runBash(script)).resolves.toBe(expectedResult);
-		expect(output).toBe(
-			isScript
-				? expectedOutput
-				: `${SHELL_FENCE_START}${expectedOutput}${SHELL_FENCE_END}`
-		);
-
-		const { stdout: secondPass } = await runPrettier(path, output);
-
-		expect(secondPass).toBe(output);
 	}
 );
 
@@ -355,10 +319,10 @@ test.each([
 		const { stdout: output } = await runPrettier(path, input);
 
 		expect(output).toBe(expectedOutput);
-
-		const { stdout: secondPass } = await runPrettier(path, output);
-
-		expect(secondPass).toBe(output);
+		await expect(runPrettier(path, output)).resolves.toHaveProperty(
+			'stdout',
+			output
+		);
 	}
 );
 
@@ -397,15 +361,14 @@ test.each([
 
 		expect(stderr).toBe('');
 		expect(stdout).toBe(expectedOutput);
-
-		const secondPass = await runPrettier(path, stdout);
-
-		expect(secondPass.stdout).toBe(stdout);
-		expect(secondPass.stderr).toBe('');
+		await expect(runPrettier(path, stdout)).resolves.toStrictEqual({
+			stderr: '',
+			stdout,
+		});
 	}
 );
 
-test('recognizes shipped options and warns about unknown options with an empty replacement list', async () => {
+test('warns only about unknown options when an override empties `plugins`', async () => {
 	using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
 	writeConfig(directory.path, {
 		overrides: [
@@ -447,7 +410,7 @@ test.each([
 		},
 	},
 ])(
-	'uses the option declaration from a plugin resolved relative to the consumer config when formatting `$filepath`',
+	'uses the option declaration from a consumer plugin for `$filepath`',
 	async ({ filepath, input, options }) => {
 		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
 		writeFileSync(

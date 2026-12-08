@@ -1,3 +1,4 @@
+import type { Plugin } from 'prettier';
 import type {
 	CommentBlockOptions,
 	CommentSyntax,
@@ -33,11 +34,19 @@ test('exposes valid types', () => {
 		isUnsafeReflow?: (lines: ReadonlyArray<string>) => boolean;
 	}>();
 
-	expectTypeOf<EditorConfigProperties>().toBeObject();
-	expectTypeOf<EditorConfigSection>().toBeArray();
+	expectTypeOf<EditorConfigProperties>().toEqualTypeOf<
+		Record<string, boolean | number | string>
+	>();
 
-	expectTypeOf<PrettierPlugin>().not.toBeAny();
-	expectTypeOf<PrettierPlugin>().not.toBeNever();
+	expectTypeOf<EditorConfigSection>().toEqualTypeOf<
+		[
+			label: string,
+			patterns: ReadonlyArray<string>,
+			properties: EditorConfigProperties,
+		]
+	>();
 
-	expectTypeOf<PrettierPlugins>().toBeArray();
+	expectTypeOf<PrettierPlugin>().toEqualTypeOf<Plugin | string | URL>();
+
+	expectTypeOf<PrettierPlugins>().toEqualTypeOf<PrettierPlugin[]>();
 });

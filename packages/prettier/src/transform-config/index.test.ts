@@ -167,7 +167,7 @@ test('keeps plugin objects as provided', () => {
 
 	const result = transformConfig({ plugins: [plugin] });
 
-	expect(result.plugins).toHaveLength(2);
+	expect(result).toStrictEqual({ plugins: [OPTIONS_PLUGIN, plugin] });
 	expect(result.plugins?.[1]).toBe(plugin);
 });
 

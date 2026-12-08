@@ -20,7 +20,7 @@ test('matches directives that cover the line below them', () => {
 test('matches suppression markers', () => {
 	expect('gitleaks:allow').toMatch(SUPPRESSION_PATTERN);
 	expect('NOSONAR').toMatch(SUPPRESSION_PATTERN);
-	expect('bar -- gitleaks:allow').toMatch(SUPPRESSION_PATTERN);
+	expect('foo -- gitleaks:allow').toMatch(SUPPRESSION_PATTERN);
 
 	expect('gitleaks:allowed').not.toMatch(SUPPRESSION_PATTERN);
 });

@@ -68,7 +68,7 @@ test.each([
 	{ filepath: 'foo.tsx', parser: 'oxc-ts' },
 	{ filepath: 'Jakefile', parser: 'oxc' },
 ])(
-	'reports parser $parser for `$filepath` from the plugins alone',
+	'infers `$parser` for `$filepath` using only the plugins',
 	async ({ filepath, parser }) => {
 		const { plugins } = defineConfig();
 
@@ -85,7 +85,7 @@ test.each([
 	{ interpreter: 'node', parser: 'oxc' },
 	{ interpreter: 'ts-node', parser: 'oxc-ts' },
 ])(
-	'infers the `$parser` parser for an extensionless script with a `$interpreter` shebang from the plugins alone',
+	'infers `$parser` from a `$interpreter` shebang using only the plugins',
 	async ({ interpreter, parser }) => {
 		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
 		const filepath = join(directory.path, 'foo');

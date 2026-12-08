@@ -88,11 +88,6 @@ test('keeps one empty comment line for a block without text', () => {
 });
 
 test('normalizes comment markers', () => {
-	const syntax = { ...TEST_SYNTAX, marker: '//' };
-
-	expect(formatComment('/// foo\n//\n//bar\n//\n////', { syntax })).toBe(
-		'// foo\n//\n// bar'
-	);
 	expect(formatComment('#- foo')).toBe('# - foo');
 });
 

@@ -5,11 +5,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { format, getFileInfo } from 'prettier';
 import { ParseError, print } from 'sh-syntax';
-import { expect, expectTypeOf, onTestFinished, test, vi } from 'vite-plus/test';
+import {
+	describe,
+	expect,
+	expectTypeOf,
+	onTestFinished,
+	test,
+	vi,
+} from 'vite-plus/test';
 import * as pluginShell from './index.ts';
 
-const MARKDOWN_PARSER_NAMES = ['markdown', 'mdx'];
-const SCRIPT_AND_FENCE_PARSER_NAMES = [...MARKDOWN_PARSER_NAMES, 'sh'];
 const TEST_SHELL = `#!/bin/sh
 
 # shellcheck source=./lib/common.sh
@@ -44,6 +49,28 @@ compress_logs() {
 EOF
 }
 `;
+
+const TORQUE_SCRIPT = [
+	'  #PBS -l nodes=1 \\   ',
+	'# Loose backslash \\   ',
+	'#PBS -q batch',
+	'#PBS -v FOO=first\\',
+	'#second\\   ',
+	'#PBS -N foo',
+	'# PBS -l nodes=3 \\   ',
+	'echo    one',
+	'cat <<EOF',
+	'#PBS -l nodes=4 \\   ',
+	'EOF',
+	'',
+].join('\n');
+const TORQUE_SCRIPT_OUTPUT = TORQUE_SCRIPT.replace(
+	'Loose backslash \\   ',
+	'Loose backslash \\'
+)
+	.replace('# PBS -l nodes=3 \\   ', '# PBS -l nodes=3 \\')
+	.replace('echo    one', 'echo one')
+	.replace('cat <<EOF', 'cat << EOF');
 
 test('exposes correct public API', () => {
 	expectTypeOf(pluginShell).toExtend<Plugin>();
@@ -166,7 +193,11 @@ test('exposes correct public API', () => {
 	expect(pluginShell).toHaveProperty('printers');
 	expect(pluginShell.printers).toHaveProperty('sh');
 
-	expectTypeOf<PluginOptions>().toBeObject();
+	expectTypeOf<PluginOptions>().toEqualTypeOf<{
+		shCommentWrap?: 'all' | 'full-line' | 'none' | undefined;
+		shTabWidth?: number | undefined;
+		shUseTabs?: boolean | undefined;
+	}>();
 });
 
 test('formats shell comments', async () => {
@@ -383,7 +414,7 @@ foo
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('keeps wrapped comments from starting lines with directives that cover the next line', async () => {
+test('doesn’t start wrapped lines with directives that cover the next line', async () => {
 	const options = {
 		parser: 'sh',
 		plugins: [pluginShell],
@@ -453,55 +484,6 @@ test('leaves code formatting to `sh-syntax`', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('reports syntax errors with their position', async () => {
-	const input = 'echo é\necho 😀 )\n';
-	let result: unknown;
-
-	try {
-		await format(input, { filepath: 'foo.sh', plugins: [pluginShell] });
-	} catch (error) {
-		result = error;
-	}
-
-	expect(result).toBeInstanceOf(ParseError);
-	expect(result).toHaveProperty(
-		'text',
-		'a command can only contain words and redirects; encountered `)`'
-	);
-	expect(result).toHaveProperty('pos', { column: 10, line: 2, offset: 18 });
-	expect(result).toHaveProperty('loc', { start: { column: 9, line: 2 } });
-	expect(result).toHaveProperty('codeFrame', expect.stringContaining('^'));
-});
-
-test.each([
-	[
-		'parse errors without a position',
-		new ParseError({ incomplete: false, text: 'foo' }),
-	],
-	[
-		'other errors with a position',
-		Object.assign(new Error('foo'), {
-			pos: { column: 0, line: 1, offset: 0 },
-		}),
-	],
-])('preserves %s from `sh-syntax`', async (_description, error) => {
-	vi.resetModules();
-	vi.doMock('sh-syntax', async (importOriginal) => ({
-		...(await importOriginal()),
-		processor: vi.fn().mockRejectedValue(error),
-	}));
-	onTestFinished(() => {
-		vi.doUnmock('sh-syntax');
-		vi.resetModules();
-	});
-	const plugin = await import('./index.ts');
-
-	await expect(
-		format('foo\n', { filepath: 'foo.sh', plugins: [plugin] })
-	).rejects.toBe(error);
-	expect(error).not.toHaveProperty('loc');
-});
-
 test('formats comments in shell scripts', async () => {
 	const options = {
 		filepath: 'foo.sh',
@@ -537,19 +519,6 @@ test.each([
 
 	expect(inferredParser).toBe('sh');
 	expect(output).toBe('git diff --cached --check\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('respects `parser` on a path that would infer shell', async () => {
-	const options = {
-		filepath: '.hooks/pre-commit',
-		parser: 'babel',
-		plugins: [pluginShell],
-	};
-
-	const output = await format('const foo={bar:1}\n', options);
-
-	expect(output).toBe('const foo = { bar: 1 };\n');
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
@@ -646,34 +615,34 @@ test.each(
 	[
 		{
 			input: [
-				'if [ "$a" = x ]; then\n  foo\nelif [ "$a" = "y',
-				'z" ]; then # Comment\n  bar\nfi\n# alpha bravo charlie delta echo foxtrot\nbaz\n',
+				'if [ "$qux" = quux ]; then\n  foo\nelif [ "$qux" = "corge',
+				'grault" ]; then # Comment\n  bar\nfi\n# garply waldo fred plugh xyzzy thud\nbaz\n',
 			],
 			output: [
-				'if [ "$a" = x ]; then\n  foo\nelif [ "$a" = "y',
-				'z" ]; then\n  # Comment\n  bar\nfi\n# alpha bravo charlie delta\n# echo foxtrot\nbaz\n',
+				'if [ "$qux" = quux ]; then\n  foo\nelif [ "$qux" = "corge',
+				'grault" ]; then\n  # Comment\n  bar\nfi\n# garply waldo fred plugh\n# xyzzy thud\nbaz\n',
 			],
 			subject: 'moves the trailing `elif` comment into its branch',
 		},
 		{
 			input: [
 				'# ```sh',
-				'`x`\n# alpha   bravo charlie delta echo foxtrot\n# ```\nfoo\n',
+				'`foo`\n# bar   baz qux quux corge grault\n# ```\nfoo\n',
 			],
 			output: [
 				'# ```sh',
-				'`x` alpha bravo\n# charlie delta echo foxtrot\n# ```\nfoo\n',
+				'`foo` bar baz qux quux\n# corge grault\n# ```\nfoo\n',
 			],
 			subject: 'wraps prose below an invalid backtick fence',
 		},
 		{
 			input: [
-				'# [a\\',
-				'b]: https://example.com/c\n# alpha bravo charlie delta echo foxtrot\nfoo\n',
+				'# [foo\\',
+				'bar]: https://example.com/baz\n# qux quux corge grault garply waldo\nfoo\n',
 			],
 			output: [
-				'# [a\\',
-				'b]: https://example.com/c\n# alpha bravo charlie delta\n# echo foxtrot\nfoo\n',
+				'# [foo\\',
+				'bar]: https://example.com/baz\n# qux quux corge grault garply\n# waldo\nfoo\n',
 			],
 			subject: 'keeps the link reference definition on one line',
 		},
@@ -777,7 +746,7 @@ test.each([
 		printWidth: 32,
 	},
 ])(
-	'keeps wrapped comments from starting lines with scheduler directives at a width of $printWidth',
+	'doesn’t start wrapped lines with scheduler directives at a width of $printWidth',
 	async ({ output: expectedOutput, printWidth }) => {
 		const options = {
 			filepath: 'foo.sh',
@@ -832,7 +801,7 @@ bar
 
 test('preserves CSpell settings while wrapping nearby comments', async () => {
 	const input = `# CSPELL::ignore wordone wordtwo wordthree wordfour
-# Context for SpElL::words alpha beta gamma delta
+# Context for SpElL::words foo bar baz qux
 # Ordinary words still wrap across comment lines
 #
 # SPELL-CHECKER:
@@ -840,14 +809,14 @@ test('preserves CSpell settings while wrapping nearby comments', async () => {
 # - spell:ignoreRegExp
 #   /two  spaces/
 #
-# - Context for cspell:words alpha beta gamma delta
+# - Context for cspell:words foo bar baz qux
 #   Ordinary words still wrap across comment lines
 # LocalWords: neologism anotherword thirdword
 echo typoo # CSPELL:disable
 echo typoo # CSPELL:enable
 echo ready # cspell:ignoreRegExp /two  spaces and a long phrase/
 
-echo 'cspell:words alpha' # bettalongword
+echo 'cspell:words foo' # bettalongword
 
 echo ready # Ordinary trailing note
 `;
@@ -863,7 +832,7 @@ echo ready # Ordinary trailing note
 		format(input, { ...options, shCommentWrap: 'none' })
 	).resolves.toBe(input);
 	expect(output).toBe(`# CSPELL::ignore wordone wordtwo wordthree wordfour
-# Context for SpElL::words alpha beta gamma delta
+# Context for SpElL::words foo bar baz qux
 # Ordinary words still wrap
 # across comment lines
 #
@@ -872,7 +841,7 @@ echo ready # Ordinary trailing note
 # - spell:ignoreRegExp
 #   /two  spaces/
 #
-# - Context for cspell:words alpha beta gamma delta
+# - Context for cspell:words foo bar baz qux
 #   Ordinary words still wrap
 #   across comment lines
 # LocalWords: neologism anotherword thirdword
@@ -880,7 +849,7 @@ echo typoo # CSPELL:disable
 echo typoo # CSPELL:enable
 echo ready # cspell:ignoreRegExp /two  spaces and a long phrase/
 
-echo 'cspell:words alpha' # bettalongword
+echo 'cspell:words foo' # bettalongword
 
 # Ordinary trailing note
 echo ready
@@ -908,6 +877,7 @@ echo qux
 	const unnormalized = input
 		.replace('next-line\n\n# These', 'next-line\n \t\n# These')
 		.replace('next-line\n\necho', 'next-line\n\n\necho');
+
 	const output = await format(input, options);
 
 	await expect(
@@ -946,6 +916,7 @@ test('reflows comments after a CRLF blank line below a CSpell directive', async 
 		plugins: [pluginShell],
 		printWidth: 36,
 	};
+
 	const output = await format(input, options);
 
 	await expect(
@@ -1062,7 +1033,7 @@ test.each([
 		output: '#SBATCH --time=1 \\\nbar baz\n',
 	},
 ])(
-	'removes empty lines that end comments after scheduler directives that don’t continue',
+	'removes empty comment lines after scheduler directives without a continuation',
 	async ({ input, output: expectedOutput }) => {
 		const options = { filepath: 'foo.sh', plugins: [pluginShell] };
 
@@ -1216,25 +1187,20 @@ EOF
 		printWidth: 45,
 	};
 
-	const outputWithoutReflow = await format(input, {
-		...options,
-		shCommentWrap: 'none',
-	});
-	const output = await format(input, options);
-	const nextOutput = await format(output, options);
-	const help = input.match(/^##[^\n]*/gm);
+	const outputWithoutReflow = input.replace('echo bar', '  echo bar');
 
-	expect(outputWithoutReflow).toBe(input.replace('echo bar', '  echo bar'));
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(outputWithoutReflow);
 	expect(output).toBe(
 		outputWithoutReflow.replace(
 			'# Ordinary prose\n# still joins here.',
 			'# Ordinary prose still joins here.'
 		)
 	);
-	expect(nextOutput).toBe(output);
-	expect(outputWithoutReflow.match(/^##[^\n]*/gm)).toStrictEqual(help);
-	expect(output.match(/^##[^\n]*/gm)).toStrictEqual(help);
-	expect(nextOutput.match(/^##[^\n]*/gm)).toStrictEqual(help);
+	await expect(format(output, options)).resolves.toBe(output);
 });
 
 test('wraps ordinary prose below repeated hash comments that resemble directives', async () => {
@@ -1333,9 +1299,11 @@ test('keeps protected comments trailing at a continued shell operator', async ()
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test.each(MARKDOWN_PARSER_NAMES)(
-	'preserves repeated hash comments in shell fences with the `%s` parser',
-	async (parser) => {
+describe.each([
+	['Markdown', 'markdown'],
+	['MDX', 'mdx'],
+])('%s', (_, parser) => {
+	test('preserves repeated hash comments in shell fences', async () => {
 		const input = `\`\`\`sh
 ## Usage: foo [options]
 ##
@@ -1361,8 +1329,112 @@ echo foo ## Excluded trailing comment.
 \`\`\`
 `);
 		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
+	});
+
+	test('formats a fence ending in an empty Cobalt option', async () => {
+		const input = '```sh\n#!/bin/sh\n#COBALT \n```\n';
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe('```sh\n#!/bin/sh\n\n#COBALT\n```\n');
+		expect(output).toBe('```sh\n#!/bin/sh\n\n# COBALT\n```\n');
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('preserves Torque continuation boundaries in shell fences', async () => {
+		const input = `\`\`\`sh\n${TORQUE_SCRIPT}\`\`\`\n`;
+		const expectedOutput = `\`\`\`sh\n${TORQUE_SCRIPT_OUTPUT}\`\`\`\n`;
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(expectedOutput);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('formats `bats` fences without a shebang', async () => {
+		const input = '```bats\n@test "foo" {\nrun bar # Comment\n}\n```\n';
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			'```bats\n@test "foo" {\n  # Comment\n  run bar\n}\n```\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('formats `mksh` fences without a shebang', async () => {
+		const input = '```mksh\nfoo |& # Comment\n```\n';
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe('```mksh\n# Comment\nfoo |&\n```\n');
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps the line break after a coprocess in `mksh` fences', async () => {
+		const input = '```mksh\nfoo |&\nprint -p bar\n```\n';
+
+		await expect(
+			format(input, { parser, plugins: [pluginShell] })
+		).resolves.toBe(input);
+	});
+
+	test('formats `zsh` fences as Zsh beside `sh` fences', async () => {
+		const input = `\`\`\`zsh
+if (( $+commands[git] )); then
+  echo   \${hook_com[branch-replace]}
+fi
+print \${(j: :)foo} # Comment
+\`\`\`
+
+\`\`\`sh
+if (( $+commands[git] )); then
+  echo   foo
+fi
+\`\`\`
+`;
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`\`\`\`zsh
+if (($+commands[git])); then
+  echo \${hook_com[branch-replace]}
+fi
+# Comment
+print \${(j: :)foo}
+\`\`\`
+
+\`\`\`sh
+if (($ + commands[git])); then
+  echo foo
+fi
+\`\`\`
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+});
+
+test('preserves Torque continuation boundaries', async () => {
+	const options = { parser: 'sh', plugins: [pluginShell] };
+
+	const output = await format(TORQUE_SCRIPT, options);
+
+	await expect(
+		format(TORQUE_SCRIPT, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(TORQUE_SCRIPT_OUTPUT);
+	expect(output).toBe(TORQUE_SCRIPT_OUTPUT);
+	await expect(format(output, options)).resolves.toBe(output);
+});
 
 test('preserves Homebrew help lines and leaves separated markers as prose', async () => {
 	const input = `#: * brew foo
@@ -1430,6 +1502,7 @@ test('wraps prose around Slurm and Moab directives', async () => {
 echo    foo
 `;
 	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 24 };
+
 	const output = await format(input, options);
 
 	await expect(
@@ -1467,6 +1540,7 @@ test('wraps retired scheduler markers as ordinary comments', async () => {
 		'',
 	].join('\n');
 	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 24 };
+
 	const output = await format(input, options);
 
 	await expect(format(input, { ...options, shCommentWrap: 'none' })).resolves
@@ -1513,6 +1587,7 @@ test('wraps Zsh completion headers as ordinary comments', async () => {
 echo    foo #autoload +X
 `;
 	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 24 };
+
 	const output = await format(input, options);
 
 	await expect(
@@ -1530,58 +1605,6 @@ echo foo
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test.each(MARKDOWN_PARSER_NAMES)(
-	'formats a fence ending in an empty Cobalt option with the `%s` parser',
-	async (parser) => {
-		const input = '```sh\n#!/bin/sh\n#COBALT \n```\n';
-		const options = { parser, plugins: [pluginShell] };
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, shCommentWrap: 'none' })
-		).resolves.toBe('```sh\n#!/bin/sh\n\n#COBALT\n```\n');
-		expect(output).toBe('```sh\n#!/bin/sh\n\n# COBALT\n```\n');
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(SCRIPT_AND_FENCE_PARSER_NAMES)(
-	'preserves Torque continuation boundaries with the `%s` parser',
-	async (parser) => {
-		const script = [
-			'  #PBS -l nodes=1 \\   ',
-			'# Loose backslash \\   ',
-			'#PBS -q batch',
-			'#PBS -v FOO=first\\',
-			'#second\\   ',
-			'#PBS -N myjob',
-			'# PBS -l nodes=3 \\   ',
-			'echo    one',
-			'cat <<EOF',
-			'#PBS -l nodes=4 \\   ',
-			'EOF',
-			'',
-		].join('\n');
-		const document = (text: string) =>
-			parser === 'sh' ? text : `\`\`\`sh\n${text}\`\`\`\n`;
-		const input = document(script);
-		const expectedOutput = document(
-			script
-				.replace('Loose backslash \\   ', 'Loose backslash \\')
-				.replace('# PBS -l nodes=3 \\   ', '# PBS -l nodes=3 \\')
-				.replace('echo    one', 'echo one')
-				.replace('cat <<EOF', 'cat << EOF')
-		);
-		const options = { parser, plugins: [pluginShell] };
-		const wrapOff: Options = { ...options, shCommentWrap: 'none' };
-		const output = await format(input, options);
-
-		await expect(format(input, wrapOff)).resolves.toBe(expectedOutput);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
 test('wraps prose without creating a blockquote', async () => {
 	const markup = `# ## Actual heading
 # > Actual quote
@@ -1592,6 +1615,7 @@ echo one
 
 ${markup}`;
 	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 26 };
+
 	const output = await format(input, options);
 
 	await expect(
@@ -1691,7 +1715,7 @@ test.each([
 		variant: 'Zsh',
 	},
 ])(
-	'formats $variant in a file named $filename with the inferred parser',
+	'formats $variant in `$filename` with the inferred parser',
 	async ({ filename, input, output: expectedOutput }) => {
 		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
 		const filepath = join(directory.path, filename);
@@ -1706,64 +1730,6 @@ test.each([
 		await expect(format(output, options)).resolves.toBe(output);
 	}
 );
-
-test('respects `printWidth`', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		printWidth: 12,
-	};
-
-	const output = await format('# foo bar baz qux\n', options);
-
-	expect(output).toBe('# foo bar\n# baz qux\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('supports `shTabWidth`', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		shTabWidth: 4,
-	};
-
-	const output = await format('foo() {\nbar\n}\n', options);
-
-	expect(output).toBe('foo() {\n    bar\n}\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('supports `shUseTabs`', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		printWidth: 16,
-		shTabWidth: 4,
-		shUseTabs: true,
-	};
-
-	const output = await format(
-		'foo() {\n  # bar baz qux\n  quux\n}\n',
-		options
-	);
-
-	expect(output).toBe('foo() {\n\t# bar baz\n\t# qux\n\tquux\n}\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('ignores Prettier’s indentation options', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		tabWidth: 4,
-		useTabs: true,
-	};
-
-	const output = await format('foo() {\nbar\n}\n', options);
-
-	expect(output).toBe('foo() {\n  bar\n}\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
 
 test('formats shell scripts while preserving their expression syntax', async () => {
 	const options = { filepath: 'foo.sh', plugins: [pluginShell] };
@@ -1781,23 +1747,27 @@ test('formats shell scripts while preserving their expression syntax', async () 
 
 test.each([
 	{
-		input: `# 🍏\n(( out = \${n} * 2 ))\n`,
-		output: `# 🍏\n((out = \${n} * 2))\n`,
+		context: 'arithmetic commands',
+		input: `# 🍏\n(( foo = \${bar} * 2 ))\n`,
+		output: `# 🍏\n((foo = \${bar} * 2))\n`,
 	},
 	{
-		input: 'for (( i = $n * 2; i < 7; i++ )); do echo "$i"; done\n',
-		output: 'for ((i = $n * 2; i < 7; i++)); do echo "$i"; done\n',
+		context: 'arithmetic `for` loops',
+		input: 'for (( i = $foo * 2; i < 7; i++ )); do echo "$i"; done\n',
+		output: 'for ((i = $foo * 2; i < 7; i++)); do echo "$i"; done\n',
 	},
 	{
-		input: `printf "%s" "\${text:$n:1}"\n`,
-		output: `printf "%s" "\${text:$n:1}"\n`,
+		context: 'substring offsets',
+		input: `printf "%s" "\${foo:$bar:1}"\n`,
+		output: `printf "%s" "\${foo:$bar:1}"\n`,
 	},
 	{
-		input: `printf "%s" "\${text:0:$n}"\n`,
-		output: `printf "%s" "\${text:0:$n}"\n`,
+		context: 'substring lengths',
+		input: `printf "%s" "\${foo:0:$bar}"\n`,
+		output: `printf "%s" "\${foo:0:$bar}"\n`,
 	},
 ])(
-	'preserves parameter expansions in arithmetic expressions: $input',
+	'preserves parameter expansions in $context',
 	async ({ input, output: expectedOutput }) => {
 		const options = { filepath: 'foo.sh', plugins: [pluginShell] };
 
@@ -1845,6 +1815,9 @@ test('doesn’t format data files or shells with incompatible syntax', async () 
 	).rejects.toThrow('No parser could be inferred');
 	await expect(
 		format('foo\n', { ...options, filepath: '.env.local' })
+	).rejects.toThrow('No parser could be inferred');
+	await expect(
+		format('foo\n', { ...options, filepath: '.flaskenv' })
 	).rejects.toThrow('No parser could be inferred');
 	await expect(
 		format('foo\n', { ...options, filepath: '.gitattributes' })
@@ -1965,12 +1938,6 @@ test.each([
 	);
 });
 
-test('doesn’t format `.flaskenv` files', async () => {
-	await expect(
-		format('foo\n', { filepath: '.flaskenv', plugins: [pluginShell] })
-	).rejects.toThrow('No parser could be inferred');
-});
-
 test('keeps data code blocks in Markdown as written', async () => {
 	const input =
 		'```dotenv\nFOO=$(($BAR + 1))\n```\n\n```gitignore\nfoo # bar\n```\n\n```properties\nfoo=bar # baz\n```\n';
@@ -1992,14 +1959,28 @@ test('formats shell code in Markdown like shell scripts', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('adds an empty line after a shebang', async () => {
-	const options = { filepath: 'foo.sh', plugins: [pluginShell] };
+test.each([
+	{
+		input: '#!/bin/sh\necho    foo\n',
+		label: 'a command',
+		output: '#!/bin/sh\n\necho foo\n',
+	},
+	{
+		input: '#!/bin/sh\n# Comment\necho foo\n',
+		label: 'a comment',
+		output: '#!/bin/sh\n\n# Comment\necho foo\n',
+	},
+])(
+	'adds an empty line between a shebang and $label',
+	async ({ input, output: expectedOutput }) => {
+		const options = { filepath: 'foo.sh', plugins: [pluginShell] };
 
-	const output = await format('#!/bin/sh\n# foo\nbar\n', options);
+		const output = await format(input, options);
 
-	expect(output).toBe('#!/bin/sh\n\n# foo\nbar\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
 
 test.each([
 	{
@@ -2076,21 +2057,6 @@ test('formats `sh` fences as Bats when they have a Bats shebang', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test.each(MARKDOWN_PARSER_NAMES)(
-	'formats `bats` fences without a shebang using the `%s` parser',
-	async (parser) => {
-		const input = '```bats\n@test "foo" {\nrun bar # Comment\n}\n```\n';
-		const options = { parser, plugins: [pluginShell] };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(
-			'```bats\n@test "foo" {\n  # Comment\n  run bar\n}\n```\n'
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
 test('formats mksh scripts', async () => {
 	const options = { filepath: 'foo.sh', plugins: [pluginShell] };
 
@@ -2108,30 +2074,6 @@ test('formats `.mksh` files as mksh', async () => {
 	expect(output).toBe('# bar\nfoo |&\n');
 	await expect(format(output, options)).resolves.toBe(output);
 });
-
-test.each(MARKDOWN_PARSER_NAMES)(
-	'formats `mksh` fences without a shebang using the `%s` parser',
-	async (parser) => {
-		const input = '```mksh\nfoo |& # Comment\n```\n';
-		const options = { parser, plugins: [pluginShell] };
-
-		const output = await format(input, options);
-
-		expect(output).toBe('```mksh\n# Comment\nfoo |&\n```\n');
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(MARKDOWN_PARSER_NAMES)(
-	'keeps the line break after a coprocess in `mksh` fences with the `%s` parser',
-	async (parser) => {
-		const input = '```mksh\nfoo |&\nprint -p bar\n```\n';
-
-		await expect(
-			format(input, { parser, plugins: [pluginShell] })
-		).resolves.toBe(input);
-	}
-);
 
 test.each([
 	{
@@ -2165,44 +2107,6 @@ test('moves a trailing comment above a Zsh parameter expansion in a `.zsh` file'
 	expect(output).toBe(`# Comment\nprint \${(j: :)foo}\n`);
 	await expect(format(output, options)).resolves.toBe(output);
 });
-
-test.each(MARKDOWN_PARSER_NAMES)(
-	'formats `zsh` fences as Zsh beside `sh` fences with the `%s` parser',
-	async (parser) => {
-		const input = `\`\`\`zsh
-if (( $+commands[git] )); then
-  echo   \${hook_com[branch-replace]}
-fi
-print \${(j: :)foo} # Comment
-\`\`\`
-
-\`\`\`sh
-if (( $+commands[git] )); then
-  echo   foo
-fi
-\`\`\`
-`;
-		const options = { parser, plugins: [pluginShell] };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`\`\`\`zsh
-if (($+commands[git])); then
-  echo \${hook_com[branch-replace]}
-fi
-# Comment
-print \${(j: :)foo}
-\`\`\`
-
-\`\`\`sh
-if (($ + commands[git])); then
-  echo foo
-fi
-\`\`\`
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
 
 test('keeps Bats `@test` comments on their function lines', async () => {
 	const input = 'foo() { # @test\n  run bar\n}\n';
@@ -2377,13 +2281,10 @@ bar
 		printWidth: 20,
 	};
 
-	const output = await format(input, options);
-
 	await expect(
 		format(input, { ...options, shCommentWrap: 'none' })
 	).resolves.toBe(input);
-	expect(output).toBe(input);
-	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(input, options)).resolves.toBe(input);
 });
 
 test('avoids forming directive case variants during reflow', async () => {
@@ -2566,28 +2467,31 @@ test('reflows full-line `@test` comments as text', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('formats scripts with `@noformat` when `checkIgnorePragma` is enabled', async () => {
-	const input = '# @noformat\nfoo    bar\n';
+test.each(['@noformat', '@noprettier'])(
+	'formats despite `%s` when `checkIgnorePragma` is enabled',
+	async (pragma) => {
+		const input = `# ${pragma}\necho    foo\n`;
 
-	const expectedOutput = await format(input, {
-		parser: 'sh',
-		plugins: [pluginShell],
-	});
+		const expectedOutput = await format(input, {
+			parser: 'sh',
+			plugins: [pluginShell],
+		});
 
-	const options = {
-		checkIgnorePragma: true,
-		parser: 'sh',
-		plugins: [pluginShell],
-	};
+		const options = {
+			checkIgnorePragma: true,
+			parser: 'sh',
+			plugins: [pluginShell],
+		};
 
-	const output = await format(input, options);
+		const output = await format(input, options);
 
-	expect(output).toBe(expectedOutput);
-	await expect(format(output, options)).resolves.toBe(output);
-});
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
 
-test('leaves the script without a pragma when `insertPragma` is enabled', async () => {
-	const input = 'foo    bar\n';
+test('formats without adding a pragma when `insertPragma` is enabled', async () => {
+	const input = 'echo    foo\n';
 
 	const expectedOutput = await format(input, {
 		parser: 'sh',
@@ -2603,6 +2507,32 @@ test('leaves the script without a pragma when `insertPragma` is enabled', async 
 	const output = await format(input, options);
 
 	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `parser` on a path that would infer shell', async () => {
+	const options = {
+		filepath: '.hooks/pre-commit',
+		parser: 'babel',
+		plugins: [pluginShell],
+	};
+
+	const output = await format('const foo={bar:1}\n', options);
+
+	expect(output).toBe('const foo = { bar: 1 };\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `printWidth`', async () => {
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		printWidth: 12,
+	};
+
+	const output = await format('# foo bar baz qux\n', options);
+
+	expect(output).toBe('# foo bar\n# baz qux\n');
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
@@ -2807,15 +2737,18 @@ test('keeps a trailing pragma on the same line as its command', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('locates syntax tree nodes', async () => {
-	const parser = pluginShell.parsers!.sh!;
+test('ignores `tabWidth` and `useTabs`', async () => {
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		tabWidth: 4,
+		useTabs: true,
+	};
 
-	const ast = await parser.parse('foo\nbar\n', {
-		filepath: 'foo.sh',
-	} as ParserOptions);
+	const output = await format('foo() {\nbar\n}\n', options);
 
-	expect(parser.locStart(ast)).toBe(0);
-	expect(parser.locEnd(ast)).toBe(7);
+	expect(output).toBe('foo() {\n  bar\n}\n');
+	await expect(format(output, options)).resolves.toBe(output);
 });
 
 test('supports `shCommentWrap`', async () => {
@@ -2846,11 +2779,104 @@ test('supports `shCommentWrap`', async () => {
 		'full-line': '# foo bar baz qux\ncorge # grault\n',
 		'none': await print(input, { simplify: false }),
 	});
-	await expect(format(outputs.all, options)).resolves.toBe(outputs.all);
+	await expect(
+		format(outputs.all, { ...options, shCommentWrap: 'all' })
+	).resolves.toBe(outputs.all);
 	await expect(
 		format(outputs['full-line'], {
 			...options,
 			shCommentWrap: 'full-line',
 		})
 	).resolves.toBe(outputs['full-line']);
+});
+
+test('supports `shTabWidth`', async () => {
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		shTabWidth: 4,
+	};
+
+	const output = await format('foo() {\nbar\n}\n', options);
+
+	expect(output).toBe('foo() {\n    bar\n}\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('supports `shUseTabs`', async () => {
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		printWidth: 16,
+		shTabWidth: 4,
+		shUseTabs: true,
+	};
+
+	const output = await format(
+		'foo() {\n  # bar baz qux\n  quux\n}\n',
+		options
+	);
+
+	expect(output).toBe('foo() {\n\t# bar baz\n\t# qux\n\tquux\n}\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('reports syntax errors with their position', async () => {
+	const input = 'echo é\necho 😀 )\n';
+	let result: unknown;
+
+	try {
+		await format(input, { filepath: 'foo.sh', plugins: [pluginShell] });
+	} catch (error) {
+		result = error;
+	}
+
+	expect(result).toBeInstanceOf(ParseError);
+	expect(result).toHaveProperty(
+		'text',
+		'a command can only contain words and redirects; encountered `)`'
+	);
+	expect(result).toHaveProperty('pos', { column: 10, line: 2, offset: 18 });
+	expect(result).toHaveProperty('loc', { start: { column: 9, line: 2 } });
+	expect(result).toHaveProperty('codeFrame', expect.stringContaining('^'));
+});
+
+test.each([
+	[
+		'parse errors without a position',
+		new ParseError({ incomplete: false, text: 'foo' }),
+	],
+	[
+		'other errors with a position',
+		Object.assign(new Error('foo'), {
+			pos: { column: 0, line: 1, offset: 0 },
+		}),
+	],
+])('preserves %s from `sh-syntax`', async (_description, error) => {
+	vi.resetModules();
+	vi.doMock('sh-syntax', async (importOriginal) => ({
+		...(await importOriginal()),
+		processor: vi.fn().mockRejectedValue(error),
+	}));
+	onTestFinished(() => {
+		vi.doUnmock('sh-syntax');
+		vi.resetModules();
+	});
+	const plugin = await import('./index.ts');
+
+	await expect(
+		format('foo\n', { filepath: 'foo.sh', plugins: [plugin] })
+	).rejects.toBe(error);
+	expect(error).not.toHaveProperty('loc');
+});
+
+test('locates syntax tree nodes', async () => {
+	const parser = pluginShell.parsers!.sh!;
+
+	const ast = await parser.parse('foo\nbar\n', {
+		filepath: 'foo.sh',
+	} as unknown as ParserOptions);
+
+	expect(parser.locStart(ast)).toBe(0);
+	expect(parser.locEnd(ast)).toBe(7);
 });

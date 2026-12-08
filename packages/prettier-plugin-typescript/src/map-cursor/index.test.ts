@@ -30,14 +30,14 @@ test('keeps a cursor inside an edit after the same character', () => {
 });
 
 test('moves a cursor inside moved text with that text', () => {
-	const text = 'foo(); // bar';
+	const input = 'foo(); // bar';
 	const edits = [
 		{ end: 0, source: { end: 13, start: 7 }, start: 0, text: '// bar\n' },
 		{ end: 13, start: 6, text: '' },
 	];
 
-	expect(mapCursor(text, edits, 11)).toBe(4);
-	expect(mapCursor(text, edits, 13)).toBe(6);
+	expect(mapCursor(input, edits, 11)).toBe(4);
+	expect(mapCursor(input, edits, 13)).toBe(6);
 });
 
 test('moves a cursor inside removed text to where the text was', () => {

@@ -19,7 +19,7 @@ test('joins configuration comments with the paragraph above', () => {
 	expect(formatComment('// foo\n// eslint')).toBe('// foo eslint');
 });
 
-test('keeps configuration comments after more than two slashes that start a paragraph as written', () => {
+test('keeps triple-slash configuration comments that start a paragraph as written', () => {
 	const input = '/// global   foo\n// bar';
 	const inputAfterEmptyLine = '// foo\n//\n/// exported   bar\n// baz';
 
@@ -48,8 +48,8 @@ test('keeps directives that tools only read from line comments as written', () =
 	);
 });
 
-test('keeps words that would start a directive with the word before them', () => {
-	const options = { printWidth: 15 };
+test('keeps words that would read as markup with the word before them', () => {
+	const options = { printWidth: 14 };
 
 	expect(formatComment('// foo bar baz @ts-ignore qux', options)).toBe(
 		'// foo bar baz @ts-ignore\n// qux'

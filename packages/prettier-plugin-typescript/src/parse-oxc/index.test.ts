@@ -108,30 +108,60 @@ test.each([
 });
 
 test.each([
-	['x = <T>y</T>/g;', 'JSXElement'],
-	["'z'; x = <T>y</T>/g;", 'TSTypeAssertion'],
-	["// </\n'z'; x = <T>y</T>/g;", 'JSXElement'],
-	["// '</\n'z'; x = <T>y</T>/g;", 'TSTypeAssertion'],
-	["foo; // />\n'z'; x = <T>y</T>/g;", 'JSXElement'],
-	["// />\n'z'; x = <T>y</T>/g;", 'TSTypeAssertion'],
-	[" // />\n'z'; x = <T>y</T>/g;", 'TSTypeAssertion'],
-	["  // />\n'z'; x = <T>y</T>/g;", 'JSXElement'],
-	["f\n// />\n'z'; x = <T>y</T>/g;", 'JSXElement'],
-	["\n// />\n'z'; x = <T>y</T>/g;", 'TSTypeAssertion'],
-	["\n\n// />\n'z'; x = <T>y</T>/g;", 'JSXElement'],
-])(
-	'parses TypeScript with JSX first when it looks like JSX: %j',
-	(input, expectedType) => {
-		const { program } = parseOxc(input, 'foo.vue', 'ts');
-		const statement = (program.body as OxcNode[]).at(-1)!;
-		const assignment = statement.expression as OxcNode;
+	['a `</`', 'bar = <T>baz</T>/g;'],
+	['a `</` on an earlier line', "// </\n'foo'; bar = <T>baz</T>/g;"],
+	[
+		'a comment with `/>` after code',
+		"qux; // />\n'foo'; bar = <T>baz</T>/g;",
+	],
+	[
+		'a comment with `/>` after two spaces',
+		"  // />\n'foo'; bar = <T>baz</T>/g;",
+	],
+	[
+		'a comment with `/>` after a one-character line',
+		"f\n// />\n'foo'; bar = <T>baz</T>/g;",
+	],
+	[
+		'a comment with `/>` after two empty lines',
+		"\n\n// />\n'foo'; bar = <T>baz</T>/g;",
+	],
+])('tries TypeScript with JSX first for code with %s', (_, input) => {
+	const { program } = parseOxc(input, 'foo.vue', 'ts');
+	const statement = (program.body as OxcNode[]).at(-1)!;
+	const assignment = statement.expression as OxcNode;
 
-		expect((assignment.right as OxcNode).left).toHaveProperty(
-			'type',
-			expectedType
-		);
-	}
-);
+	expect((assignment.right as OxcNode).left).toHaveProperty(
+		'type',
+		'JSXElement'
+	);
+});
+
+test.each([
+	['a `</` after a quote', "'foo'; bar = <T>baz</T>/g;"],
+	[
+		'a `</` after a quote on an earlier line',
+		"// '</\n'foo'; bar = <T>baz</T>/g;",
+	],
+	['a comment with `/>`', "// />\n'foo'; bar = <T>baz</T>/g;"],
+	[
+		'a comment with `/>` after one space',
+		" // />\n'foo'; bar = <T>baz</T>/g;",
+	],
+	[
+		'a comment with `/>` after an empty line',
+		"\n// />\n'foo'; bar = <T>baz</T>/g;",
+	],
+])('tries TypeScript without JSX first for code with %s', (_, input) => {
+	const { program } = parseOxc(input, 'foo.vue', 'ts');
+	const statement = (program.body as OxcNode[]).at(-1)!;
+	const assignment = statement.expression as OxcNode;
+
+	expect((assignment.right as OxcNode).left).toHaveProperty(
+		'type',
+		'TSTypeAssertion'
+	);
+});
 
 test.each([
 	'foo.d.css.mts',
@@ -149,7 +179,11 @@ test.each([
 });
 
 test('tries every source type for one language before the next language', () => {
-	const { program } = parseOxc("'z'; x = <T>await</T>/g;", 'foo.vue', 'ts');
+	const { program } = parseOxc(
+		"'foo'; bar = <T>await</T>/g;",
+		'foo.vue',
+		'ts'
+	);
 	const statement = (program.body as OxcNode[]).at(-1)!;
 	const assignment = statement.expression as OxcNode;
 
@@ -262,15 +296,12 @@ test('converts errors into syntax errors located at their first label', () => {
 });
 
 test.each([
-	['\n', 2],
-	['\r\n', 2],
-	['\r', 2],
-	['\u2028', 2],
-	['\u2029', 2],
-	['\u0085', 1],
-	['\v', 1],
-	['\f', 1],
-])('counts %j as a line break in error locations', (separator, line) => {
+	['line feed', '\n'],
+	['carriage return and line feed', '\r\n'],
+	['carriage return', '\r'],
+	['line separator', '\u2028'],
+	['paragraph separator', '\u2029'],
+])('counts a %s as a line break in error locations', (_, separator) => {
 	const text = `foo${separator}barbaz`;
 	const start = text.indexOf('baz');
 	const error: OxcError = {
@@ -284,10 +315,28 @@ test.each([
 	const result = createSyntaxError(error, text);
 
 	expect(result).toBeInstanceOf(SyntaxError);
-	expect(result).toHaveProperty('loc.start', {
-		column: line === 1 ? start + 1 : 4,
-		line,
-	});
+	expect(result).toHaveProperty('loc.start', { column: 4, line: 2 });
+});
+
+test.each([
+	['next line', '\u0085'],
+	['vertical tab', '\v'],
+	['form feed', '\f'],
+])('doesn’t count a %s as a line break in error locations', (_, separator) => {
+	const text = `foo${separator}barbaz`;
+	const start = text.indexOf('baz');
+	const error: OxcError = {
+		codeframe: null,
+		helpMessage: null,
+		labels: [{ end: start + 3, message: null, start }],
+		message: 'Unexpected token',
+		severity: 'Error' as Severity,
+	};
+
+	const result = createSyntaxError(error, text);
+
+	expect(result).toBeInstanceOf(SyntaxError);
+	expect(result).toHaveProperty('loc.start', { column: 8, line: 1 });
 });
 
 test('converts errors without labels into syntax errors without a location', () => {

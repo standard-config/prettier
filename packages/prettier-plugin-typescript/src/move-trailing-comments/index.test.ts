@@ -115,7 +115,7 @@ test('moves comments after JSX text above the element that holds the text', asyn
 	);
 });
 
-test('separates comments moved above the same line', async () => {
+test('separates moved comments from each other', async () => {
 	await expect(
 		move(
 			'const foo = (\n  <div>\n    bar {baz // qux\n    }\n    quux {corge // grault\n    }\n  </div>\n);\n'
@@ -180,20 +180,22 @@ test('keeps the line comment delimiter for a detect-secrets suppression', async 
 });
 
 test('turns directives and suppressions into block comments in place', async () => {
-	await expect(
-		move("foo(); // eslint-disable-line\nbar = 'baz'; // gitleaks:allow\n")
-	).resolves.toBe(
-		"foo(); /* eslint-disable-line */\nbar = 'baz'; /* gitleaks:allow */\n"
+	await expect(move('foo(); // eslint-disable-line\n')).resolves.toBe(
+		'foo(); /* eslint-disable-line */\n'
+	);
+	await expect(move("foo = 'bar'; // gitleaks:allow\n")).resolves.toBe(
+		"foo = 'bar'; /* gitleaks:allow */\n"
 	);
 	await expect(
 		move('switch (foo) {\ncase 1:\nbar(); // falls through\ncase 2:\n}\n')
 	).resolves.toBe(
 		'switch (foo) {\ncase 1:\nbar(); /* falls through */\ncase 2:\n}\n'
 	);
-	await expect(
-		move('foo(); // eslint-disable\nbar(); // oxlint-enable\n')
-	).resolves.toBe(
-		'foo(); /* eslint-disable */\nbar(); /* oxlint-enable */\n'
+	await expect(move('foo(); // eslint-disable\n')).resolves.toBe(
+		'foo(); /* eslint-disable */\n'
+	);
+	await expect(move('foo(); // oxlint-enable\n')).resolves.toBe(
+		'foo(); /* oxlint-enable */\n'
 	);
 	await expect(move('foo = bar; // global bar\n')).resolves.toBe(
 		'foo = bar; /* global bar */\n'

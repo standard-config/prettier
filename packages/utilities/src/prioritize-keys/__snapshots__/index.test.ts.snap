@@ -1,0 +1,23 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`keeps the requested order for \`__proto__\` 1`] = `
+"{
+  "__proto__": "baz",
+  "foo": "bar",
+  "0": "qux",
+  "1": "quux",
+  "2": "corge"
+}
+"
+`;
+
+exports[`keeps the requested order for integer-like keys 1`] = `
+"{
+  "2": "corge",
+  "0": "qux",
+  "__proto__": "baz",
+  "foo": "bar",
+  "1": "quux"
+}
+"
+`;

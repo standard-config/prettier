@@ -22,9 +22,12 @@ test('attaches the comments to the root', () => {
 	]);
 });
 
-test.each(['js', 'ts'] as const)(
-	'lists the hashbang once among the comments of %s code',
-	(language) => {
+test.each([
+	['JavaScript', 'js'],
+	['TypeScript', 'ts'],
+] as const)(
+	'lists the hashbang once among the comments of %s',
+	(_, language) => {
 		const program = normalize('#!/usr/bin/env node\nfoo();\n', language);
 
 		expect(program).not.toHaveProperty('hashbang');
@@ -64,7 +67,7 @@ test('keeps other adjacent comments apart', () => {
 	).toHaveLength(2);
 });
 
-test('unwraps parenthesized expressions and marks them as parenthesized only in JavaScript', () => {
+test('unwraps parenthesized expressions, marking them only in JavaScript', () => {
 	const [javascriptStatement] = getStatements(normalize('(foo);\n'));
 	const [typescriptStatement] = getStatements(normalize('(foo);\n', 'ts'));
 
@@ -269,7 +272,7 @@ test('restores parentheses around assignment targets with comments inside them',
 	});
 });
 
-test('keeps each pair of parentheses around assignment targets that follows a type cast comment', () => {
+test('keeps nested parentheses around assignment targets after type cast comments', () => {
 	const [nested, castInside, doubleCast] = getStatements(
 		normalize(
 			[

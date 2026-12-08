@@ -15,8 +15,8 @@ test('wraps a final comment without adding a trailing newline', async () => {
 });
 
 test('removes empty lines that end comments after prose that ends in a backslash', async () => {
-	await expect(wrapComments('# see C:\\\n#\nx\n', OPTIONS)).resolves.toBe(
-		'# see C:\\\nx\n'
+	await expect(wrapComments('# see C:\\\n#\nfoo\n', OPTIONS)).resolves.toBe(
+		'# see C:\\\nfoo\n'
 	);
 });
 

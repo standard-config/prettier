@@ -40,6 +40,18 @@ async function findCommentTexts(text: string, options: Options = {}) {
 	]);
 }
 
+async function findTextRanges(text: string): Promise<string[]> {
+	const { textRanges } = await findComments(
+		text,
+		'babel',
+		await getParserOptions(text)
+	);
+
+	return textRanges
+		.map(({ end, start }) => text.slice(start, end))
+		.toSorted();
+}
+
 test('finds comments on lines of their own with their indentation', async () => {
 	await expect(
 		findCommentTexts(
@@ -104,10 +116,9 @@ test('finds `//` comments that follow code', async () => {
 	).resolves.toStrictEqual([['', '// baz', true]]);
 });
 
-test('finds the ranges of JSX elements, JSX text, strings, template text, and block comments', async () => {
-	/* oxlint-disable-next-line no-template-curly-in-string */
-	const text = "foo('bar', `baz${qux}`, <a>quux</a>);\n/* corge */\n";
-	const { jsxElementRanges, jsxTextRanges, textRanges } = await findComments(
+test('finds the ranges of JSX elements and JSX text', async () => {
+	const text = 'foo(<a>bar</a>);\n';
+	const { jsxElementRanges, jsxTextRanges } = await findComments(
 		text,
 		'babel',
 		await getParserOptions(text)
@@ -115,13 +126,28 @@ test('finds the ranges of JSX elements, JSX text, strings, template text, and bl
 
 	expect(
 		jsxElementRanges.map(({ end, start }) => text.slice(start, end))
-	).toStrictEqual(['<a>quux</a>']);
+	).toStrictEqual(['<a>bar</a>']);
 	expect(
 		jsxTextRanges.map(({ end, start }) => text.slice(start, end))
-	).toStrictEqual(['quux']);
-	expect(
-		textRanges.map(({ end, start }) => text.slice(start, end)).toSorted()
-	).toStrictEqual(['', "'bar'", '/* corge */', 'baz']);
+	).toStrictEqual(['bar']);
+});
+
+test('finds the ranges of strings, template text, and block comments', async () => {
+	const inputWithString = "foo('bar');\n";
+	/* oxlint-disable-next-line no-template-curly-in-string */
+	const inputWithTemplate = 'foo(`bar${baz}`);\n';
+	const inputWithBlockComment = 'foo();\n/* bar */\n';
+
+	await expect(findTextRanges(inputWithString)).resolves.toStrictEqual([
+		"'bar'",
+	]);
+	await expect(findTextRanges(inputWithTemplate)).resolves.toStrictEqual([
+		'',
+		'bar',
+	]);
+	await expect(findTextRanges(inputWithBlockComment)).resolves.toStrictEqual([
+		'/* bar */',
+	]);
 });
 
 test('locates only the nodes whose ranges it records', async () => {
@@ -204,18 +230,34 @@ test('measures marks as zero columns wide', async () => {
 	).resolves.toStrictEqual([]);
 });
 
-test(
-	'finds comments in code with a large array',
-	{ timeout: 30_000 },
-	async () => {
-		const text = `const foo = [${'0,'.repeat(150_000)}];\n// bar\n`;
-		const options = await getParserOptions('foo();\n');
+test('finds comments in syntax trees with nodes too large to spread into a call', async () => {
+	const text = '// foo\n';
+	const options = await getParserOptions(text);
 
-		const { comments } = await findComments(text, 'babel', options);
+	const plugin: Plugin = {
+		parsers: {
+			babel: {
+				...babelParsers.babel,
+				parse: async (code, parseOptions) =>
+					Object.assign(
+						await babelParsers.babel.parse(code, parseOptions),
+						{
+							foo: Array.from({ length: 150_000 }, () => 0),
+						}
+					),
+			},
+		},
+	};
 
-		expect(comments).toHaveLength(1);
-	}
-);
+	const { comments } = await findComments(text, 'babel', {
+		...options,
+		plugins: [plugin],
+	});
+
+	expect(
+		comments.map(({ end, start }) => text.slice(start, end))
+	).toStrictEqual(['// foo']);
+});
 
 test('keeps the printer’s own preprocessing', async () => {
 	const options = await getParserOptions('// foo\n');

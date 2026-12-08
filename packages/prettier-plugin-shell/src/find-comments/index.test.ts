@@ -6,81 +6,118 @@ import findComments from './index.ts';
 const OPTIONS = {} as unknown as ParserOptions;
 
 test('finds comments on lines of their own', async () => {
-	const input = [
-		'# foo',
-		'bar() {',
-		'  # baz',
-		'  case "$1" in',
-		'    # qux',
-		'    quux) : ;;',
-		'  esac',
-		'}',
-		'corge="$(',
-		'  # grault',
-		'  garply',
-		')"',
-		'waldo \\',
-		'  |',
-		'  # fred',
-		'  plugh',
-	];
+	const input = ['# foo', 'bar'];
+	const inputInFunction = ['foo() {', '  # bar', '  baz', '}'];
+	const inputInCase = ['case "$1" in', '  # foo', '  bar) : ;;', 'esac'];
+	const inputInCommandSubstitution = ['foo="$(', '  # bar', '  baz', ')"'];
+	const inputInPipeline = ['foo \\', '  |', '  # bar', '  baz'];
 
 	await expect(findComments(input, OPTIONS)).resolves.toStrictEqual({
-		fullLine: new Set([0, 2, 4, 9, 14]),
+		fullLine: new Set([0]),
 		trailing: new Map(),
 	});
+	await expect(findComments(inputInFunction, OPTIONS)).resolves.toStrictEqual(
+		{
+			fullLine: new Set([1]),
+			trailing: new Map(),
+		}
+	);
+	await expect(findComments(inputInCase, OPTIONS)).resolves.toStrictEqual({
+		fullLine: new Set([1]),
+		trailing: new Map(),
+	});
+	await expect(
+		findComments(inputInCommandSubstitution, OPTIONS)
+	).resolves.toStrictEqual({
+		fullLine: new Set([1]),
+		trailing: new Map(),
+	});
+	await expect(findComments(inputInPipeline, OPTIONS)).resolves.toStrictEqual(
+		{
+			fullLine: new Set([2]),
+			trailing: new Map(),
+		}
+	);
 });
 
 test('finds comments that follow code', async () => {
-	const input = [
-		'foo # bar',
-		'baz "qux #quux" # corge',
-		/* oxlint-disable-next-line eslint/no-template-curly-in-string */
-		'grault ${#garply} $# # waldo',
-		'fred # plugh # xyzzy',
-	];
+	const input = ['foo # bar'];
+	const inputAfterQuotedHash = ['foo "bar #baz" # qux'];
+	/* oxlint-disable-next-line eslint/no-template-curly-in-string */
+	const inputAfterParameterHashes = ['foo ${#bar} $# # baz'];
+	const inputWithHashInComment = ['foo # bar # baz'];
 
 	await expect(findComments(input, OPTIONS)).resolves.toStrictEqual({
 		fullLine: new Set(),
-		trailing: new Map([
-			[0, 4],
-			[1, 16],
-			[2, 21],
-			[3, 5],
-		]),
+		trailing: new Map([[0, 4]]),
+	});
+	await expect(
+		findComments(inputAfterQuotedHash, OPTIONS)
+	).resolves.toStrictEqual({
+		fullLine: new Set(),
+		trailing: new Map([[0, 15]]),
+	});
+	await expect(
+		findComments(inputAfterParameterHashes, OPTIONS)
+	).resolves.toStrictEqual({
+		fullLine: new Set(),
+		trailing: new Map([[0, 15]]),
+	});
+	await expect(
+		findComments(inputWithHashInComment, OPTIONS)
+	).resolves.toStrictEqual({
+		fullLine: new Set(),
+		trailing: new Map([[0, 4]]),
 	});
 });
 
 test('excludes shebangs, heredocs, and strings', async () => {
-	const input = [
-		'#!/bin/sh',
+	const inputWithShebang = ['#!/bin/sh'];
+	const inputWithHeredoc = ['cat << EOF', '# foo', 'bar # baz', 'EOF'];
+	const inputWithContinuedHeredocLine = [
 		'cat << EOF',
-		'# foo',
-		'bar # baz',
+		'# foo \\',
 		'EOF',
-		"jq -r '",
-		'  # qux',
-		"  .quux' corge",
-		'grault="garply',
-		'# waldo"',
+		'# bar',
+		'EOF',
 	];
+	const inputWithSingleQuotedString = ["jq -r '", '  # foo', "  .bar' baz"];
+	const inputWithDoubleQuotedString = ['foo="bar', '# baz"'];
 
-	await expect(findComments(input, OPTIONS)).resolves.toStrictEqual({
+	await expect(
+		findComments(inputWithShebang, OPTIONS)
+	).resolves.toStrictEqual({
+		fullLine: new Set(),
+		trailing: new Map(),
+	});
+	await expect(
+		findComments(inputWithHeredoc, OPTIONS)
+	).resolves.toStrictEqual({
+		fullLine: new Set(),
+		trailing: new Map(),
+	});
+	await expect(
+		findComments(inputWithContinuedHeredocLine, OPTIONS)
+	).resolves.toStrictEqual({
+		fullLine: new Set(),
+		trailing: new Map(),
+	});
+	await expect(
+		findComments(inputWithSingleQuotedString, OPTIONS)
+	).resolves.toStrictEqual({
+		fullLine: new Set(),
+		trailing: new Map(),
+	});
+	await expect(
+		findComments(inputWithDoubleQuotedString, OPTIONS)
+	).resolves.toStrictEqual({
 		fullLine: new Set(),
 		trailing: new Map(),
 	});
 });
 
-test('excludes string lines before trailing comments and continued heredoc lines', async () => {
-	const input = [
-		"foo='",
-		"# bar' # baz",
-		'cat << EOF',
-		'# qux \\',
-		'EOF',
-		'# quux',
-		'EOF',
-	];
+test('excludes string lines that end before a trailing comment', async () => {
+	const input = ["foo='", "# bar' # baz"];
 
 	await expect(findComments(input, OPTIONS)).resolves.toStrictEqual({
 		fullLine: new Set(),

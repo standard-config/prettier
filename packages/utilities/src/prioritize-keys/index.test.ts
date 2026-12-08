@@ -81,29 +81,11 @@ test('returns a `jsonSortOrder` value that follows the spec', () => {
 test('keeps the requested order for `__proto__`', async () => {
 	const output = await sortJSON(prioritizeKeys('__proto__', 'foo'));
 
-	expect(output).toMatchInlineSnapshot(`
-		"{
-		  "__proto__": "baz",
-		  "foo": "bar",
-		  "0": "qux",
-		  "1": "quux",
-		  "2": "corge"
-		}
-		"
-	`);
+	expect(output).toMatchSnapshot();
 });
 
 test('keeps the requested order for integer-like keys', async () => {
 	const output = await sortJSON(prioritizeKeys('2', '0', '*', '1'));
 
-	expect(output).toMatchInlineSnapshot(`
-		"{
-		  "2": "corge",
-		  "0": "qux",
-		  "__proto__": "baz",
-		  "foo": "bar",
-		  "1": "quux"
-		}
-		"
-	`);
+	expect(output).toMatchSnapshot();
 });

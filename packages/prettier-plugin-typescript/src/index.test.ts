@@ -5,7 +5,7 @@ import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginEstree from 'prettier/plugins/estree';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { parsers as typescriptParsers } from 'prettier/plugins/typescript';
-import { expect, expectTypeOf, test } from 'vite-plus/test';
+import { describe, expect, expectTypeOf, test } from 'vite-plus/test';
 import createOxcParser from './create-oxc-parser/index.ts';
 import * as pluginTypeScript from './index.ts';
 import {
@@ -16,7 +16,12 @@ import {
 	TYPESCRIPT_PATH_CASES,
 } from './oxc-parity-cases/index.ts';
 
-const JAVASCRIPT_PARSER_NAMES = ['babel', 'oxc', 'oxc-ts', 'typescript'];
+const PARSERS = [
+	['Babel', 'babel'],
+	['Oxc', 'oxc'],
+	['Oxc TypeScript', 'oxc-ts'],
+	['TypeScript', 'typescript'],
+] as const;
 
 const BUILT_IN_PARSER_NAMES: Record<string, string> = {
 	'babel': 'babel',
@@ -35,16 +40,19 @@ const UNWRAPPED_PARSERS: Record<string, Parser> = {
 	'typescript': typescriptParsers.typescript,
 };
 
-const OXC_CASES = [
-	...Object.entries(JAVASCRIPT_CASES).flatMap(([group, inputs]) =>
-		inputs.flatMap((input) =>
-			OXC_PARSER_NAMES.map((parser) => ({ group, input, parser }))
-		)
-	),
-	...Object.entries(TYPESCRIPT_CASES).flatMap(([group, inputs]) =>
-		inputs.map((input) => ({ group, input, parser: 'oxc-ts' }))
-	),
-];
+const JAVASCRIPT_CASE_ROWS = Object.entries(JAVASCRIPT_CASES).flatMap(
+	([group, inputs]) => inputs.map((input) => ({ group, input }))
+);
+
+const OXC_CASES: Record<string, Array<{ group: string; input: string }>> = {
+	'oxc': JAVASCRIPT_CASE_ROWS,
+	'oxc-ts': [
+		...JAVASCRIPT_CASE_ROWS,
+		...Object.entries(TYPESCRIPT_CASES).flatMap(([group, inputs]) =>
+			inputs.map((input) => ({ group, input }))
+		),
+	],
+};
 
 const TEST_JAVASCRIPT = `import { lazy } from 'react';
 import styled from 'styled-components';
@@ -242,7 +250,9 @@ test('exposes correct public API', () => {
 	expect(pluginTypeScript.parsers).toHaveProperty('oxc-ts');
 	expect(pluginTypeScript.parsers).toHaveProperty('typescript');
 
-	expectTypeOf<PluginOptions>().toBeObject();
+	expectTypeOf<PluginOptions>().toEqualTypeOf<{
+		tsCommentWrap?: 'all' | 'full-line' | 'none' | undefined;
+	}>();
 });
 
 test('assigns the Oxc parsers to Prettier’s JavaScript and TypeScript languages', () => {
@@ -274,287 +284,6 @@ test('formats TypeScript comments', async () => {
 	expect(output).toMatchSnapshot();
 	await expect(format(output, options)).resolves.toBe(output);
 });
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'formats comments with the `%s` parser',
-	async (parser) => {
-		const options = {
-			parser,
-			plugins: [pluginTypeScript],
-			printWidth: 20,
-		};
-
-		const output = await format(
-			'// foo bar baz qux quux corge\nfoo(); // grault garply waldo fred\n// prettier-ignore\nbar(  );\n',
-			options
-		);
-
-		expect(output).toBe(
-			'// foo bar baz qux\n// quux corge\n//\n// grault garply\n// waldo fred\nfoo();\n/* prettier-ignore */\nbar(  );\n'
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'turns ESLint and oxlint range and configuration directives into block comments with the `%s` parser',
-	async (parser) => {
-		const options = {
-			parser,
-			plugins: [pluginTypeScript],
-		};
-
-		const output = await format(
-			'// eslint-disable no-console\nconsole.log(foo); // eslint-enable\n// oxlint-disable\nbar(); // oxlint-enable\n// global baz\nbaz = 1; // eslint no-undef: off\n',
-			options
-		);
-
-		expect(output).toBe(
-			'/* eslint-disable no-console */\nconsole.log(foo); /* eslint-enable */\n/* oxlint-disable */\nbar(); /* oxlint-enable */\n/* global baz */\nbaz = 1; /* eslint no-undef: off */\n'
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps trailing directives as `//` where Prettier would join their lines with the `%s` parser',
-	async (parser) => {
-		const options = {
-			parser,
-			plugins: [pluginTypeScript],
-		};
-
-		const output = await format(
-			"foo(\n  'a', // @ts-expect-error\n  1,\n);\nbar(); // eslint-disable-line\n",
-			options
-		);
-
-		expect(output).toBe(
-			'foo(\n  "a", // @ts-expect-error\n  1,\n);\nbar(); /* eslint-disable-line */\n'
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps comments right below a directive in place with the `%s` parser',
-	async (parser) => {
-		const options = {
-			parser,
-			plugins: [pluginTypeScript],
-		};
-		const input =
-			'/* eslint-disable-next-line\n  no-console */\nconsole.log(foo); // bar\n';
-		const inputAfterTrailingDirective =
-			'foo(); /* eslint-disable-next-line\n  no-console */\nconsole.log(bar); // baz\n';
-		const inputInBlockComment = '/* foo\nbar */ baz(); // qux\n';
-
-		await expect(format(input, options)).resolves.toBe(input);
-		await expect(
-			format(inputAfterTrailingDirective, options)
-		).resolves.toBe(inputAfterTrailingDirective);
-		await expect(format(inputInBlockComment, options)).resolves.toBe(
-			inputInBlockComment
-		);
-	}
-);
-
-test.each(
-	[
-		{
-			input: '/* v8 ignore next */\n\nfoo(); // bar\n',
-			subject: 'across a blank line',
-		},
-		{
-			input: '/* node:coverage ignore next */\n\n\nfoo(); // bar\n',
-			output: '/* node:coverage ignore next */\n\nfoo(); // bar\n',
-			subject: 'across several blank lines',
-			unwrapped: '/* node:coverage ignore next */\n\nfoo(); // bar\n',
-		},
-		{
-			input: '// c8 ignore next\n\nfoo(); // bar\n',
-			output: '/* c8 ignore next */\n\nfoo(); // bar\n',
-			subject: 'in a `//` comment across a blank line',
-		},
-		{
-			input: 'foo(); /* v8 ignore next */\n\nbar(); // baz\n',
-			subject: 'after code on its line across a blank line',
-		},
-		{
-			input: '/* istanbul ignore if */\n\nif (foo) bar(); // baz\n',
-			subject: 'for an `if` branch across a blank line',
-		},
-		{
-			input: '/* node:coverage ignore else */\n\nif (foo) bar(); // baz\n',
-			subject: 'for an `else` branch across a blank line',
-		},
-		{
-			input: 'function foo() {\n  /* v8 ignore next */\n\n  return bar(); // baz\n}\n',
-			subject: 'in a block across a blank line',
-		},
-		{
-			input: '/* v8 ignore next */\n\n\u00A0foo(); // bar\n',
-			output: '/* v8 ignore next */\n\nfoo(); // bar\n',
-			subject: 'across a blank line and a no-break space',
-			unwrapped: '/* v8 ignore next */\n\nfoo(); // bar\n',
-		},
-		{
-			input: '/* v8 ignore next */\n\nfoo(); // bar baz qux quux corge\n',
-			printWidth: 20,
-			subject: 'past the print width across a blank line',
-		},
-		{
-			input: 'const foo = [\n  /* v8 ignore next */\n\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
-			output: 'const foo = [\n  // waldo\n  /* v8 ignore next */\n\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
-			printWidth: 41,
-			subject: 'above JSX text across a blank line',
-		},
-		{
-			input: '/* v8 ignore next */\nfoo(); // bar\n',
-			subject: 'directly above',
-		},
-		{
-			input: 'const foo = [\n  /* v8 ignore next */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
-			output: 'const foo = [\n  // waldo\n  /* v8 ignore next */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
-			printWidth: 41,
-			subject: 'directly above JSX text',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'keeps a coverage hint next to its code $subject with the `$parser` parser',
-	async ({
-		input,
-		output: expectedOutput = input,
-		parser,
-		printWidth = 80,
-		unwrapped = input,
-	}) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			input: '// eslint-disable-next-line no-console\n\nconsole.log(1); // foo\n',
-			output: '/* eslint-disable-next-line no-console */\n\n// foo\nconsole.log(1);\n',
-			subject: 'an ESLint next-line directive across a blank line',
-		},
-		{
-			input: "// @ts-expect-error\n\nconst foo: number = 'bar'; // baz\n",
-			output: '/* @ts-expect-error */\n\n// baz\nconst foo: number = "bar";\n',
-			parsers: ['oxc-ts'],
-			subject: 'a TypeScript suppression across a blank line',
-			unwrapped:
-				'// @ts-expect-error\n\nconst foo: number = "bar"; // baz\n',
-		},
-		{
-			input: '/* v8 ignore next */\n\n// foo\nbar(); // baz\n',
-			output: '/* v8 ignore next */\n\n// foo\n//\n// baz\nbar();\n',
-			subject: 'a coverage hint and another comment',
-		},
-		{
-			input: '/* v8 ignore start */\n\nfoo(); // bar\n/* v8 ignore stop */\n',
-			output: '/* v8 ignore start */\n\n// bar\nfoo();\n/* v8 ignore stop */\n',
-			subject: 'a coverage range hint across a blank line',
-		},
-		{
-			input: '/* v8 ignore next */\n\nfoo(); // eslint-disable-line no-console\n',
-			output: '/* v8 ignore next */\n\nfoo(); /* eslint-disable-line no-console */\n',
-			subject: 'a coverage hint across a blank line into block comments',
-		},
-		{
-			input: '/* v8 ignore next */\n\n/* foo */ bar(); // baz\n',
-			output: '/* v8 ignore next */\n\n// baz\n/* foo */ bar();\n',
-			subject: 'a coverage hint and an inline block comment',
-		},
-		{
-			input: '/* v8 ignore next */\n\n/* istanbul ignore next */ foo(); // bar\n',
-			output: '/* v8 ignore next */\n\n// bar\n/* istanbul ignore next */ foo();\n',
-			subject: 'a coverage hint and an inline coverage hint',
-		},
-		{
-			input: 'const foo = [\n  /* v8 ignore next */\n\n  // eslint-disable-next-line\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
-			output: 'const foo = [\n  /* v8 ignore next */\n\n  // waldo\n  /* eslint-disable-next-line */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
-			printWidth: 41,
-			subject: 'a coverage hint and a directive above JSX text',
-		},
-		{
-			input: 'const foo = [\n  /* v8 ignore next */\n\n  /* fred */ <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
-			output: 'const foo = [\n  /* v8 ignore next */\n\n  // waldo\n  /* fred */ <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
-			printWidth: 41,
-			subject:
-				'a coverage hint and an inline block comment above JSX text',
-		},
-	].flatMap(({ parsers = OXC_PARSER_NAMES, ...example }) =>
-		parsers.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'formats trailing comments below $subject with the `$parser` parser',
-	async ({
-		input,
-		output: expectedOutput,
-		parser,
-		printWidth = 80,
-		unwrapped = input,
-	}) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'reflows adjacent doc comments as one comment with the `%s` parser',
-	async (parser) => {
-		const options = {
-			parser,
-			plugins: [pluginTypeScript],
-		};
-
-		const output = await format(
-			'/**\n * foo\n *//**\n * bar\n */\nbaz();\n',
-			options
-		);
-
-		expect(output).toBe('/**\n * foo //** bar\n */\nbaz();\n');
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
 
 test('moves comments after JSX text above the element that holds the text', async () => {
 	const options = {
@@ -597,10 +326,10 @@ test('moves comments after JSX text above directives and the comments with them'
 	expect(output).toBe(
 		'const foo = [\n  // fred\n  //\n  // bar\n  /* eslint-disable-next-line */\n  <div>\n    baz qux quux corge grault garply\n    waldo\n  </div>,\n];\n'
 	);
+	await expect(format(output, options)).resolves.toBe(output);
 	expect(outputBelowSuppression).toBe(
 		'const foo = [\n  /* @ts-expect-error */\n\n  // waldo\n  //\n  // eslint-disable-next-line\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n'
 	);
-	await expect(format(output, options)).resolves.toBe(output);
 	await expect(format(outputBelowSuppression, options)).resolves.toBe(
 		outputBelowSuppression
 	);
@@ -655,174 +384,6 @@ test('keeps comments that Prettier would print after code again in place', async
 	await expect(format(input, options)).resolves.toBe(input);
 });
 
-test.each(OXC_PARSER_NAMES)(
-	'moves adjacent trailing comments while preserving switch fall-through comments with the `%s` parser',
-	async (parser) => {
-		const input = `foo(); // falls through
-bar(); // baz qux
-
-foo(); // other words
-bar(); // baz qux
-
-switch (foo) {
-  case 0:
-    baz(); // falls through
-  case 1: // qux quux
-    corge();
-    break;
-  case 2: {
-    grault(); // falls through
-  } // garply waldo
-  default:
-    fred();
-}
-
-switch (bar) {
-  case 0:
-    baz();
-  case 1: // falls   through
-    qux();
-  default: // Ordinary trailing comment
-    quux();
-}
-
-// cspell:disable-next-line
-plugh(); // xyzzy thud
-`;
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// falls through
-foo();
-// baz qux
-bar();
-
-// other words
-foo();
-// baz qux
-bar();
-
-switch (foo) {
-  case 0:
-    baz(); /* falls through */
-  case 1: // qux quux
-    corge();
-    break;
-  case 2: {
-    grault(); /* falls through */
-  } // garply waldo
-  default:
-    fred();
-}
-
-switch (bar) {
-  case 0:
-    baz();
-  case 1: // falls   through
-    qux();
-  // Ordinary trailing comment
-  default:
-    quux();
-}
-
-// cspell:disable-next-line
-plugh(); // xyzzy thud
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps covered empty comment lines above moved trailing comments with the `%s` parser',
-	async (parser) => {
-		const input = `/* cspell:disable-next-line */
-//
-const foo = 1; // typppo
-
-// eslint-disable-next-line no-console
-//
-console.log(1); // bar
-`;
-		const options = { parser, plugins: [pluginTypeScript] };
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`/* cspell:disable-next-line */
-//
-// typppo
-const foo = 1;
-
-/* eslint-disable-next-line no-console */
-//
-// bar
-console.log(1);
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps the empty comment line between an existing directive and a converted directive with the `%s` parser',
-	async (parser) => {
-		const input = `foo(); // cspell:disable-next-line
-//
-// eslint-disable-next-line no-console
-bar();
-
-/* eslint-disable-next-line no-console */
-//
-//
-// eslint-disable-next-line no-console
-baz();
-
-/* prettier-ignore */
-//
-// eslint-disable-next-line no-console
-qux(  );
-`;
-		const options = { parser, plugins: [pluginTypeScript] };
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`foo(); // cspell:disable-next-line
-//
-/* eslint-disable-next-line no-console */
-bar();
-
-/* eslint-disable-next-line no-console */
-//
-/* eslint-disable-next-line no-console */
-baz();
-
-/* prettier-ignore */
-//
-/* eslint-disable-next-line no-console */
-qux(  );
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
 test('keeps comments around other tools’ directives in place', async () => {
 	const options = {
 		parser: 'oxc-ts',
@@ -862,10 +423,699 @@ test('keeps comments around other tools’ directives in place', async () => {
 	);
 });
 
-test.each(OXC_PARSER_NAMES)(
-	'keeps punctuation next to inline tags at the start of JSDoc tag text with the `%s` parser',
-	async (parser) => {
-		const input = `/**
+test('keeps a trailing comment on a code line carrying a suppression', async () => {
+	const input = 'const foo = "; codespell:ignore wrod"; // wrod text\n';
+	const options = { parser: 'oxc', plugins: [pluginTypeScript] };
+
+	await expect(format(input, options)).resolves.toBe(input);
+});
+
+test('formats comments in JSX', async () => {
+	const options = {
+		parser: 'oxc',
+		plugins: [pluginTypeScript],
+		printWidth: 20,
+	};
+
+	const output = await format(
+		'<Foo\n  // bar baz qux quux corge\n  grault\n>\n  {\n    // garply waldo fred\n  }\n</Foo>;\n',
+		options
+	);
+
+	expect(output).toBe(
+		'<Foo\n  // bar baz qux\n  // quux corge\n  grault\n>\n  {\n    // garply waldo\n    // fred\n  }\n</Foo>;\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('adds an empty line between a shebang and a command', async () => {
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+	};
+
+	const output = await format('#!/usr/bin/env node\nfoo(  bar  )\n', options);
+
+	expect(output).toBe('#!/usr/bin/env node\n\nfoo(bar);\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('preserves the comment below a slash-prefixed TypeScript block suppression', async () => {
+	const input = `/*
+ /@ts-expect-error */
+/*
+ * This is a very long comment directly covered by the directive above.
+ */
+const foo: number = "bar";
+
+/*
+ * This is a very long comment that no directive covers, so it still wraps.
+ */
+const baz = 2;
+`;
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		printWidth: 40,
+	};
+	const referenceOptions = { ...options, parser: 'typescript' };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(
+		format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`/*
+ /@ts-expect-error */
+/*
+ * This is a very long comment directly covered by the directive above.
+ */
+const foo: number = "bar";
+
+/*
+ * This is a very long comment that no
+ * directive covers, so it still wraps.
+ */
+const baz = 2;
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(input, referenceOptions)).resolves.toBe(output);
+	await expect(format(output, referenceOptions)).resolves.toBe(output);
+});
+
+test('keeps TypeScript block suppressions active after markers and Unicode whitespace', async () => {
+	const covered = `/*
+ * @ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const foo: number = "a";
+
+/*
+ /@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const bar: number = "a";
+
+garply(); /*/@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const waldo: number = "a";
+`;
+	const preserved = `
+/*
+\u00A0/@ts-expect-error */
+// eslint-disable-next-line no-console
+const baz: number = "a";
+
+/* Explains the suppression\u2028@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// eslint-disable-next-line no-console
+const qux: number = "a";
+
+/*
+ * Explains the suppression\u2029@ts-ignore */
+const quux: number = "a";
+`;
+	const unindented = `
+/*
+\u00A0* @ts-ignore */
+const corge: number = "a";
+`;
+	const control = `
+/*
+ * foo / @ts-ignore */
+// This prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const grault = 1;
+
+fred(); /* /@ts-expect-error */
+// This prose has no directive above it, so it still wraps.
+// eslint-disable-next-line no-console
+const plugh = 1;
+`;
+	const input = `${covered}${preserved}${unindented}${control}`;
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		printWidth: 40,
+	};
+	const referenceOptions = { ...options, parser: 'typescript' };
+	const indented = unindented.replace('\u00A0*', ' *');
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(`${covered}${preserved}${indented}${control}`);
+	await expect(
+		format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+	).resolves.toBe(`${covered}${preserved}${indented}${control}`);
+	expect(output).toBe(`/*
+ * @ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive
+// above it, so it still wraps.
+// eslint-disable-next-line no-console
+const foo: number = "a";
+
+/*
+ /@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive
+// above it, so it still wraps.
+// eslint-disable-next-line no-console
+const bar: number = "a";
+
+garply(); /*/@ts-expect-error */
+// This prose is directly covered by the directive above it.
+// This later prose has no directive
+// above it, so it still wraps.
+// eslint-disable-next-line no-console
+const waldo: number = "a";
+${preserved}${indented}
+/*
+ * foo / @ts-ignore
+ */
+// This prose has no directive above it,
+// so it still wraps.
+/* eslint-disable-next-line no-console */
+const grault = 1;
+
+fred(); /* /@ts-expect-error */
+// This prose has no directive above it,
+// so it still wraps.
+/* eslint-disable-next-line no-console */
+const plugh = 1;
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(input, referenceOptions)).resolves.toBe(output);
+	await expect(format(output, referenceOptions)).resolves.toBe(output);
+});
+
+test('preserves a block comment containing lowercase `@jsximportsource`', async () => {
+	const input = `/*
+ * Module description text
+ * @jsximportsource preact
+ */
+export const el = <div />;
+
+/*
+ * This is a long comment without a pragma, so it still wraps.
+ */
+foo();
+`;
+	const options = {
+		filepath: 'a.tsx',
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		printWidth: 42,
+	};
+	const referenceOptions = { ...options, parser: 'typescript' };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(
+		format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`/*
+ * Module description text
+ * @jsximportsource preact
+ */
+export const el = <div />;
+
+/*
+ * This is a long comment without a
+ * pragma, so it still wraps.
+ */
+foo();
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(input, referenceOptions)).resolves.toBe(output);
+	await expect(format(output, referenceOptions)).resolves.toBe(output);
+});
+
+describe.each(PARSERS)('%s', (_, parser) => {
+	test('formats comments', async () => {
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 20,
+		};
+
+		const output = await format(
+			'// foo bar baz qux quux corge\nfoo(); // grault garply waldo fred\n// prettier-ignore\nbar(  );\n',
+			options
+		);
+
+		expect(output).toBe(
+			'// foo bar baz qux\n// quux corge\n//\n// grault garply\n// waldo fred\nfoo();\n/* prettier-ignore */\nbar(  );\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('turns ESLint and oxlint range and configuration directives into block comments', async () => {
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		const output = await format(
+			'// eslint-disable no-console\nconsole.log(foo); // eslint-enable\n// oxlint-disable\nbar(); // oxlint-enable\n// global baz\nbaz = 1; // eslint no-undef: off\n',
+			options
+		);
+
+		expect(output).toBe(
+			'/* eslint-disable no-console */\nconsole.log(foo); /* eslint-enable */\n/* oxlint-disable */\nbar(); /* oxlint-enable */\n/* global baz */\nbaz = 1; /* eslint no-undef: off */\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps trailing directives as `//` where Prettier would join their lines', async () => {
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		const output = await format(
+			"foo(\n  'a', // @ts-expect-error\n  1,\n);\nbar(); // eslint-disable-line\n",
+			options
+		);
+
+		expect(output).toBe(
+			'foo(\n  "a", // @ts-expect-error\n  1,\n);\nbar(); /* eslint-disable-line */\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps comments right below a directive in place', async () => {
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+		};
+		const input =
+			'/* eslint-disable-next-line\n  no-console */\nconsole.log(foo); // bar\n';
+		const inputAfterTrailingDirective =
+			'foo(); /* eslint-disable-next-line\n  no-console */\nconsole.log(bar); // baz\n';
+		const inputInBlockComment = '/* foo\nbar */ baz(); // qux\n';
+
+		await expect(format(input, options)).resolves.toBe(input);
+		await expect(
+			format(inputAfterTrailingDirective, options)
+		).resolves.toBe(inputAfterTrailingDirective);
+		await expect(format(inputInBlockComment, options)).resolves.toBe(
+			inputInBlockComment
+		);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test.each([
+			{
+				input: '/* v8 ignore next */\n\nfoo(); // bar\n',
+				subject: 'across a blank line',
+			},
+			{
+				input: '/* node:coverage ignore next */\n\n\nfoo(); // bar\n',
+				output: '/* node:coverage ignore next */\n\nfoo(); // bar\n',
+				subject: 'across several blank lines',
+				unwrapped: '/* node:coverage ignore next */\n\nfoo(); // bar\n',
+			},
+			{
+				input: '// c8 ignore next\n\nfoo(); // bar\n',
+				output: '/* c8 ignore next */\n\nfoo(); // bar\n',
+				subject: 'in a `//` comment across a blank line',
+			},
+			{
+				input: 'foo(); /* v8 ignore next */\n\nbar(); // baz\n',
+				subject: 'after code on its line across a blank line',
+			},
+			{
+				input: '/* istanbul ignore if */\n\nif (foo) bar(); // baz\n',
+				subject: 'for an `if` branch across a blank line',
+			},
+			{
+				input: '/* node:coverage ignore else */\n\nif (foo) bar(); // baz\n',
+				subject: 'for an `else` branch across a blank line',
+			},
+			{
+				input: 'function foo() {\n  /* v8 ignore next */\n\n  return bar(); // baz\n}\n',
+				subject: 'in a block across a blank line',
+			},
+			{
+				input: '/* v8 ignore next */\n\n\u00A0foo(); // bar\n',
+				output: '/* v8 ignore next */\n\nfoo(); // bar\n',
+				subject: 'across a blank line and a no-break space',
+				unwrapped: '/* v8 ignore next */\n\nfoo(); // bar\n',
+			},
+			{
+				input: '/* v8 ignore next */\n\nfoo(); // bar baz qux quux corge\n',
+				printWidth: 20,
+				subject: 'past the print width across a blank line',
+			},
+			{
+				input: 'const foo = [\n  /* v8 ignore next */\n\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
+				output: 'const foo = [\n  // waldo\n  /* v8 ignore next */\n\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
+				printWidth: 41,
+				subject: 'above JSX text across a blank line',
+			},
+			{
+				input: '/* v8 ignore next */\nfoo(); // bar\n',
+				subject: 'directly above',
+			},
+			{
+				input: 'const foo = [\n  /* v8 ignore next */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
+				output: 'const foo = [\n  // waldo\n  /* v8 ignore next */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
+				printWidth: 41,
+				subject: 'directly above JSX text',
+			},
+		])(
+			'keeps a coverage hint next to its code $subject',
+			async ({
+				input,
+				output: expectedOutput = input,
+				printWidth = 80,
+				unwrapped = input,
+			}) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each(
+			[
+				{
+					input: '// eslint-disable-next-line no-console\n\nconsole.log(1); // foo\n',
+					output: '/* eslint-disable-next-line no-console */\n\n// foo\nconsole.log(1);\n',
+					subject:
+						'an ESLint next-line directive across a blank line',
+				},
+				{
+					input: "// @ts-expect-error\n\nconst foo: number = 'bar'; // baz\n",
+					output: '/* @ts-expect-error */\n\n// baz\nconst foo: number = "bar";\n',
+					parsers: ['oxc-ts'],
+					subject: 'a TypeScript suppression across a blank line',
+					unwrapped:
+						'// @ts-expect-error\n\nconst foo: number = "bar"; // baz\n',
+				},
+				{
+					input: '/* v8 ignore next */\n\n// foo\nbar(); // baz\n',
+					output: '/* v8 ignore next */\n\n// foo\n//\n// baz\nbar();\n',
+					subject: 'a coverage hint and another comment',
+				},
+				{
+					input: '/* v8 ignore start */\n\nfoo(); // bar\n/* v8 ignore stop */\n',
+					output: '/* v8 ignore start */\n\n// bar\nfoo();\n/* v8 ignore stop */\n',
+					subject: 'a coverage range hint across a blank line',
+				},
+				{
+					input: '/* v8 ignore next */\n\nfoo(); // eslint-disable-line no-console\n',
+					output: '/* v8 ignore next */\n\nfoo(); /* eslint-disable-line no-console */\n',
+					subject:
+						'a coverage hint across a blank line into block comments',
+				},
+				{
+					input: '/* v8 ignore next */\n\n/* foo */ bar(); // baz\n',
+					output: '/* v8 ignore next */\n\n// baz\n/* foo */ bar();\n',
+					subject: 'a coverage hint and an inline block comment',
+				},
+				{
+					input: '/* v8 ignore next */\n\n/* istanbul ignore next */ foo(); // bar\n',
+					output: '/* v8 ignore next */\n\n// bar\n/* istanbul ignore next */ foo();\n',
+					subject: 'a coverage hint and an inline coverage hint',
+				},
+				{
+					input: 'const foo = [\n  /* v8 ignore next */\n\n  // eslint-disable-next-line\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
+					output: 'const foo = [\n  /* v8 ignore next */\n\n  // waldo\n  /* eslint-disable-next-line */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
+					printWidth: 41,
+					subject: 'a coverage hint and a directive above JSX text',
+				},
+				{
+					input: 'const foo = [\n  /* v8 ignore next */\n\n  /* fred */ <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
+					output: 'const foo = [\n  /* v8 ignore next */\n\n  // waldo\n  /* fred */ <div>\n    bar baz qux quux corge grault garply\n  </div>,\n];\n',
+					printWidth: 41,
+					subject:
+						'a coverage hint and an inline block comment above JSX text',
+				},
+			].filter(({ parsers = OXC_PARSER_NAMES }) =>
+				parsers.includes(parser)
+			)
+		)(
+			'formats trailing comments below $subject',
+			async ({
+				input,
+				output: expectedOutput,
+				printWidth = 80,
+				unwrapped = input,
+			}) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+	}
+
+	test('reflows adjacent doc comments as one comment', async () => {
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		const output = await format(
+			'/**\n * foo\n *//**\n * bar\n */\nbaz();\n',
+			options
+		);
+
+		expect(output).toBe('/**\n * foo //** bar\n */\nbaz();\n');
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('moves adjacent trailing comments while preserving switch fall-through comments', async () => {
+			const input = `foo(); // falls through
+bar(); // baz qux
+
+foo(); // other words
+bar(); // baz qux
+
+switch (foo) {
+  case 0:
+    baz(); // falls through
+  case 1: // qux quux
+    corge();
+    break;
+  case 2: {
+    grault(); // falls through
+  } // garply waldo
+  default:
+    fred();
+}
+
+switch (bar) {
+  case 0:
+    baz();
+  case 1: // falls   through
+    qux();
+  default: // Ordinary trailing comment
+    quux();
+}
+
+// cspell:disable-next-line
+plugh(); // xyzzy thud
+`;
+			const options = { parser, plugins: [pluginTypeScript] };
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// falls through
+foo();
+// baz qux
+bar();
+
+// other words
+foo();
+// baz qux
+bar();
+
+switch (foo) {
+  case 0:
+    baz(); /* falls through */
+  case 1: // qux quux
+    corge();
+    break;
+  case 2: {
+    grault(); /* falls through */
+  } // garply waldo
+  default:
+    fred();
+}
+
+switch (bar) {
+  case 0:
+    baz();
+  case 1: // falls   through
+    qux();
+  // Ordinary trailing comment
+  default:
+    quux();
+}
+
+// cspell:disable-next-line
+plugh(); // xyzzy thud
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+	}
+
+	test('keeps covered empty comment lines above moved trailing comments', async () => {
+		const input = `/* cspell:disable-next-line */
+//
+const foo = 1; // typppo
+
+// eslint-disable-next-line no-console
+//
+console.log(1); // bar
+`;
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`/* cspell:disable-next-line */
+//
+// typppo
+const foo = 1;
+
+/* eslint-disable-next-line no-console */
+//
+// bar
+console.log(1);
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps the empty comment line between an existing and a converted directive', async () => {
+		const input = `foo(); // cspell:disable-next-line
+//
+// eslint-disable-next-line no-console
+bar();
+
+/* eslint-disable-next-line no-console */
+//
+//
+// eslint-disable-next-line no-console
+baz();
+
+/* prettier-ignore */
+//
+// eslint-disable-next-line no-console
+qux(  );
+`;
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`foo(); // cspell:disable-next-line
+//
+/* eslint-disable-next-line no-console */
+bar();
+
+/* eslint-disable-next-line no-console */
+//
+/* eslint-disable-next-line no-console */
+baz();
+
+/* prettier-ignore */
+//
+/* eslint-disable-next-line no-console */
+qux(  );
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('keeps punctuation next to inline tags at the start of JSDoc tag text', async () => {
+			const input = `/**
  * @see {@link A}, {@link B}
  * @deprecated {@link Other}.
  * @returns {@link C}.
@@ -874,19 +1124,26 @@ test.each(OXC_PARSER_NAMES)(
  */
 export function bar(foo) {}
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 65 };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 65,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
 
-		const output = await format(input, options);
-		const referenceOutput = await format(input, reference);
+			const output = await format(input, options);
+			const referenceOutput = await format(input, referenceOptions);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
  * @see {@link A}, {@link B}
  *
  * @deprecated {@link Other}.
@@ -898,16 +1155,15 @@ export function bar(foo) {}
  */
 export function bar(foo) {}
 `);
-		await expect(format(output, options)).resolves.toBe(output);
-		expect(output).toBe(referenceOutput);
-		await expect(format(referenceOutput, reference)).resolves.toBe(output);
-	}
-);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(output).toBe(referenceOutput);
+			await expect(
+				format(referenceOutput, referenceOptions)
+			).resolves.toBe(output);
+		});
 
-test.each(OXC_PARSER_NAMES)(
-	'keeps JSDoc `@import` tags as written with the `%s` parser',
-	async (parser) => {
-		const input = `/** @import { foo, bar, baz } from "./some/module.js" */
+		test('keeps JSDoc `@import` tags as written', async () => {
+			const input = `/** @import { foo, bar, baz } from "./some/module.js" */
 
 /**
  * Ordinary words in the description still wrap to the configured width.
@@ -928,21 +1184,25 @@ export function plugh() {}
 
 /** @IMPORT { xyzzy } from "./some/module.js" */
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 40,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
 
-		const output = await format(input, options);
+			const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
  * @import { foo, bar, baz } from "./some/module.js"
  */
 
@@ -974,16 +1234,15 @@ export function plugh() {}
  * @IMPORT { xyzzy } from "./some/module.js"
  */
 `);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
 
-test.each(OXC_PARSER_NAMES)(
-	'keeps mixed-case JSDoc `@example` sections as written with the `%s` parser',
-	async (parser) => {
-		const input = `/**
+		test('keeps mixed-case JSDoc `@example` sections as written', async () => {
+			const input = `/**
  * Ordinary words in the description still wrap to the configured width.
  *
  * @Example
@@ -999,21 +1258,25 @@ export function plugh(fred) {}
  * @examples foo(bar, { baz: 'qux', quux: 'corge' }, grault);
  */
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 40,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
 
-		const output = await format(input, options);
+			const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
  * Ordinary words in the description
  * still wrap to the configured width.
  *
@@ -1035,15 +1298,15 @@ export function plugh(fred) {}
  *     quux: 'corge' }, grault);
  */
 `);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
 	}
-);
 
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps blank lines and tags after a protected JSDoc opener with the `%s` parser',
-	async (parser) => {
+	test('keeps blank lines and tags after a protected JSDoc opener', async () => {
 		const input = `/** NOSONAR
  *
  *
@@ -1084,12 +1347,9 @@ quux();
 		).resolves.toBe(input);
 		expect(output).toBe(input);
 		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves suppressions and their targets in block comments with the `%s` parser',
-	async (parser) => {
+	test('preserves suppressions and their targets in block comments', async () => {
 		const input = `/* PLACEHOLDER sample text // ggignore
  * these ordinary words have room to wrap and keep flowing
  * wrod sample text // codespell:ignore wrod
@@ -1125,12 +1385,9 @@ foo( );
 foo();
 `);
 		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves CSpell settings while wrapping nearby comments with the `%s` parser',
-	async (parser) => {
+	test('preserves CSpell settings while wrapping nearby comments', async () => {
 		const input = `// CSPELL::ignore wordone wordtwo wordthree wordfour
 // Context for SpElL::words alpha beta gamma delta
 // Ordinary words still wrap across comment lines
@@ -1228,13 +1485,11 @@ corge();
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, referenceOptions)).resolves.toBe(output);
 		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(OXC_PARSER_NAMES)(
-	'keeps ineligible ESLint configurations from converting after wrapping with the `%s` parser',
-	async (parser) => {
-		const input = `// global foo bar baz qux -- cspell:ignoreRegExp
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('keeps ineligible ESLint configurations from converting after wrapping', async () => {
+			const input = `// global foo bar baz qux -- cspell:ignoreRegExp
 foo(bar, baz, qux);
 
 // eslint-env node -- cspell:includeRegExp
@@ -1255,21 +1510,26 @@ garply();
 // global foo
 waldo();
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 20 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 20,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
 
-		const output = await format(input, options);
+			const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// global foo bar baz qux -- cspell:ignoreRegExp
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output)
+				.toBe(`// global foo bar baz qux -- cspell:ignoreRegExp
 foo(bar, baz, qux);
 
 // eslint-env node -- cspell:includeRegExp
@@ -1292,23 +1552,23 @@ garply();
 /* global foo */
 waldo();
 `);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
 
-test.each(
-	[
-		{
-			input: `// eslint no-alert: "off"
+		test.each([
+			{
+				input: `// eslint no-alert: "off"
 // @ts-expect-error
 // Prose here.
 // eslint no-console: "off", no-alert: "off", no-debugger: "off", no-restricted-globals: "off"
 // The call below logs a warning, which these settings allow in every environment we support.
 foo();
 `,
-			output: `/* eslint no-alert: "off" */
+				output: `/* eslint no-alert: "off" */
 /* @ts-expect-error */
 // Prose here.
 // eslint no-console: "off", no-alert: "off", no-debugger: "off", no-restricted-globals: "off"
@@ -1316,124 +1576,131 @@ foo();
 // environment we support.
 foo();
 `,
-			subject: 'a long ESLint setting',
-		},
-		{
-			input: `// @ts-expect-error
+				subject: 'a long ESLint setting',
+			},
+			{
+				input: `// @ts-expect-error
 
 // eslint no-console: "off"
 // The call below logs a warning, which the setting allows in every environment we support.
 foo();
 `,
-			output: `/* @ts-expect-error */
+				output: `/* @ts-expect-error */
 
 // eslint no-console: "off"
 // The call below logs a warning, which the setting allows in every environment
 // we support.
 foo();
 `,
-			subject: 'an ESLint setting above prose',
-		},
-		{
-			input: `// @ts-expect-error
+				subject: 'an ESLint setting above prose',
+			},
+			{
+				input: `// @ts-expect-error
 
 // The call below reads two browser objects, which the comment below declares for every build.
 // global windowObject, documentObject
 foo();
 `,
-			output: `/* @ts-expect-error */
+				output: `/* @ts-expect-error */
 
 // The call below reads two browser objects, which the comment below declares
 // for every build.
 // global windowObject, documentObject
 foo();
 `,
-			subject: 'a `global` comment below prose',
-		},
-		{
-			input: `// @ts-expect-error
+				subject: 'a `global` comment below prose',
+			},
+			{
+				input: `// @ts-expect-error
 
 // The cache below is shared by every request in the process, so
 // global state survives between calls.
 foo();
 `,
-			output: `/* @ts-expect-error */
+				output: `/* @ts-expect-error */
 
 // The cache below is shared by every request in the process, so
 // global state survives between calls.
 foo();
 `,
-			subject: 'prose that starts with `global`',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'keeps $subject as written below a TypeScript suppression with the `$parser` parser',
-	async ({ input, output: expectedOutput, parser }) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+				subject: 'prose that starts with `global`',
+			},
+		])(
+			'keeps $subject as written below a TypeScript suppression',
+			async ({ input, output: expectedOutput }) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 80,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
 
-		const output = await format(input, options);
+				const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
 
-test.each(
-	[
-		{
-			input: '// @ts-expect-error\n \n// global foo\nfoo();\n',
-			output: '/* @ts-expect-error */\n// global foo\nfoo();\n',
-			subject: 'across a nonbreaking space line',
-			unwrapped: '// @ts-expect-error\n// global foo\nfoo();\n',
-		},
-		{
-			input: '// @ts-expect-error\n\t　 \n// global foo\nfoo();\n',
-			output: '/* @ts-expect-error */\n// global foo\nfoo();\n',
-			subject: 'across an ideographic space line',
-			unwrapped: '// @ts-expect-error\n// global foo\nfoo();\n',
-		},
-		{
-			input: '// @ts-expect-error\n\n// global foo\nfoo();\n',
-			output: '/* @ts-expect-error */\n\n// global foo\nfoo();\n',
-			subject: 'across a blank line',
-		},
-		{
-			input: '/// @ts-expect-error\n\n// global foo\nfoo();\n',
-			output: '/// @ts-expect-error\n\n// global foo\nfoo();\n',
-			subject: 'after a `///` suppression',
-		},
-		{
-			input: '/* @ts-expect-error */\n\n// global foo\nfoo();\n',
-			output: '/* @ts-expect-error */\n\n// global foo\nfoo();\n',
-			subject: 'after a one-line block suppression',
-		},
-		{
-			input: '/*\n * @ts-expect-error */\n\n// global foo\nfoo();\n',
-			output: '/*\n * @ts-expect-error */\n\n// global foo\nfoo();\n',
-			subject: 'after a multi-line block suppression',
-		},
-		{
-			input: 'bar(); // @ts-expect-error\n\n// global foo\nfoo();\n',
-			output: 'bar(); /* @ts-expect-error */\n\n// global foo\nfoo();\n',
-			subject: 'after a trailing suppression',
-		},
-		{
-			filepath: 'bar.tsx',
-			input: `const bar = (
+		test.each([
+			{
+				input: '// @ts-expect-error\n \n// global foo\nfoo();\n',
+				output: '/* @ts-expect-error */\n// global foo\nfoo();\n',
+				subject: 'across a nonbreaking space line',
+				unwrapped: '// @ts-expect-error\n// global foo\nfoo();\n',
+			},
+			{
+				input: '// @ts-expect-error\n\t　 \n// global foo\nfoo();\n',
+				output: '/* @ts-expect-error */\n// global foo\nfoo();\n',
+				subject: 'across an ideographic space line',
+				unwrapped: '// @ts-expect-error\n// global foo\nfoo();\n',
+			},
+			{
+				input: '// @ts-expect-error\n\n// global foo\nfoo();\n',
+				output: '/* @ts-expect-error */\n\n// global foo\nfoo();\n',
+				subject: 'across a blank line',
+			},
+			{
+				input: '/// @ts-expect-error\n\n// global foo\nfoo();\n',
+				output: '/// @ts-expect-error\n\n// global foo\nfoo();\n',
+				subject: 'after a `///` suppression',
+			},
+			{
+				input: '/* @ts-expect-error */\n\n// global foo\nfoo();\n',
+				output: '/* @ts-expect-error */\n\n// global foo\nfoo();\n',
+				subject: 'after a one-line block suppression',
+			},
+			{
+				input: '/*\n * @ts-expect-error */\n\n// global foo\nfoo();\n',
+				output: '/*\n * @ts-expect-error */\n\n// global foo\nfoo();\n',
+				subject: 'after a multi-line block suppression',
+			},
+			{
+				input: 'bar(); // @ts-expect-error\n\n// global foo\nfoo();\n',
+				output: 'bar(); /* @ts-expect-error */\n\n// global foo\nfoo();\n',
+				subject: 'after a trailing suppression',
+			},
+			{
+				filepath: 'bar.tsx',
+				input: `const bar = (
   <div>
     {/* @ts-expect-error */
 
@@ -1442,7 +1709,7 @@ test.each(
   </div>
 );
 `,
-			output: `const bar = (
+				output: `const bar = (
   <div>
     {
       /* @ts-expect-error */
@@ -1453,8 +1720,8 @@ test.each(
   </div>
 );
 `,
-			subject: 'after a suppression in a JSX expression container',
-			unwrapped: `const bar = (
+				subject: 'after a suppression in a JSX expression container',
+				unwrapped: `const bar = (
   <div>
     {
       /* @ts-expect-error */
@@ -1465,54 +1732,59 @@ test.each(
   </div>
 );
 `,
-		},
-		{
-			input: 'const bar = "// @ts-ignore";\n// global foo\nfoo();\n',
-			output: 'const bar = "// @ts-ignore";\n/* global foo */\nfoo();\n',
-			subject: 'past a suppression in a string',
-		},
-		{
-			input: 'const bar = `baz\n// @ts-ignore`;\n// global foo\nfoo();\n',
-			output: 'const bar = `baz\n// @ts-ignore`;\n/* global foo */\nfoo();\n',
-			subject: 'past a suppression in template text',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'matches TypeScript’s suppression scan $subject with the `$parser` parser',
-	async ({
-		filepath,
-		input,
-		output: expectedOutput,
-		parser,
-		unwrapped = input,
-	}) => {
-		const options = { filepath, parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+			},
+			{
+				input: 'const bar = "// @ts-ignore";\n// global foo\nfoo();\n',
+				output: 'const bar = "// @ts-ignore";\n/* global foo */\nfoo();\n',
+				subject: 'past a suppression in a string',
+			},
+			{
+				input: 'const bar = `baz\n// @ts-ignore`;\n// global foo\nfoo();\n',
+				output: 'const bar = `baz\n// @ts-ignore`;\n/* global foo */\nfoo();\n',
+				subject: 'past a suppression in template text',
+			},
+		])(
+			'matches TypeScript’s suppression scan $subject',
+			async ({
+				filepath,
+				input,
+				output: expectedOutput,
+				unwrapped = input,
+			}) => {
+				const options = {
+					filepath,
+					parser,
+					plugins: [pluginTypeScript],
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
 
-		const output = await format(input, options);
+				const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
 
-test.each(OXC_PARSER_NAMES)(
-	'keeps trailing suppressions on the same code with the `%s` parser',
-	async (parser) => {
-		const input = `// Reports the number of records processed from each source and includes the details from the original batch.
+		test('keeps trailing suppressions on the same code', async () => {
+			const input = `// Reports the number of records processed from each source and includes the details from the original batch.
 console.log(\`Processed \${count} records from \${source}\`, details); // eslint-disable-line no-console
 console.log(\`Processed \${count} records from \${source}\`, details); // oxlint-disable-line no-console
 console.log(\`Processed \${count} records from \${source}\`, details); // gitleaks:allow
@@ -1525,22 +1797,26 @@ console.log(
   details,
 ); // eslint-disable-line semi
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 80,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
 
-		const output = await format(input, options);
+			const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output)
-			.toBe(`// Reports the number of records processed from each source and includes the
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output)
+				.toBe(`// Reports the number of records processed from each source and includes the
 // details from the original batch.
 console.log(\`Processed \${count} records from \${source}\`, details); // eslint-disable-line no-console
 console.log(\`Processed \${count} records from \${source}\`, details); // oxlint-disable-line no-console
@@ -1554,45 +1830,45 @@ console.log(
   details,
 ); /* eslint-disable-line semi */
 `);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
 
-test.each(OXC_PARSER_NAMES)(
-	'keeps other trailing conversions from splitting suppressed code with the `%s` parser',
-	async (parser) => {
-		const input = `console.log("just a sample value", /* gitleaks:allow */ details); // c8 ignore file
+		test('keeps other trailing conversions from splitting suppressed code', async () => {
+			const input = `console.log("just a sample value", /* gitleaks:allow */ details); // c8 ignore file
 console.log("sample value", /* fixture note gitleaks:allow */ details); // c8 ignore file
 console.log(\`Processed \${count} records from \${source}\`, details); // c8 ignore file
 // gitleaks:allow
 foo();
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 80,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
 
-		const output = await format(input, options);
+			const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(input);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-	}
-);
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(input);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+		});
 
-test.each(OXC_PARSER_NAMES)(
-	'keeps trailing conversions from splitting code at coverage range boundaries with the `%s` parser',
-	async (parser) => {
-		const [start, stop] = ['start', 'stop'];
-		const input = `// Counts the records from every source so the summary can report the totals.
+		test('keeps trailing conversions from splitting code at coverage range boundaries', async () => {
+			const [start, stop] = ['start', 'stop'];
+			const input = `// Counts the records from every source so the summary can report the totals.
 const x = foo(bar, baz); // c8 ignore ${start}
 const y = 2;
 // c8 ignore ${stop}
@@ -1600,24 +1876,31 @@ const z = foo(bar, baz); // v8 ignore ${start}
 console.log(x, y);
 /* v8 ignore ${stop} */ console.log(x, z); // eslint-enable no-console
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 43 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-		const wideOptions = { ...options, printWidth: 70 };
-		const wideReferenceOptions = { ...referenceOptions, printWidth: 70 };
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 43,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+			const wideOptions = { ...options, printWidth: 70 };
+			const wideReferenceOptions = {
+				...referenceOptions,
+				printWidth: 70,
+			};
 
-		const output = await format(input, options);
-		const wideOutput = await format(input, wideOptions);
+			const output = await format(input, options);
+			const wideOutput = await format(input, wideOptions);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// Counts the records from every source so
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// Counts the records from every source so
 // the summary can report the totals.
 const x = foo(bar, baz); // c8 ignore ${start}
 const y = 2;
@@ -1626,11 +1909,13 @@ const z = foo(bar, baz); // v8 ignore ${start}
 console.log(x, y);
 /* v8 ignore ${stop} */ console.log(x, z); // eslint-enable no-console
 `);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-		expect(wideOutput)
-			.toBe(`// Counts the records from every source so the summary can report the
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+			expect(wideOutput)
+				.toBe(`// Counts the records from every source so the summary can report the
 // totals.
 const x = foo(bar, baz); /* c8 ignore ${start} */
 const y = 2;
@@ -1639,27 +1924,27 @@ const z = foo(bar, baz); /* v8 ignore ${start} */
 console.log(x, y);
 /* v8 ignore ${stop} */ console.log(x, z); /* eslint-enable no-console */
 `);
-		await expect(format(wideOutput, wideOptions)).resolves.toBe(wideOutput);
-		await expect(format(input, wideReferenceOptions)).resolves.toBe(
-			wideOutput
-		);
-		await expect(format(wideOutput, wideReferenceOptions)).resolves.toBe(
-			wideOutput
-		);
-	}
-);
+			await expect(format(wideOutput, wideOptions)).resolves.toBe(
+				wideOutput
+			);
+			await expect(format(input, wideReferenceOptions)).resolves.toBe(
+				wideOutput
+			);
+			await expect(
+				format(wideOutput, wideReferenceOptions)
+			).resolves.toBe(wideOutput);
+		});
 
-test.each(
-	[
-		{
-			input: `// @ts-expect-error
+		test.each([
+			{
+				input: `// @ts-expect-error
 // The literal is deliberately a number.
 const result = takesString(12345, otherArgument + otherArgument); // c8 ignore next
 
 // Reports the result, which the coverage hint excludes from the totals in every run.
 foo(result); // c8 ignore next
 `,
-			output: `/* @ts-expect-error */
+				output: `/* @ts-expect-error */
 // The literal is deliberately a number.
 const result = takesString(12345, otherArgument + otherArgument); // c8 ignore next
 
@@ -1667,17 +1952,17 @@ const result = takesString(12345, otherArgument + otherArgument); // c8 ignore n
 // run.
 foo(result); /* c8 ignore next */
 `,
-			subject: 'below a suppression',
-		},
-		{
-			input: `/* c8 ignore next 2 */
+				subject: 'below a suppression',
+			},
+			{
+				input: `/* c8 ignore next 2 */
 if (!x) throw new Error("x");
 const result = takesString("12345", otherArgument + otherArgument + otherA); // @ts-ignore
 
 // Reports the result, which the suppression covers even when the declaration changes.
 foo(result); // @ts-ignore
 `,
-			output: `/* c8 ignore next 2 */
+				output: `/* c8 ignore next 2 */
 if (!x) throw new Error("x");
 const result = takesString("12345", otherArgument + otherArgument + otherA); // @ts-ignore
 
@@ -1685,10 +1970,10 @@ const result = takesString("12345", otherArgument + otherArgument + otherA); // 
 // changes.
 foo(result); /* @ts-ignore */
 `,
-			subject: 'in a counted coverage range',
-		},
-		{
-			input: `// @ts-expect-error
+				subject: 'in a counted coverage range',
+			},
+			{
+				input: `// @ts-expect-error
 // The literal is deliberately a number.
 const result = takesString(
   12345,
@@ -1697,133 +1982,141 @@ const result = takesString(
 
 foo( result ) // c8 ignore next
 `,
-			output: `/* @ts-expect-error */
+				output: `/* @ts-expect-error */
 // The literal is deliberately a number.
 const result = takesString(12345, otherArgument + otherArgument); // c8 ignore next
 
 foo(result); /* c8 ignore next */
 `,
-			subject: 'after Prettier rewrites it',
-			unwrapped: `// @ts-expect-error
+				subject: 'after Prettier rewrites it',
+				unwrapped: `// @ts-expect-error
 // The literal is deliberately a number.
 const result = takesString(12345, otherArgument + otherArgument); // c8 ignore next
 
 foo(result); // c8 ignore next
 `,
-		},
-		{
-			input: 'const result = cond // plain comment\n  ? a\n  : b; // @ts-ignore\n',
-			output: '// plain comment\nconst result = cond ? a : b; // @ts-ignore\n',
-			printWidth: 36,
-			subject: 'joined after a comment moves at width 36',
-		},
-		{
-			input: 'const result = cond // plain comment\n  ? a\n  : b; // @ts-ignore\n',
-			output: '// plain comment\nconst result = cond ? a : b; // @ts-ignore\n',
-			printWidth: 44,
-			subject: 'joined after a comment moves at width 44',
-		},
-		{
-			input: 'foo(\n  bar, // c8 ignore next\n  baz,\n); // eslint-disable-line no-console\n',
-			output: 'foo(\n  bar, // c8 ignore next\n  baz,\n); // eslint-disable-line no-console\n',
-			subject: 'beside another directive in the same statement',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'keeps trailing directives as `//` $subject with the `$parser` parser',
-	async ({
-		input,
-		output: expectedOutput,
-		parser,
-		printWidth = 80,
-		unwrapped = input,
-	}) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+			},
+			{
+				input: 'const result = cond // plain comment\n  ? a\n  : b; // @ts-ignore\n',
+				output: '// plain comment\nconst result = cond ? a : b; // @ts-ignore\n',
+				printWidth: 36,
+				subject: 'joined after a comment moves at width 36',
+			},
+			{
+				input: 'const result = cond // plain comment\n  ? a\n  : b; // @ts-ignore\n',
+				output: '// plain comment\nconst result = cond ? a : b; // @ts-ignore\n',
+				printWidth: 44,
+				subject: 'joined after a comment moves at width 44',
+			},
+			{
+				input: 'foo(\n  bar, // c8 ignore next\n  baz,\n); // eslint-disable-line no-console\n',
+				output: 'foo(\n  bar, // c8 ignore next\n  baz,\n); // eslint-disable-line no-console\n',
+				subject: 'beside another directive in the same statement',
+			},
+		])(
+			'keeps trailing directives as `//` $subject',
+			async ({
+				input,
+				output: expectedOutput,
+				printWidth = 80,
+				unwrapped = input,
+			}) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
 
-		const output = await format(input, options);
+				const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
 
-test.each(
-	[
-		{
-			directive: '@ts-ignore',
-			input: 'const result = cond // plain comment\n  ? a\n  : b; // @ts-ignore\n',
-			output: '// plain comment\nconst result = cond ? a : b; /* @ts-ignore */\n',
-			subject: 'after a comment moves out of a conditional',
-		},
-		{
-			directive: '@ts-ignore',
-			input: 'const result = foo // plain comment\n  + bar; // @ts-ignore\n',
-			output: 'const result =\n  // plain comment\n  foo + bar; /* @ts-ignore */\n',
-			subject: 'after a comment moves out of a binary expression',
-			unwrapped:
-				'const result =\n  foo + // plain comment\n  bar; // @ts-ignore\n',
-		},
-		{
-			directive: 'c8 ignore next',
-			input: 'const result = foo // plain comment\n  + bar; // c8 ignore next\n',
-			output: 'const result =\n  // plain comment\n  foo + bar; /* c8 ignore next */\n',
-			subject: 'after a comment moves out of a binary expression',
-			unwrapped:
-				'const result =\n  foo + // plain comment\n  bar; // c8 ignore next\n',
-		},
-		{
-			directive: 'eslint-disable-line',
-			input: 'const result = foo // plain comment\n  + bar; // eslint-disable-line no-console\n',
-			output: 'const result =\n  // plain comment\n  foo + bar; /* eslint-disable-line no-console */\n',
-			subject: 'after a comment moves out of a binary expression',
-			unwrapped:
-				'const result =\n  foo + // plain comment\n  bar; // eslint-disable-line no-console\n',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'converts `$directive` in one pass $subject with the `$parser` parser',
-	async ({ input, output: expectedOutput, parser, unwrapped = input }) => {
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+		test.each([
+			{
+				directive: '@ts-ignore',
+				input: 'const result = cond // plain comment\n  ? a\n  : b; // @ts-ignore\n',
+				output: '// plain comment\nconst result = cond ? a : b; /* @ts-ignore */\n',
+				subject: 'after a comment moves out of a conditional',
+			},
+			{
+				directive: '@ts-ignore',
+				input: 'const result = foo // plain comment\n  + bar; // @ts-ignore\n',
+				output: 'const result =\n  // plain comment\n  foo + bar; /* @ts-ignore */\n',
+				subject: 'after a comment moves out of a binary expression',
+				unwrapped:
+					'const result =\n  foo + // plain comment\n  bar; // @ts-ignore\n',
+			},
+			{
+				directive: 'c8 ignore next',
+				input: 'const result = foo // plain comment\n  + bar; // c8 ignore next\n',
+				output: 'const result =\n  // plain comment\n  foo + bar; /* c8 ignore next */\n',
+				subject: 'after a comment moves out of a binary expression',
+				unwrapped:
+					'const result =\n  foo + // plain comment\n  bar; // c8 ignore next\n',
+			},
+			{
+				directive: 'eslint-disable-line',
+				input: 'const result = foo // plain comment\n  + bar; // eslint-disable-line no-console\n',
+				output: 'const result =\n  // plain comment\n  foo + bar; /* eslint-disable-line no-console */\n',
+				subject: 'after a comment moves out of a binary expression',
+				unwrapped:
+					'const result =\n  foo + // plain comment\n  bar; // eslint-disable-line no-console\n',
+			},
+		])(
+			'converts `$directive` in one pass $subject',
+			async ({ input, output: expectedOutput, unwrapped = input }) => {
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
 
-		const output = await format(input, options);
+				const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
 
-test.each(OXC_PARSER_NAMES)(
-	'converts ESLint configuration comments while preserving a fall-through sentence with the `%s` parser',
-	async (parser) => {
-		const input = `// global foo
+		test('converts ESLint configuration comments while preserving a fall-through sentence', async () => {
+			const input = `// global foo
 // globals bar
 // exported baz
 foo(bar, baz);
@@ -1836,21 +2129,25 @@ switch (foo) {
     bar();
 }
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 47 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 47,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
 
-		const output = await format(input, options);
+			const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/* global foo */
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/* global foo */
 /* globals bar */
 /* exported baz */
 foo(bar, baz);
@@ -1863,16 +2160,15 @@ switch (foo) {
     bar();
 }
 `);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
 
-test.each(OXC_PARSER_NAMES)(
-	'keeps comment conversion from supplying a CSpell pattern with the `%s` parser',
-	async (parser) => {
-		const input = `// eslint-disable no-console -- cspell:ignoreRegExp
+		test('keeps comment conversion from supplying a CSpell pattern', async () => {
+			const input = `// eslint-disable no-console -- cspell:ignoreRegExp
 foo();
 
 // c8 ignore next -- cspell:includeRegExp
@@ -1900,21 +2196,26 @@ quux();
 corge();
 grault(); // eslint-disable-line no-console
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 48 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 48,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
 
-		const output = await format(input, options);
+			const output = await format(input, options);
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// eslint-disable no-console -- cspell:ignoreRegExp
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output)
+				.toBe(`// eslint-disable no-console -- cspell:ignoreRegExp
 foo();
 
 // c8 ignore next -- cspell:includeRegExp
@@ -1943,15 +2244,15 @@ quux();
 corge();
 grault(); /* eslint-disable-line no-console */
 `);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
 	}
-);
 
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps lines CSpell covers across an empty line with the `%s` parser',
-	async (parser) => {
+	test('keeps lines CSpell covers across an empty line', async () => {
 		const input = `// cspell:disable-next-line
 
 // These ordinary words stay together on the next covered line
@@ -1975,6 +2276,7 @@ qux();
 		const unnormalized = input
 			.replace('next-line\n\n// These', 'next-line\n \t\n// These')
 			.replace('next-line\n\nconst', 'next-line\n\n\nconst');
+
 		const output = await format(input, options);
 
 		await expect(
@@ -2010,12 +2312,9 @@ qux();
 			output
 		);
 		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'reflows comments after a CRLF blank line below a CSpell directive with the `%s` parser',
-	async (parser) => {
+	test('reflows comments after a CRLF blank line below a CSpell directive', async () => {
 		const input =
 			'// cspell:disable-next-line\r\n\r\n// These ordinary words still wrap across comment lines\r\nfoo();\r\n';
 		const options = {
@@ -2028,6 +2327,7 @@ test.each(JAVASCRIPT_PARSER_NAMES)(
 			...options,
 			parser: BUILT_IN_PARSER_NAMES[parser],
 		};
+
 		const output = await format(input, options);
 
 		await expect(
@@ -2042,12 +2342,9 @@ test.each(JAVASCRIPT_PARSER_NAMES)(
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, referenceOptions)).resolves.toBe(output);
 		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps the next line under a suppression at a block comment boundary with the `%s` parser',
-	async (parser) => {
+	test('keeps the next line under a suppression at a block comment boundary', async () => {
 		const input = `/**
  * @remarks context ; codespell:ignore-next-line
  *     wrod these words must stay on the original line
@@ -2083,12 +2380,9 @@ foo();
 foo();
 `);
 		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'reflows suppression mentions without activating them in block comments with the `%s` parser',
-	async (parser) => {
+	test('reflows suppression mentions without activating them in block comments', async () => {
 		const input = `/*
  * PLACEHOLDER sample text pragma: allowlist secret
  * these ordinary words have room to wrap and keep flowing
@@ -2124,12 +2418,9 @@ foo();
  */
 `);
 		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps blank lines covered by next-line suppressions in and around blocks with the `%s` parser',
-	async (parser) => {
+	test('keeps blank lines covered by next-line suppressions in and around blocks', async () => {
 		const input = `/*
  * codespell:ignore-next-line wrod
  *
@@ -2186,12 +2477,9 @@ function foo(bar, wrod) {}
 foo();
 `);
 		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps suppressions and their targets on their original comment lines with the `%s` parser',
-	async (parser) => {
+	test('keeps suppressions and their targets on their original comment lines', async () => {
 		const input = `// preliminary words spill onto another line
 // PLACEHOLDER sample text ggignore
 // wrod sample text ; codespell:ignore wrod
@@ -2228,37 +2516,9 @@ bar(); // ggignore
 baz();
 `);
 		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
+	});
 
-test('keeps a trailing comment on a code line carrying a suppression', async () => {
-	const input = 'const foo = "; codespell:ignore wrod"; // wrod text\n';
-	const options = { parser: 'oxc', plugins: [pluginTypeScript] };
-
-	await expect(format(input, options)).resolves.toBe(input);
-});
-
-test('formats comments in JSX', async () => {
-	const options = {
-		parser: 'oxc',
-		plugins: [pluginTypeScript],
-		printWidth: 20,
-	};
-
-	const output = await format(
-		'<Foo\n  // bar baz qux quux corge\n  grault\n>\n  {\n    // garply waldo fred\n  }\n</Foo>;\n',
-		options
-	);
-
-	expect(output).toBe(
-		'<Foo\n  // bar baz qux\n  // quux corge\n  grault\n>\n  {\n    // garply waldo\n    // fred\n  }\n</Foo>;\n'
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'leaves code formatting to Prettier with the `%s` parser',
-	async (parser) => {
+	test('leaves code formatting to Prettier', async () => {
 		const options = {
 			parser,
 			printWidth: 40,
@@ -2283,13 +2543,11 @@ test.each(JAVASCRIPT_PARSER_NAMES)(
 				plugins: [pluginTypeScript],
 			})
 		).resolves.toBe(output);
-	}
-);
+	});
 
-test.each(OXC_PARSER_NAMES)(
-	'moves trailing comments using retired directive syntax with the `%s` parser',
-	async (parser) => {
-		const input = `foo(); // jshint ignore:line
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('moves trailing comments using retired directive syntax', async () => {
+			const input = `foo(); // jshint ignore:line
 
 bar(); // tslint:disable-line:no-console
 
@@ -2298,7 +2556,7 @@ baz(); // language=SQL
 //noinspection JSUnusedGlobalSymbols
 qux(); // Comment
 `;
-		const expectedOutput = `// jshint ignore:line
+			const expectedOutput = `// jshint ignore:line
 foo();
 
 // tslint:disable-line:no-console
@@ -2312,27 +2570,30 @@ baz();
 // Comment
 qux();
 `;
-		const options = { parser, plugins: [pluginTypeScript] };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
+			const options = { parser, plugins: [pluginTypeScript] };
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
 
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
+			const output = await format(input, options);
 
-test.each(OXC_PARSER_NAMES)(
-	'preserves a modeline in a block comment with the `%s` parser',
-	async (parser) => {
-		const input = `/*
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves a modeline in a block comment', async () => {
+			const input = `/*
  * vim: set tabstop=4 shiftwidth=2 expandtab:
  * These settings describe the tab width and whether to insert spaces.
  */
@@ -2340,7 +2601,7 @@ test.each(OXC_PARSER_NAMES)(
 // These notes explain the values used later in the script.
 foo();
 `;
-		const expectedOutput = `/*
+			const expectedOutput = `/*
  * vim: set tabstop=4 shiftwidth=2 expandtab:
  * These settings describe the tab width and whether to insert spaces.
  */
@@ -2349,33 +2610,6465 @@ foo();
 // later in the script.
 foo();
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 38 };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 38,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+	}
+
+	test.each([
+		{
+			comment:
+				'// @flow\n// strict checks catch mistakes before the code runs.\n',
+			subject: 'above prose starting with `strict`',
+			wrapped:
+				'// @flow\n// strict checks catch mistakes\n// before the code runs.\n',
+		},
+		{
+			comment: '// @flow\n// strict-local checks this file.\n',
+			subject: 'above prose starting with `strict-local`',
+			wrapped: '// @flow\n// strict-local checks this\n// file.\n',
+		},
+		{
+			comment: '// @flow\n// ordinary checks catch mistakes too.\n',
+			subject: 'above ordinary prose',
+			wrapped: '// @flow\n// ordinary checks catch\n// mistakes too.\n',
+		},
+		{ comment: '// @flow strict\n', subject: 'with `strict`' },
+		{ comment: '// @flow strict-local\n', subject: 'with `strict-local`' },
+		{ comment: '// @noflow\n', subject: 'as `@noflow`' },
+		{
+			comment: '// eslint-disable no-console -- @flow strict\n',
+			subject: 'after an ESLint directive',
+		},
+		{ comment: '"use babel"; // @flow\n', subject: 'after `"use babel"`' },
+		{
+			comment:
+				'/** Legacy notes mention @flow\n * strict-local explicitly. */\n',
+			subject: 'before `strict-local` on the next line',
+		},
+		{
+			comment: '/** Legacy work requires @flow\u00A0 */\n',
+			subject: 'before a no-break space in a block comment',
+		},
+		{
+			comment:
+				'// Legacy scripts use @flow\u00A0 with disabled checks.\n',
+			subject: 'before a no-break space in a line comment',
+		},
+	])(
+		'preserves the Flow pragma $subject and wraps neighboring prose',
+		async ({ comment, wrapped = comment }) => {
+			const input = `${
+				comment
+			}\n// Legacy code mentions @flow, which is ordinary prose.\nconst foo = 1;\n`;
+			const expectedOutput = `${
+				wrapped
+			}\n// Legacy code mentions @flow,\n// which is ordinary prose.\nconst foo = 1;\n`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		}
+	);
+
+	test('wraps prose and converts an ESLint directive around a Flow pragma', async () => {
+		const input = `// These initial notes are too long to fit at the chosen width.
+// @flow strict
+// This ordinary paragraph after the pragma should still wrap at the chosen width.
+// eslint-disable no-console
+const foo = 1;
+`;
+		const expectedOutput = `// These initial notes are too
+// long to fit at the chosen
+// width.
+// @flow strict
+// This ordinary paragraph after
+// the pragma should still wrap
+// at the chosen width.
+/* eslint-disable no-console */
+const foo = 1;
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	});
+
+	test('converts the first line of mid-array ESLint settings', async () => {
+		const input = String.raw`// eslint no-restricted-globals: ["error", "\"]"
+// , "event"]
+foo();
+
+bar(); // eslint no-warning-comments: ["error", {"terms": ["\\\"}]]"
+// , "todo"]}]
+
+// eslint no-restricted-globals: ["error", "\""]
+// Ordinary words should still wrap across comment lines.
+baz();
+
+// eslint no-restricted-globals: ["warn", "\\"]
+// Nearby words should also wrap below a complete setting.
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output)
+			.toBe(String.raw`/* eslint no-restricted-globals: ["error", "\"]" */
+// , "event"]
+foo();
+
+bar(); /* eslint no-warning-comments: ["error", {"terms": ["\\\"}]]" */
+// , "todo"]}]
+
+/* eslint no-restricted-globals: ["error", "\""] */
+// Ordinary words should still
+// wrap across comment lines.
+baz();
+
+/* eslint no-restricted-globals: ["warn", "\\"] */
+// Nearby words should also wrap
+// below a complete setting.
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('preserves whole ESLint and CSpell block comments', async () => {
+			const input = `/* cspell:disable-next-line */
+/* eslint-disable no-console,
+ * no-alert,   no-debugger,
+ * no-undef
+ */
+foo();
+
+/* global foo, nosem,
+ * bar:readonly,   baz:writable,
+ * qux:readonly
+ */
+bar();
+
+/* cspell:disable-line
+ * foo   bar baz qux quux corge grault
+ */
+baz();
+
+/* eslint-disable-next-line no-console -- cspell:disable-line
+ * foo   bar baz qux quux corge grault
+ */
+qux();
+
+/* cspell:disable-next-line */
+/* eslint-disable no-console -- foo
+ * bar   baz
+ * qux
+ */
+quux();
+
+/* cspell:disable-next-line */
+/** global changes
+ * bar   baz
+ * qux
+ */
+corge();
+
+/* cspell:disable-next-line */
+/* eslint no-restricted-syntax: ["error", {message: "foo--bar",
+ * selector: "DebuggerStatement"
+ * }]
+ */
+grault();
+
+// global quux: readonly
+garply();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 24,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+			const referenceOutput = await format(input, referenceOptions);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(
+				input.replace(
+					'// global quux: readonly',
+					'/* global quux: readonly */'
+				)
+			);
+			expect(output).toBe(referenceOutput);
+
+			const secondPass = format(output, options);
+
+			await expect(secondPass).resolves.toBe(output);
+			await expect(secondPass).resolves.toBe(
+				await format(referenceOutput, referenceOptions)
+			);
+		});
+	}
+
+	test('keeps block comment text covered by next-line directives', async () => {
+		const input = `// eslint-disable-next-line jsdoc/check-tag-names
+/** @customTag */
+const foo = 1;
+
+/* eslint-disable-next-line no-warning-comments */
+/* TODO: keep the original opener
+ * Supporting details should stay on their original line.
+ */
+const bar = 2;
+
+/// eslint-disable-next-line jsdoc/check-tag-names
+/** @customTag */
+const baz = 3;
+
+/** eslint-disable-next-line jsdoc/check-tag-names */
+/** @customTag */
+const qux = 4;
+
+/* eslint-disable-next-line jsdoc/check-tag-names */ /// eslint-disable-next-line other
+/** @customTag */
+const quux = 5;
+
+/* eslint-disable-next-line jsdoc/valid-types */
+/** @param {{
+ * label: 'two  spaces',
+ * count: number
+ * }} options
+ */
+function corge(options) {}
+
+/* oxlint-disable-next-line */
+/** @example
+ */
+const grault = 6;
+
+/* c8 ignore next */
+/** @customTag */
+const garply = 7;
+
+// cspell:disable-next-line
+
+/* These ordinary words stay together on the next covered line
+ * These ordinary words stay on the original line
+ */
+waldo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output)
+			.toBe(`/* eslint-disable-next-line jsdoc/check-tag-names */
+/** @customTag */
+const foo = 1;
+
+/* eslint-disable-next-line no-warning-comments */
+/* TODO: keep the original opener
+ * Supporting details should stay on their original line.
+ */
+const bar = 2;
+
+/// eslint-disable-next-line jsdoc/check-tag-names
+/**
+ * @customTag
+ */
+const baz = 3;
+
+/** eslint-disable-next-line jsdoc/check-tag-names */
+/**
+ * @customTag
+ */
+const qux = 4;
+
+/* eslint-disable-next-line jsdoc/check-tag-names */ /// eslint-disable-next-line other
+/** @customTag */
+const quux = 5;
+
+/* eslint-disable-next-line jsdoc/valid-types */
+/** @param {{
+ * label: 'two  spaces',
+ * count: number
+ * }} options
+ */
+function corge(options) {}
+
+/* oxlint-disable-next-line */
+/** @example
+ */
+const grault = 6;
+
+/* c8 ignore next */
+/** @customTag */
+const garply = 7;
+
+// cspell:disable-next-line
+
+/* These ordinary words stay together on the next covered line
+ * These ordinary words stay on the original line
+ */
+waldo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test.each(
+			[
+				{
+					input: '//\u00A0oxlint-disable-next-line no-debugger -- foo bar baz qux quux\ndebugger;\n',
+					output: '/* \u00A0oxlint-disable-next-line no-debugger -- foo bar baz qux quux */\ndebugger;\n',
+					printWidth: 40,
+					space: 'a no-break space',
+					subject: 'a long Oxlint directive',
+				},
+				{
+					input: '//\u00A0oxlint-disable-next-line no-debugger\ndebugger; // foo\n',
+					output: '/* \u00A0oxlint-disable-next-line no-debugger */\ndebugger; // foo\n',
+					space: 'a no-break space',
+					subject: 'an Oxlint next-line directive',
+				},
+				{
+					input: '//\u3000oxlint-disable no-debugger -- foo bar baz\ndebugger;\neval("1");\n',
+					output: '/* \u3000oxlint-disable no-debugger -- foo bar baz */\ndebugger;\neval("1");\n',
+					printWidth: 25,
+					space: 'an ideographic space',
+					subject: 'an Oxlint disable directive',
+				},
+				{
+					input: '//\uFEFFoxlint-disable-next-line no-debugger -- foo bar baz qux quux\ndebugger;\n',
+					output: '// \uFEFFoxlint-disable-next-line no-debugger\n// -- foo bar baz qux quux\ndebugger;\n',
+					printWidth: 40,
+					space: 'a byte order mark',
+					subject: 'an Oxlint next-line directive',
+				},
+				{
+					input: '/*\u0085oxlint-disable-next-line no-debugger */\ndebugger; // foo\n',
+					space: 'a next line character',
+					subject: 'an Oxlint block directive',
+				},
+				{
+					input: '/*\u0085oxlint-disable no-debugger -- foo bar\n * baz qux quux corge grault\n */\ndebugger;\n',
+					printWidth: 40,
+					space: 'a next line character',
+					subject: 'a multiline Oxlint block directive',
+				},
+				{
+					input: '//\uFEFFeslint-disable-next-line no-console -- foo bar baz qux\nconsole.log(1); // quux\n',
+					output: '/* \uFEFFeslint-disable-next-line no-console -- foo bar baz qux */\nconsole.log(1); // quux\n',
+					printWidth: 40,
+					space: 'a byte order mark',
+					subject: 'an ESLint next-line directive',
+				},
+				{
+					input: 'debugger; //\u0085eslint-disable-line no-debugger\n',
+					output: 'debugger; /* \u0085eslint-disable-line no-debugger */\n',
+					space: 'a next line character',
+					subject: 'a trailing `eslint-disable-line` comment',
+				},
+				{
+					input: '//\fprettier-ignore\nconst  foo  =  1; // bar\n',
+					output: '/* \fprettier-ignore */\nconst  foo  =  1; // bar\n',
+					space: 'a form feed',
+					subject: '`prettier-ignore`',
+				},
+				{
+					input: "//\u00A0@ts-expect-error\nconst foo: number = 'bar'; // baz\n",
+					output: '/* \u00A0@ts-expect-error */\nconst foo: number = "bar"; // baz\n',
+					parsers: ['oxc-ts'],
+					space: 'a no-break space',
+					subject: 'a TypeScript suppression',
+					unwrapped:
+						'//\u00A0@ts-expect-error\nconst foo: number = "bar"; // baz\n',
+				},
+				{
+					input: '//\u00A0@ts-nocheck foo bar baz qux\n// quux\nlet foo;\n',
+					output: '//\u00A0@ts-nocheck foo bar baz qux\n//\n// quux\nlet foo;\n',
+					printWidth: 20,
+					space: 'a no-break space',
+					subject: 'a `@ts-nocheck` comment',
+				},
+				{
+					input: 'foo(); //\u00A0@ts-nocheck\n',
+					space: 'a no-break space',
+					subject: 'a trailing `@ts-nocheck` comment',
+				},
+				{
+					input: '//\u00A0v8 ignore next\nfoo(); // bar\n',
+					output: '/* \u00A0v8 ignore next */\nfoo(); // bar\n',
+					space: 'a no-break space',
+					subject: 'a coverage hint',
+				},
+				{
+					input: '//\u00A0#region foo bar baz qux\n// quux\nlet foo;\n',
+					output: '//\u00A0#region foo bar baz qux\n//\n// quux\nlet foo;\n',
+					printWidth: 20,
+					space: 'a no-break space',
+					subject: 'a `#region` comment',
+				},
+				{
+					input: '//\u00A0global foo\nfoo = 1;\n',
+					output: '/* \u00A0global foo */\nfoo = 1;\n',
+					space: 'a no-break space',
+					subject: 'a `global` comment',
+				},
+				{
+					input: '//\u00A0eslint-disable no-console,\n//   no-debugger\nconsole.log(1);\n',
+					space: 'a no-break space',
+					subject: 'an ESLint rule list across lines',
+				},
+				{
+					input: '// foo bar\n//\u00A0ESLINT-DISABLE no-console\n// baz\nconsole.log(1);\n',
+					space: 'a no-break space',
+					subject: 'an uppercase variant of `eslint-disable`',
+				},
+				{
+					input: '// foo\n//\u00A0ESLint-Env node\n// bar\nfoo();\n',
+					space: 'a no-break space',
+					subject: 'a mixed-case variant of `eslint-env`',
+				},
+			].filter(({ parsers = OXC_PARSER_NAMES }) =>
+				parsers.includes(parser)
+			)
+		)(
+			'formats $subject after $space like the built-in parser',
+			async ({
+				input,
+				output: expectedOutput = input,
+				printWidth = 80,
+				unwrapped = input,
+			}) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test('wraps prose without forming directives after Unicode spaces', async () => {
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 30,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+			const input = `// foo bar baz qux \u00A0prettier-ignore quux
+let foo;
+
+// foo
+// bar baz qux quux corge \u0085oxlint-disable
+let bar;
+
+// foo bar baz qux quux corge \u0085c8 ignore next
+let baz;
+
+//\u00A0foo bar baz qux quux corge grault
+let qux;
+`;
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// foo bar baz qux \u00A0prettier-ignore
+// quux
+let foo;
+
+// foo bar baz qux quux corge \u0085oxlint-disable
+let bar;
+
+// foo bar baz qux quux corge
+// \u0085c8 ignore next
+let baz;
+
+// \u00A0foo bar baz qux quux corge
+// grault
+let qux;
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test.each([
+			{ character: '\u2028', separator: 'a line separator' },
+			{ character: '\u2029', separator: 'a paragraph separator' },
+		])(
+			'keeps comments covered by `@ts-expect-error` after $separator',
+			async ({ character }) => {
+				// With a space before `@ts-expect-error`, the marker starts
+				// mid-line and the following comments can move or wrap.
+				const covered = `/* Explains${character}@ts-expect-error */
+const foo = "a"; // Comment
+
+/* Explains${character}@ts-expect-error */
+/*
+ * foo bar baz qux quux corge grault garply
+ */
+const bar = "b";
+`;
+				const input = `${covered}
+/* Explains @ts-expect-error */
+const baz = "c"; // Comment
+
+/* Explains @ts-expect-error */
+/*
+ * foo bar baz qux quux corge grault garply
+ */
+const qux = "d";
+`;
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 30,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(`${covered}
+/* Explains @ts-expect-error */
+// Comment
+const baz = "c";
+
+/* Explains @ts-expect-error */
+/*
+ * foo bar baz qux quux corge
+ * grault garply
+ */
+const qux = "d";
+`);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test('preserves block comments regardless of marker case', async () => {
+			const preserved = `/*
+ * Copyright 2026 foo and contributors, @License MIT
+ */
+foo();
+
+/**
+ * Keeps this banner in the bundle for auditors, @Preserve
+ */
+bar();
+
+/*
+ * The checker can't see that the value is narrowed
+ * @TS-ignore */
+baz();
+
+/* Deno-lint-ignore no-explicit-any for the upstream type
+ */
+quux();
+
+/* C8 ignore next because only Windows hosts run it
+ */
+corge();
+
+/** Istanbul ignore else because only Windows hosts run it
+ */
+grault();
+
+/* V8 ignore nextline because only Windows hosts run it
+ */
+garply();
+`;
+			const input = `${preserved}
+/* PRETTIER-IGNORE
+ */
+const qux   =   1;
+
+/*
+ * ESLint can't flag this ordinary prose, so it still wraps.
+ */
+waldo();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 40,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input.replace('qux   =   1', 'qux = 1'));
+			expect(output).toBe(`${preserved}
+/* PRETTIER-IGNORE
+ */
+const qux = 1;
+
+/*
+ * ESLint can't flag this ordinary
+ * prose, so it still wraps.
+ */
+waldo();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves the comment form of directive case variants', async () => {
+			const kept = `// C8 ignore stop
+// Node:Coverage disable
+// foo Gitleaks:Allow bar baz qux quux corge grault
+// Biome-Ignore lint: foo
+// foo bar baz qux quux corge grault garply
+// V8 ignore next
+// foo bar baz qux quux corge grault garply
+// ESLint-Disable-Next-Line no-console
+// foo bar baz qux quux corge grault garply
+// #Region foo
+// #EndRegion
+// Prettier-Ignore
+const foo = 1;
+
+// Copyright foo bar baz qux quux corge, @License MIT
+bar();
+
+/*
+ * ESLint-Disable no-console because foo bar baz qux quux corge
+ */
+baz();
+
+/// ESLint-Env node, browser foo bar baz qux quux`;
+			const input = `// foo bar baz qux quux corge grault garply
+// ESLint-Disable no-console
+// foo bar baz qux quux corge grault garply
+// Oxlint-Enable no-console
+// ESLint-Env node
+// @JSX h
+// C8 ignore start
+// foo bar baz qux quux corge grault garply
+${kept}
+/// foo bar baz
+qux();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 40,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// foo bar baz qux quux corge grault
+// garply
+// ESLint-Disable no-console
+// foo bar baz qux quux corge grault
+// garply
+// Oxlint-Enable no-console
+// ESLint-Env node
+// @JSX h
+// C8 ignore start
+// foo bar baz qux quux corge grault
+// garply
+${kept}
+// foo bar baz
+qux();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('keeps marked comments trailing regardless of marker case', async () => {
+			const kept = `foo(); // ESLint-Disable-Line no-console
+bar(); // Gitleaks:Allow
+baz(); // foo NoSonar
+qux(); // ESLINT-DISABLE no-console
+quux(); // @TS-Ignore
+corge(); // #Region foo
+grault(); // ESLint-Env node
+garply(); // @Flow
+`;
+			const input = `${kept}waldo(); // a trailing prose comment to move
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 40,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`${kept}// a trailing prose comment to move
+waldo();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves comments below next-line directive case variants', async () => {
+			const kept = `// @TS-Ignore
+// eslint-disable no-console
+foo();
+
+// ESLint-Disable-Next-Line no-alert
+// eslint-disable no-console
+bar();
+
+// ESLint-Disable-Next-Line no-alert
+baz(); // a trailing prose comment
+`;
+			const input = `${kept}
+qux(); // a trailing prose comment
+`;
+			const options = { parser, plugins: [pluginTypeScript] };
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`${kept}
+// a trailing prose comment
+qux();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves continued rule lists for directive case variants', async () => {
+			const input = `// ESLINT-DISABLE no-console,
+// no-alert foo bar baz qux quux corge grault garply
+foo();
+
+bar(); // ESLINT-DISABLE no-console,
+// no-alert foo bar baz qux quux corge grault garply
+baz();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 30,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(input);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('avoids forming directive case variants during reflow', async () => {
+			const joined = `// C8
+// ignore next foo
+bar();
+
+// Istanbul
+// ignore else foo
+baz();
+`;
+			const input = `// foo bar baz quxxx C8 ignore next
+// foo bar baz quxxx Istanbul ignore
+// foo bar baz quxxx V8 ignore next
+// foo bar baz quxx Pragma: allowlist
+foo();
+
+${joined}`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 20,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// foo bar baz quxxx C8
+// ignore next foo
+// bar baz quxxx Istanbul
+// ignore foo bar
+// baz quxxx V8
+// ignore next foo
+// bar baz quxx Pragma:
+// allowlist
+foo();
+
+${joined}`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('reflows prose starting with `Global`, `Exported`, `ESLint`, or `Region`', async () => {
+			const input = `// foo bar baz
+// Global counter foo bar baz qux quux
+// Exported names foo bar baz qux quux
+// ESLint can't see this foo bar baz qux
+// Region names foo bar baz qux quux
+foo(); // Global counter
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 30,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// foo bar baz Global counter
+// foo bar baz qux quux
+// Exported names foo bar baz
+// qux quux ESLint can't see
+// this foo bar baz qux Region
+// names foo bar baz qux quux
+//
+// Global counter
+foo();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+	}
+
+	test('keeps multi-line lint arguments and their explanations together', async () => {
+		const input = `/* cspell:disable-next-line */
+/* oxlint-disable-line no-console,
+ * no-alert,    no-debugger,
+ * semi - The last argument ends here.
+ * The explanation can wrap across several comment lines.
+ */
+foo();
+
+/* cspell:disable-next-line */
+/* eslint-disable-next-line no-console,
+ * no-alert,    no-debugger,
+ * semi -- The last argument ends here.
+ * The explanation can wrap across several comment lines.
+ */
+bar();
+
+/* cspell:disable-next-line */
+/* cspell:ignoreRegExp
+ * The /foo  bar/ pattern in this explanation is on the next line.
+ */
+baz();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(input);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	});
+
+	test('converts exact switch fall-through comments', async () => {
+		const input = `switch (foo) {
+  case 0:
+    bar();
+  /// falls through
+  case 1:
+    bar();
+  // cspell:disable-next-line
+  // falls through
+  //
+  case 2:
+    bar();
+  // falls through
+  //
+  case 3:
+    bar();
+  /// falls
+  // through
+  case 4:
+    bar();
+  // falls
+  /// through
+  case 5:
+    bar();
+  /// Extra details for readers
+  // falls
+  // through
+  case 6:
+    bar();
+  // Ordinary prose can still wrap at the end of a case
+  //
+  // falls
+  // through
+  case 7:
+    bar();
+  // \`\`\`js
+  // falls through
+  case 8: {
+    bar();
+    // falls through
+  }
+  case 9:
+    bar();
+  // falls
+  // through
+  //
+  case 10:
+    bar();
+  // - Extra details for readers
+  //   falls
+  //   through
+  default:
+    baz();
+}
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`switch (foo) {
+  case 0:
+    bar();
+  /// falls through
+  case 1:
+    bar();
+  // cspell:disable-next-line
+  // falls through
+  //
+  case 2:
+    bar();
+  // falls through
+  //
+  case 3:
+    bar();
+  /// falls
+  // through
+  case 4:
+    bar();
+  // falls
+  /// through
+  case 5:
+    bar();
+  /// Extra details for readers
+  // falls
+  // through
+  case 6:
+    bar();
+  // Ordinary prose can still
+  // wrap at the end of a case
+  //
+  // falls
+  // through
+  case 7:
+    bar();
+  // \`\`\`js
+  // falls through
+  case 8: {
+    bar();
+    /* falls through */
+  }
+  case 9:
+    bar();
+  // falls
+  // through
+  case 10:
+    bar();
+  // - Extra details for readers
+  //   falls
+  //   through
+  default:
+    baz();
+}
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('preserves split fall-through comments at switch boundaries', async () => {
+			const input = `switch (foo) {
+  case 0:
+    bar();
+  // falls
+  // through
+  //
+  case 1: // Comment 1
+    bar();
+  // falls  through
+  case 2: // Comment 2
+    bar();
+  // Execution falls
+  // through
+  case 3: // Comment 3
+    bar();
+  // falls through
+  case 4: // Comment 4
+    bar();
+  // The value goes
+  // through the step
+  case 5: // Comment 5
+    bar();
+  /**
+   * falls
+   * through
+   */
+  default: // Comment 6
+    baz();
+}
+
+switch (qux) {
+  case 0: {
+    bar();
+    // falls
+    // through
+  } // Comment 7
+  case 1: {
+    bar();
+    // falls through
+    //
+    //
+  } // Comment 8
+  default:
+    baz();
+}
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 40,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`switch (foo) {
+  case 0:
+    bar();
+  // falls
+  // through
+  case 1: // Comment 1
+    bar();
+  // falls  through
+  case 2: // Comment 2
+    bar();
+  // Execution falls
+  // through
+  case 3: // Comment 3
+    bar();
+  /* falls through */
+  case 4: // Comment 4
+    bar();
+  // The value goes through the step
+  //
+  // Comment 5
+  case 5:
+    bar();
+  /**
+   * falls
+   * through
+   */
+  default: // Comment 6
+    baz();
+}
+
+switch (qux) {
+  case 0: {
+    bar();
+    // falls
+    // through
+  } // Comment 7
+  case 1: {
+    bar();
+    // falls through
+    //
+  } // Comment 8
+  default:
+    baz();
+}
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('keeps switch comments in place when reflow would expose a fall-through marker', async () => {
+			const input = `switch (foo) {
+  case 0:
+    bar();
+  // The code falls through
+  // to the next case
+  default: // Comment 1
+    baz();
+}
+
+switch (qux) {
+  case 0: {
+    bar();
+    // The code falls through
+    // to the next case
+  } // Comment 2
+  default:
+    baz();
+}
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 80,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+			const narrowOptions = { ...options, printWidth: 22 };
+			const narrowReferenceOptions = {
+				...referenceOptions,
+				printWidth: 22,
+			};
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(format(input, options)).resolves.toBe(input);
+			await expect(format(input, referenceOptions)).resolves.toBe(input);
+
+			const output = await format(input, narrowOptions);
+
+			expect(output).toBe(`switch (foo) {
+  case 0:
+    bar();
+  // The code falls
+  // through to the
+  // next case
+  //
+  // Comment 1
+  default:
+    baz();
+}
+
+switch (qux) {
+  case 0: {
+    bar();
+    // The code falls
+    // through to the
+    // next case
+    //
+    // Comment 2
+  }
+  default:
+    baz();
+}
+`);
+			await expect(format(output, narrowOptions)).resolves.toBe(output);
+			await expect(format(input, narrowReferenceOptions)).resolves.toBe(
+				output
+			);
+			await expect(format(output, narrowReferenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('moves switch boundary notes when the preceding fall-through phrase moves away', async () => {
+			const input = `switch (foo) {
+  case 0:
+    bar(); // falls through
+  //
+  case 1: // Comment 1
+    bar(); // falls  through
+  case 2: // Comment 2
+    bar(); // falls through
+  default: // Comment 3
+    baz();
+}
+
+switch (qux) {
+  case 0: {
+    bar(); // falls through
+    //
+  } // Comment 4
+  case 1: {
+    bar(); // falls  through
+  } // Comment 5
+  case 2: {
+    bar(); // falls through
+  } // Comment 6
+  default:
+    baz();
+}
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 80,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'full-line' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, {
+					...referenceOptions,
+					tsCommentWrap: 'full-line',
+				})
+			).resolves.toBe(input);
+			expect(output).toBe(`switch (foo) {
+  case 0:
+    // falls through
+    bar();
+  // Comment 1
+  case 1:
+    // falls through
+    bar();
+  // Comment 2
+  case 2:
+    bar(); /* falls through */
+  default: // Comment 3
+    baz();
+}
+
+switch (qux) {
+  case 0: {
+    // falls through
+    bar();
+    // Comment 4
+  }
+  case 1: {
+    // falls through
+    bar();
+    // Comment 5
+  }
+  case 2: {
+    bar(); /* falls through */
+  } // Comment 6
+  default:
+    baz();
+}
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('converts directives Prettier prints inside a switch clause block', async () => {
+			const input = `switch (foo) {
+  // eslint-disable-next-line no-console
+  case 1: // c8 ignore next
+  {
+    bar();
+  }
+  // eslint-disable-next-line no-console
+  case 2: // c8 ignore next
+    bar();
+  // eslint-disable-next-line no-console
+  default: // eslint-disable no-alert
+  {
+    baz();
+  }
+}
+`;
+			const expectedUnwrapped = `switch (foo) {
+  // eslint-disable-next-line no-console
+  case 1: { // c8 ignore next
+    bar();
+  }
+  // eslint-disable-next-line no-console
+  case 2: // c8 ignore next
+    bar();
+  // eslint-disable-next-line no-console
+  default: {
+    // eslint-disable no-alert
+    baz();
+  }
+}
+`;
+			const options = { parser, plugins: [pluginTypeScript] };
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(expectedUnwrapped);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(expectedUnwrapped);
+			expect(output).toBe(`switch (foo) {
+  /* eslint-disable-next-line no-console */
+  case 1: {
+    /* c8 ignore next */
+    bar();
+  }
+  /* eslint-disable-next-line no-console */
+  case 2: // c8 ignore next
+    bar();
+  /* eslint-disable-next-line no-console */
+  default: {
+    /* eslint-disable no-alert */
+    baz();
+  }
+}
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'full-line' })
+			).resolves.toBe(output);
+			await expect(
+				format(output, { ...options, tsCommentWrap: 'full-line' })
+			).resolves.toBe(output);
+			await expect(
+				format(input, {
+					...referenceOptions,
+					tsCommentWrap: 'full-line',
+				})
+			).resolves.toBe(output);
+			await expect(
+				format(output, {
+					...referenceOptions,
+					tsCommentWrap: 'full-line',
+				})
+			).resolves.toBe(output);
+		});
+
+		test.each([
+			{
+				input: `switch (foo) {
+  default: // c8 ignore next
+  {
+    bar();
+  }
+}
+`,
+				output: `switch (foo) {
+  default: {
+    /* c8 ignore next */
+    bar();
+  }
+}
+`,
+				subject: 'a coverage hint',
+				unwrapped: `switch (foo) {
+  default: {
+    // c8 ignore next
+    bar();
+  }
+}
+`,
+			},
+			{
+				input: `switch (foo) {
+  default: // trailing words that are fairly long here
+  {
+    bar();
+  }
+}
+baz(); // c8 ignore next
+`,
+				output: `switch (foo) {
+  default: {
+    // trailing words that are fairly
+    // long here
+    bar();
+  }
+}
+baz(); /* c8 ignore next */
+`,
+				subject: 'ordinary prose',
+				unwrapped: `switch (foo) {
+  default: {
+    // trailing words that are fairly long here
+    bar();
+  }
+}
+baz(); // c8 ignore next
+`,
+			},
+		])(
+			'formats $subject inside a switch block after Prettier relocates it',
+			async ({ input, output: expectedOutput, unwrapped }) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 40,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+	}
+
+	test('keeps fall-through conversion stable around empty comments', async () => {
+		const input = `switch (foo) {
+  case 0:
+    bar();
+  // A note
+  //
+  // falls through
+  case 1:
+    bar();
+  // cspell:disable-next-line
+  //
+  // falls through
+  case 2:
+    bar();
+  /* cspell:disable-next-line */
+  //
+  // falls through
+  default:
+    baz();
+}
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+		const nativeOptions: Options = { ...options, tsCommentWrap: 'none' };
+		const withExistingBlocks = input.replaceAll(
+			'  // falls through',
+			'  /* falls through */'
+		);
+
+		const output = await format(input, options);
+
+		await expect(format(input, nativeOptions)).resolves.toBe(input);
+		await expect(format(withExistingBlocks, nativeOptions)).resolves.toBe(
+			withExistingBlocks
+		);
+		expect(output).toBe(`switch (foo) {
+  case 0:
+    bar();
+  // A note
+  /* falls through */
+  case 1:
+    bar();
+  // cspell:disable-next-line
+  //
+  /* falls through */
+  case 2:
+    bar();
+  /* cspell:disable-next-line */
+  //
+  /* falls through */
+  default:
+    baz();
+}
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(withExistingBlocks, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	});
+
+	test('preserves fall-through recognition in line comments that stay on their own lines', async () => {
+		const input = `switch (foo) {
+  case 0:
+    bar();
+  // @ts-expect-error -- foo
+  // falls
+  // through
+  case 1:
+    bar();
+  /// Execution intentionally falls through to the next case here
+  case 2:
+    bar();
+  // @ts-expect-error -- foo
+  // Execution falls through so the next case can run
+  case 3:
+    bar();
+  // foo */ falls
+  // through
+  case 4: {
+    bar();
+    // falls
+    // through
+  }
+  default:
+    baz();
+}
+
+/// Execution intentionally falls through to the next case here
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
 		const output = await format(input, options);
 
 		await expect(
 			format(input, { ...options, tsCommentWrap: 'none' })
 		).resolves.toBe(input);
 		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
 		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
+		expect(output).toBe(`switch (foo) {
+  case 0:
+    bar();
+  /* @ts-expect-error -- foo */
+  // falls
+  // through
+  case 1:
+    bar();
+  /// Execution intentionally falls through to the next case here
+  case 2:
+    bar();
+  /* @ts-expect-error -- foo */
+  // Execution falls through so the next case can run
+  case 3:
+    bar();
+  // foo */ falls
+  // through
+  case 4: {
+    bar();
+    // falls
+    // through
+  }
+  default:
+    baz();
+}
 
-test('adds an empty line after a shebang', async () => {
+// Execution intentionally falls through
+// to the next case here
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('keeps the empty comment masking a fall-through marker after a suppression', async () => {
+			const input = `switch (foo) {
+  case 0:
+    bar();
+  // @ts-expect-error -- foo
+  // falls through
+  //
+  default:
+    baz();
+}
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`switch (foo) {
+  case 0:
+    bar();
+  /* @ts-expect-error -- foo */
+  // falls through
+  //
+  default:
+    baz();
+}
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+	}
+
+	test('preserves fall-through recognition in block comments at switch boundaries', async () => {
+		const input = `switch (foo) {
+  /**
+   * foo
+   * falls
+   * through
+   */
+  case 0:
+    bar();
+  /* foo bar
+   * falls
+   * through */
+  case 1:
+    bar();
+  /**
+   * falls
+   * through
+   */
+  case 2:
+    bar();
+  /*
+   * Execution intentionally falls through to the next case here
+   */
+  case 3: {
+    bar();
+    /* falls through
+     */
+  }
+  case 4: {
+    bar();
+    /* \u0085falls through
+     */
+  }
+  case 5: {
+    bar();
+    /* falls through\u0085
+     */
+  }
+  default: {
+    baz();
+    /**
+     * foo
+     * falls
+     * through
+     */
+  }
+}
+
+/**
+ * foo bar baz
+ * falls
+ * through
+ */
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 36 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			input
+				.replace(
+					'   * foo\n   * falls\n   * through',
+					'   * foo falls through'
+				)
+				.replace(
+					'     * foo\n     * falls\n     * through',
+					'     * foo falls through'
+				)
+				.replace(
+					' * foo bar baz\n * falls\n * through',
+					' * foo bar baz falls through'
+				)
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test.each([
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream.\n  // no default\n}\n',
+				subject: 'apart from prose above it',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n  // All other values are handled upstream.\n}\n',
+				subject: 'apart from prose below it',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream.\n  // No Default\n}\n',
+				subject: 'in mixed case apart from prose',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream, so this switch only needs its first case.\n  // no default\n}\n',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream, so this switch only needs its first\n  // case.\n  // no default\n}\n',
+				subject: 'apart from wrapping prose',
+			},
+			{
+				input: '// Explains the call below.\n// no default\nbar();\n',
+				subject: 'apart from prose outside a switch',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar(); // no default\n}\n',
+				subject: 'after its code',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+				subject: 'last before a closing brace with a trailing comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default */\n} // baz\n',
+				subject:
+					'as a block comment last before a closing brace with a trailing comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   no default\n  */\n} // baz\n',
+				subject:
+					'as a multi-line block comment last before a closing brace with a trailing comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default\n   */\n} // baz\n',
+				subject:
+					'as a block comment with text after its opener last before a closing brace with a trailing comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar(); // no default\n} // baz\n',
+				subject:
+					'after code last before a closing brace with a trailing comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n\n} // baz\n',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+				subject:
+					'across a blank line last before a closing brace with a trailing comment',
+				unwrapped:
+					'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+			},
+		])(
+			'keeps ESLint’s `no default` comment $subject',
+			async ({
+				input,
+				output: expectedOutput = input,
+				unwrapped = input,
+			}) => {
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each([
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream.\n  // no defaults\n}\n',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream. no defaults\n}\n',
+				subject: 'joins prose above it',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar(); // no default here\n}\n',
+				output: 'switch (foo) {\n  case 1:\n    // no default here\n    bar();\n}\n',
+				subject: 'moves above its code',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  // no defaults\n} // baz\n',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  // no defaults\n  //\n  // baz\n}\n',
+				subject:
+					'lets a closing brace’s trailing comment move below it',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no defaults\n   */\n} // baz\n',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   * no defaults\n   */\n  // baz\n}\n',
+				subject:
+					'reflows as a block comment and lets a closing brace’s trailing comment move below it',
+			},
+		])(
+			'formats a `no default` look-alike that $subject',
+			async ({ input, output: expectedOutput }) => {
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each([
+			{
+				input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n    break;\n}\n',
+				subject: 'in grouped labels',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  case 1:\n  case 2: // bar\n    baz();\n    break;\n}\n',
+				subject: 'on the last of three grouped labels',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n  case 2:\n    baz();\n    break;\n}\n',
+				subject: 'on the middle of three grouped labels',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  default: // bar\n    baz();\n}\n',
+				subject: 'on `default`',
+			},
+			{
+				input: 'switch (foo) {\n  case a ? b : c:\n  case 1: // bar\n    baz();\n}\n',
+				subject: 'after a conditional label',
+			},
+			{
+				input: 'switch (foo) {\n  case 0: /* bar */\n  case 1: // baz\n    qux();\n}\n',
+				subject: 'after a block comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n    // bar\n  case 1: // baz\n    qux();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n  // bar\n  case 1: // baz\n    qux();\n}\n',
+				subject: 'after a line comment',
+				unwrapped:
+					'switch (foo) {\n  case 0:\n  // bar\n  case 1: // baz\n    qux();\n}\n',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n\n  case 1: // bar\n    baz();\n}\n',
+				subject: 'after a blank line',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  case 1: // bar baz qux quux corge\n    grault();\n}\n',
+				printWidth: 20,
+				subject: 'past the print width',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  /* bar */ case 1: // baz\n    qux();\n}\n',
+				subject: 'behind an inline block comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 0: // bar\n  /* baz */ case 1: // qux\n    quux();\n}\n',
+				output: 'switch (foo) {\n  // bar\n  case 0:\n  /* baz */ case 1: // qux\n    quux();\n}\n',
+				subject: 'behind an inline block comment below a moved comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  /* bar */ default: // baz\n    qux();\n}\n',
+				subject: 'on `default` behind an inline block comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n\u00A0 case 1: // bar\n    baz();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n}\n',
+				subject: 'indented with a no-break space',
+				unwrapped:
+					'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n}\n',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n\u00A0 default: // bar\n    baz();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n  default: // bar\n    baz();\n}\n',
+				subject: 'on `default` indented with a no-break space',
+				unwrapped:
+					'switch (foo) {\n  case 0:\n  default: // bar\n    baz();\n}\n',
+			},
+		])(
+			'keeps comments on labels after empty clauses $subject',
+			async ({
+				input,
+				output: expectedOutput = input,
+				printWidth = 80,
+				unwrapped = input,
+			}) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each([
+			{
+				input: 'switch (foo) {\n  case 0:\n  case 1: // falls through\n  case 2:\n    bar();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n  case 1: /* falls through */\n  case 2:\n    bar();\n}\n',
+				subject: 'with a fall-through comment on an empty clause',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  // falls through\n  case 1: // bar\n    baz();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n  /* falls through */\n  case 1: // bar\n    baz();\n}\n',
+				subject: 'after a fall-through comment on its own line',
+			},
+			{
+				input: 'switch (foo) {\n  case 0: // falls through\n  case 1: // bar\n    baz();\n}\n',
+				output: 'switch (foo) {\n  case 0: /* falls through */\n  case 1: // bar\n    baz();\n}\n',
+				subject: 'after a trailing fall-through comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n    bar(); // falls through\n  case 1:\n  case 2: // baz\n    qux();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n    bar(); /* falls through */\n  case 1:\n  case 2: // baz\n    qux();\n}\n',
+				subject: 'below a clause that falls through',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz(); // falls through\n  case 2:\n    qux();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz(); /* falls through */\n  case 2:\n    qux();\n}\n',
+				subject: 'above a clause that falls through',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n  // no default\n}\n',
+				output: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n  // no default\n}\n',
+				subject: 'before a `no default` comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n  /* bar */ case 1: // baz\n    qux();\n  // no default\n}\n',
+				output: 'switch (foo) {\n  case 0:\n  /* bar */ case 1: // baz\n    qux();\n  // no default\n}\n',
+				subject:
+					'behind an inline block comment before a `no default` comment',
+			},
+		])(
+			'formats switch comments around empty clauses $subject',
+			async ({ input, output: expectedOutput }) => {
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each([
+			{
+				input: 'switch (foo) {\n  case 0:\n    bar();\n    break;\n  case 1: // baz\n    qux();\n    break;\n}\n',
+				output: 'switch (foo) {\n  case 0:\n    bar();\n    break;\n  // baz\n  case 1:\n    qux();\n    break;\n}\n',
+				subject: 'after a clause with statements',
+			},
+			{
+				input: 'switch (foo) {\n  case 0: {}\n  case 1: // bar\n    baz();\n}\n',
+				output: 'switch (foo) {\n  case 0: {\n  }\n  // bar\n  case 1:\n    baz();\n}\n',
+				subject: 'after a clause with an empty block',
+				unwrapped:
+					'switch (foo) {\n  case 0: {\n  }\n  case 1: // bar\n    baz();\n}\n',
+			},
+			{
+				input: 'switch (foo) {\n  case 0: // bar\n    baz();\n}\n',
+				output: 'switch (foo) {\n  // bar\n  case 0:\n    baz();\n}\n',
+				subject: 'that start a switch',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n    switch (bar) {\n      case 1: // baz\n        qux();\n    }\n}\n',
+				output: 'switch (foo) {\n  case 0:\n    switch (bar) {\n      // baz\n      case 1:\n        qux();\n    }\n}\n',
+				subject: 'that start a nested switch',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n    bar();\n  /* baz */ case 1: // qux\n    quux();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n    bar();\n  // qux\n  /* baz */ case 1:\n    quux();\n}\n',
+				subject: 'after a call and an inline block comment',
+			},
+			{
+				input: 'switch (foo) {\n  case 0:\n    bar();\n\u00A0 case 1: // baz\n    qux();\n}\n',
+				output: 'switch (foo) {\n  case 0:\n    bar();\n  // baz\n  case 1:\n    qux();\n}\n',
+				subject: 'with no-break indentation after a call',
+				unwrapped:
+					'switch (foo) {\n  case 0:\n    bar();\n  case 1: // baz\n    qux();\n}\n',
+			},
+			{
+				input: 'switch (foo) {\n  /* bar */ case 0: // baz\n    qux();\n}\n',
+				output: 'switch (foo) {\n  // baz\n  /* bar */ case 0:\n    qux();\n}\n',
+				subject: 'behind a block comment at a switch start',
+			},
+		])(
+			'moves comments above labels $subject',
+			async ({ input, output: expectedOutput, unwrapped = input }) => {
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each(
+			[
+				{
+					input: [
+						'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n',
+						' case 1: // baz\n    qux();\n}\n',
+					],
+					output: 'switch (foo) {\n  case 0:\n    bar();\n  /* falls through */\n  case 1: // baz\n    qux();\n}\n',
+					subject: 'a label after a fall-through comment',
+					unwrapped:
+						'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n  case 1: // baz\n    qux();\n}\n',
+				},
+				{
+					input: [
+						'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n',
+						' } // baz\n  default:\n    qux();\n}\n',
+					],
+					output: 'switch (foo) {\n  case 0: {\n    bar();\n    /* falls through */\n  } // baz\n  default:\n    qux();\n}\n',
+					subject: 'a block’s `}` after `falls through`',
+					unwrapped:
+						'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
+				},
+				{
+					input: [
+						'switch (foo) {\n  case 0:\n    bar();\n',
+						' case 1: // The code falls through\n    baz();\n}\n',
+					],
+					output: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // The code falls through\n    baz();\n}\n',
+					printWidth: 20,
+					subject: 'a label with `The code falls through`',
+				},
+				{
+					input: [
+						'switch (foo) {\n  case 0:\n    bar();\n',
+						' case 1: // falls   through\n    baz();\n}\n',
+					],
+					output: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // falls   through\n    baz();\n}\n',
+					subject: 'a label where reflow would form a marker',
+				},
+				{
+					input: [
+						'switch (foo) {\n  case 1:\n    bar();\n  // no default\n',
+						'} // baz\n',
+					],
+					output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+					subject: 'a switch’s `}` after `no default`',
+				},
+			].flatMap((example) =>
+				[
+					{ character: '\t', space: 'a tab' },
+					{ character: ' ', space: 'a space' },
+					{ character: '\u00A0', space: 'a no-break space' },
+					{ character: '\u3000', space: 'an ideographic space' },
+					{
+						character: '\uFEFF',
+						space: 'a zero-width no-break space',
+					},
+				].map(({ character, space }) => ({
+					...example,
+					input: example.input.join(character),
+					space,
+				}))
+			)
+		)(
+			'keeps trailing comments when $space precedes $subject',
+			async ({
+				input,
+				output: expectedOutput,
+				printWidth = 80,
+				unwrapped = expectedOutput,
+			}) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each(
+			[
+				{
+					input: [
+						'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n',
+						'case 1: // baz\n    qux();\n    break;\n}\n',
+					],
+					output: 'switch (foo) {\n  case 0:\n    bar();\n  /* falls through */\n\n  case 1: // baz\n    qux();\n    break;\n}\n',
+					subject: 'a label after a fall-through comment',
+					unwrapped:
+						'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n\n  case 1: // baz\n    qux();\n    break;\n}\n',
+				},
+				{
+					input: [
+						'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n',
+						'} // baz\n  default:\n    qux();\n}\n',
+					],
+					output: 'switch (foo) {\n  case 0: {\n    bar();\n    /* falls through */\n  } // baz\n  default:\n    qux();\n}\n',
+					subject: 'a block’s `}` after `falls through`',
+					unwrapped:
+						'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
+				},
+				{
+					input: [
+						'switch (foo) {\n  case 0:\n    bar();\n',
+						'case 1: // The code falls through\n    baz();\n}\n',
+					],
+					output: 'switch (foo) {\n  case 0:\n    bar();\n\n  case 1: // The code falls through\n    baz();\n}\n',
+					printWidth: 20,
+					subject: 'a label with `The code falls through`',
+				},
+				{
+					input: [
+						'switch (foo) {\n  case 0:\n    bar();\n',
+						'case 1: // falls   through\n    baz();\n}\n',
+					],
+					output: 'switch (foo) {\n  case 0:\n    bar();\n\n  case 1: // falls   through\n    baz();\n}\n',
+					subject: 'a label where reflow would form a marker',
+				},
+				{
+					input: [
+						'switch (foo) {\n  case 0:\n',
+						'case 1: // baz\n    qux();\n}\n',
+					],
+					output: 'switch (foo) {\n  case 0:\n\n  case 1: // baz\n    qux();\n}\n',
+					subject: 'a label after an empty clause',
+				},
+				{
+					input: [
+						'switch (foo) {\n  case 1:\n    bar();\n  // no default\n',
+						'} // baz\n',
+					],
+					output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
+					subject: 'a switch’s `}` after `no default`',
+				},
+			].flatMap((example) =>
+				[
+					{ break: 'a line separator', character: '\u2028' },
+					{ break: 'a paragraph separator', character: '\u2029' },
+				].map(({ break: lineBreak, character }) => ({
+					...example,
+					break: lineBreak,
+					input: example.input.join(character),
+				}))
+			)
+		)(
+			'keeps trailing comments when $break precedes $subject',
+			async ({
+				input,
+				output: expectedOutput,
+				printWidth = 80,
+				unwrapped = expectedOutput,
+			}) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each(
+			[
+				{
+					behavior: 'moves a trailing comment',
+					input: ['foo(`bar', 'baz`, qux); // Comment\n'],
+					output: ['// Comment\nfoo(`bar', 'baz`, qux);\n'],
+					place: 'above an entire LF-delimited line',
+					unwrapped: ['foo(`bar', 'baz`, qux); // Comment\n'],
+				},
+				{
+					behavior: 'converts a trailing directive in place',
+					input: [
+						'foo(`bar',
+						'baz`, qux); // eslint-disable-line no-undef\n',
+					],
+					output: [
+						'foo(`bar',
+						'baz`, qux); /* eslint-disable-line no-undef */\n',
+					],
+					place: 'on an LF-delimited line',
+					unwrapped: [
+						'foo(`bar',
+						'baz`, qux); // eslint-disable-line no-undef\n',
+					],
+				},
+				{
+					behavior: 'keeps a covered comment trailing',
+					input: [
+						'// eslint-disable-next-line no-undef\nfoo(`bar',
+						'baz`, qux); // Comment\n',
+					],
+					output: [
+						'/* eslint-disable-next-line no-undef */\nfoo(`bar',
+						'baz`, qux); // Comment\n',
+					],
+					place: 'on an LF-delimited line',
+					unwrapped: [
+						'// eslint-disable-next-line no-undef\nfoo(`bar',
+						'baz`, qux); // Comment\n',
+					],
+				},
+				{
+					behavior: 'keeps a trailing directive as `//`',
+					input: [
+						'// prettier-ignore\nfoo(bar,',
+						'baz); // eslint-disable-line no-undef\nqux();\n',
+					],
+					output: [
+						'/* prettier-ignore */\nfoo(bar,',
+						'baz); // eslint-disable-line no-undef\nqux();\n',
+					],
+					place: 'on an ignored LF-delimited line',
+					unwrapped: [
+						'// prettier-ignore\nfoo(bar,',
+						'baz); // eslint-disable-line no-undef\nqux();\n',
+					],
+				},
+			].flatMap((example) =>
+				[
+					{ character: '\u2028', separator: 'a line separator' },
+					{ character: '\u2029', separator: 'a paragraph separator' },
+				].map(({ character, separator }) => ({
+					...example,
+					input: example.input.join(character),
+					output: example.output.join(character),
+					separator,
+					unwrapped: example.unwrapped.join(character),
+				}))
+			)
+		)(
+			'$behavior $place containing $separator',
+			async ({ input, output: expectedOutput, unwrapped }) => {
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		// Each case formats as it would with a space in place of the separator.
+		test.each(
+			[
+				{
+					input: [
+						'/* pragma: allowlist nextline secret',
+						'x */\nconst foo = "a"; // Comment\n\n// foo bar baz qux quux corge grault\nbar();\n',
+					],
+					output: [
+						'/* pragma: allowlist nextline secret',
+						'x */\nconst foo = "a"; // Comment\n\n// foo bar baz qux quux corge\n// grault\nbar();\n',
+					],
+					subject:
+						'keeps the trailing comment below a detect-secrets directive in place',
+				},
+				{
+					input: [
+						'/*\n * foo bar baz qux quux corge grault\n * /* pragma: allowlist secret',
+						'x */\nconst foo = "a";\n\n// foo bar baz qux quux corge grault\nbar();\n',
+					],
+					output: [
+						'/*\n * foo bar baz qux quux corge grault\n * /* pragma: allowlist secret',
+						'x */\nconst foo = "a";\n\n// foo bar baz qux quux corge\n// grault\nbar();\n',
+					],
+					subject:
+						'preserves the block comment containing a detect-secrets directive',
+				},
+				{
+					input: [
+						'/**\n * ```js',
+						'`x`\n * foo   bar baz qux quux corge grault\n * ```\n */\nfoo();\n',
+					],
+					output: [
+						'/**\n * ```js',
+						'`x` foo bar baz qux\n * quux corge grault\n * ```\n */\nfoo();\n',
+					],
+					subject: 'wraps prose below an invalid backtick fence',
+				},
+				{
+					input: [
+						'/**\n * [a\\',
+						'b]: https://example.com/c\n * foo bar baz qux quux corge grault\n */\nfoo();\n',
+					],
+					output: [
+						'/**\n * [a\\',
+						'b]: https://example.com/c\n * foo bar baz qux quux corge\n * grault\n */\nfoo();\n',
+					],
+					subject: 'keeps the link reference definition on one line',
+				},
+				{
+					input: [
+						'/**\n * > ```js',
+						'`x\n * foo` bar baz qux quux corge grault garply\n */\nfoo();\n\n// foo bar baz qux quux corge grault\nbar();\n',
+					],
+					output: [
+						'/**\n * > ```js',
+						'`x\n * foo` bar baz qux quux corge grault garply\n */\nfoo();\n\n// foo bar baz qux quux corge\n// grault\nbar();\n',
+					],
+					subject: 'preserves the continuation of a block quote',
+				},
+			].flatMap((example) =>
+				[
+					{ character: '\u2028', separator: 'a line separator' },
+					{ character: '\u2029', separator: 'a paragraph separator' },
+				].map(({ character, separator }) => ({
+					...example,
+					input: example.input.join(character),
+					output: example.output.join(character),
+					separator,
+				}))
+			)
+		)(
+			'$subject when the line contains $separator',
+			async ({ input, output: expectedOutput }) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 30,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+	}
+
+	test('preserves Deno lint directives in raw block comments and wraps inactive mentions', async () => {
+		const input = `/* deno-lint-ignore no-explicit-any
+ * foo   bar
+ */
+foo(  );
+
+/*
+ * deno-lint-ignore no-explicit-any
+ * baz   qux
+ */
+baz(  );
+`;
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`/* deno-lint-ignore no-explicit-any
+ * foo   bar
+ */
+foo();
+
+/*
+ * deno-lint-ignore no-explicit-any baz qux
+ */
+baz();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('preserves SonarJS markers on block comment openers', async () => {
+		const input = `const foo=1;
+
+/* NOSONAR TODO foo bar baz qux quux corge
+ * grault   garply waldo fred
+ */
+foo(  );
+
+/** nOsOnAr TODO foo bar baz qux quux corge
+ * plugh   xyzzy
+ */
+bar(  );
+
+/**
+ * NOSONAR is a named marker in prose
+ * thud   foo
+ */
+baz(  );
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`const foo = 1;
+
+/* NOSONAR TODO foo bar baz qux quux corge
+ * grault   garply waldo fred
+ */
+foo();
+
+/** nOsOnAr TODO foo bar baz qux quux corge
+ * plugh   xyzzy
+ */
+bar();
+
+/**
+ * NOSONAR is a named
+ * marker in prose thud
+ * foo
+ */
+baz();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps Semgrep markers next to the lines they suppress', async () => {
+		const input = `/*
+ * foo   bar baz qux quux corge
+ * nosemgrep: local.demo, local.foo */
+foo(  );
+
+/**
+ * grault   garply
+ *
+ * NOSEM */
+bar(  );
+
+/*
+ * nosemgrep: local.demo
+ * several words before TODO and several words after it
+ * waldo   fred
+ * TODO several interesting words nosemgrep
+ * plugh   xyzzy
+ */
+baz(  );
+
+/**
+ * nosemgrep: local.demo
+ * @returns several words before TODO and several words after it
+ */
+qux(  );
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`/*
+ * foo   bar baz qux quux corge
+ * nosemgrep: local.demo, local.foo */
+foo();
+
+/**
+ * grault   garply
+ *
+ * NOSEM */
+bar();
+
+/*
+ * nosemgrep: local.demo
+ * several words before TODO and several words after it
+ * waldo fred
+ * TODO several interesting words nosemgrep
+ * plugh xyzzy
+ */
+baz();
+
+/**
+ * nosemgrep: local.demo
+ * @returns several words before TODO and several words after it
+ */
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps a Semgrep marker immediately before the code it covers', async () => {
+		const input =
+			'// foo   bar\n// baz\n// NoSeM: local.demo\nfoo(  ); // qux\n\n// NOSEMGREP: local.foo\nbar(  ); // quux\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			'// foo bar baz\n// NoSeM: local.demo\nfoo(); // qux\n\n// NOSEMGREP: local.foo\nbar(); // quux\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps Semgrep markers with the comment text they cover', async () => {
+		const input = `// NoSeMgReP: local.demo
+// foo bar baz qux quux corge TODO
+// grault   garply
+// waldo
+foo(  );
+
+// TODO sample with long prose mentioning a basic detail nosemgrep
+// fred   plugh
+bar(  ); // baz NOSEM
+// xyzzy   thud
+// foo
+baz(  );
+
+// qux\tNOSEM: local.demo
+// quux
+qux(  );
+
+// NoSeM: local.demo
+// eslint-disable-next-line foo
+quux(  );
+
+// NOSEM
+//
+corge(  );
+
+/*
+ * foo   bar
+ * NOSEM */
+// qux quux corge grault garply TODO
+// waldo   fred
+grault(  );
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 24 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`// NoSeMgReP: local.demo
+// foo bar baz qux quux corge TODO
+// grault garply waldo
+foo();
+
+// TODO sample with long prose mentioning a basic detail nosemgrep
+// fred plugh
+bar(); // baz NOSEM
+// xyzzy thud foo
+baz();
+
+// qux\tNOSEM: local.demo
+// quux
+qux();
+
+// NoSeM: local.demo
+// eslint-disable-next-line foo
+quux();
+
+// NOSEM
+//
+corge();
+
+/*
+ * foo   bar
+ * NOSEM */
+// qux quux corge grault garply TODO
+// waldo fred
+grault();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps SonarJS markers on the source lines they suppress', async () => {
+		const input = `const foo=1;
+// NoSoNaRReason
+// TODO   foo
+// bar
+foo(  );
+
+// NOSONAR foo bar baz qux quux corge TODO
+// grault   garply
+bar(  ); //* NoSoNaR
+baz(  ); /// NoSoNaR
+
+// foo bar baz qux NoSoNaR examples
+// quux   corge
+qux(  );
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 24 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`const foo = 1;
+// NoSoNaRReason
+// TODO foo bar
+foo();
+
+// NOSONAR foo bar baz qux quux corge TODO
+// grault garply
+bar(); //* NoSoNaR
+baz(); /// NoSoNaR
+
+// foo bar baz qux NoSoNaR
+// examples quux corge
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('rewraps prose mentioning `prettier-ignore` at a different width', async () => {
+		const input = `/**
+ * prettier-ignore foo bar baz qux
+ */
+const  foo= [1,2];
+
+/* prettier-ignore */
+bar(  );
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
+		const narrowOptions = { ...options, printWidth: 20 };
+
+		const narrowOutput = await format(input, narrowOptions);
+
+		expect(narrowOutput).toBe(`/**
+ * prettier-ignore
+ * foo bar baz qux
+ */
+const foo = [1, 2];
+
+/* prettier-ignore */
+bar(  );
+`);
+		await expect(format(narrowOutput, narrowOptions)).resolves.toBe(
+			narrowOutput
+		);
+
+		const wideOutput = await format(input, options);
+
+		expect(wideOutput).toBe(`/**
+ * prettier-ignore foo bar baz qux
+ */
+const foo = [1, 2];
+
+/* prettier-ignore */
+bar(  );
+`);
+		await expect(format(wideOutput, options)).resolves.toBe(wideOutput);
+		await expect(format(narrowOutput, options)).resolves.toBe(wideOutput);
+	});
+
+	test('wraps list continuations without creating directives', async () => {
+		const input = `// - foo cspell:disable-line
+//   c8
+//   ignore next
+foo();
+
+// - foo cspell:disable-line
+//   eslint
+//   no-console: off
+bar();
+
+// - foo cspell:disable-line
+//   foo   bar
+//   baz qux quux corge grault
+baz();
+
+// - foo cspell:disable-line
+//   foo   bar
+// eslint
+//   qux   quux
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// - foo cspell:disable-line
+//   c8
+//   ignore next
+foo();
+
+// - foo cspell:disable-line
+//   eslint
+//   no-console: off
+bar();
+
+// - foo cspell:disable-line
+//   foo bar baz qux quux corge
+//   grault
+baz();
+
+// - foo cspell:disable-line
+//   foo bar
+// eslint
+//   qux   quux
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('keeps code spans with matching backtick runs on one line', async () => {
+			const input =
+				'// foo bar baz qux ``quux `corge`  grault ```garply``` `` waldo fred plugh xyzzy thud\nfoo();\n';
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 25,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+			const referenceOutput = await format(input, referenceOptions);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(
+				'// foo bar baz qux\n// ``quux `corge`  grault ```garply``` ``\n// waldo fred plugh xyzzy\n// thud\nfoo();\n'
+			);
+			expect(output).toBe(referenceOutput);
+
+			const secondPass = format(output, options);
+
+			await expect(secondPass).resolves.toBe(output);
+			await expect(secondPass).resolves.toBe(
+				await format(referenceOutput, referenceOptions)
+			);
+		});
+
+		test('wraps JSDoc prose around inline markup containing pipes', async () => {
+			const input = `/**
+ * foo bar baz qux \`\`quux \`corge\` | grault\`\` garply waldo fred plugh
+ */
+foo();
+
+/**
+ * foo bar baz qux \`\`quux \`corge\` grault\`\` | garply waldo fred plugh
+ */
+bar();
+
+/**
+ * | foo | bar |
+ * | --- | --- |
+ * | baz | qux |
+ */
+baz();
+
+/**
+ * foo bar baz qux {@link foo | corge} grault garply waldo fred
+ */
+qux();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 25,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+			const referenceOutput = await format(input, referenceOptions);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * foo bar baz qux
+ * \`\`quux \`corge\` | grault\`\`
+ * garply waldo fred
+ * plugh
+ */
+foo();
+
+/**
+ * foo bar baz qux \`\`quux \`corge\` grault\`\` | garply waldo fred plugh
+ */
+bar();
+
+/**
+ * | foo | bar |
+ * | --- | --- |
+ * | baz | qux |
+ */
+baz();
+
+/**
+ * foo bar baz qux
+ * {@link foo | corge}
+ * grault garply waldo
+ * fred
+ */
+qux();
+`);
+			expect(output).toBe(referenceOutput);
+
+			const secondPass = format(output, options);
+
+			await expect(secondPass).resolves.toBe(output);
+			await expect(secondPass).resolves.toBe(
+				await format(referenceOutput, referenceOptions)
+			);
+		});
+
+		test('keeps code spans on one line when backslashes precede backticks', async () => {
+			const input = `// foo \\\` bar \`baz qux quux corge\` grault garply waldo fred
+foo();
+
+// foo \\\\\`\`bar baz \`qux\` quux corge\\\`\` grault garply waldo fred
+bar();
+
+// foo \`\`\` \\\\\\\`\`bar baz \\\`\`qux quux corge\` grault garply waldo fred
+baz();
+
+// foo bar baz qux quux corge grault garply waldo fred
+qux();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 28,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+			const referenceOutput = await format(input, referenceOptions);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// foo \\\` bar
+// \`baz qux quux corge\`
+// grault garply waldo fred
+foo();
+
+// foo
+// \\\\\`\`bar baz \`qux\` quux corge\\\`\`
+// grault garply waldo fred
+bar();
+
+// foo \`\`\`
+// \\\\\\\`\`bar baz \\\`\`qux quux corge\`
+// grault garply waldo fred
+baz();
+
+// foo bar baz qux quux
+// corge grault garply waldo
+// fred
+qux();
+`);
+			expect(output).toBe(referenceOutput);
+
+			const secondPass = format(output, options);
+
+			await expect(secondPass).resolves.toBe(output);
+			await expect(secondPass).resolves.toBe(
+				await format(referenceOutput, referenceOptions)
+			);
+		});
+
+		test('distinguishes JSDoc pipes inside and outside code spans near escaped backticks', async () => {
+			const input = `/**
+ * \\\` foo | bar \`baz\` qux quux corge grault garply
+ */
+foo();
+
+/**
+ * foo \\\`\`bar baz | qux quux corge\\\` grault garply waldo fred
+ */
+bar();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 28,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+			const referenceOutput = await format(input, referenceOptions);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * \\\` foo | bar \`baz\` qux quux corge grault garply
+ */
+foo();
+
+/**
+ * foo
+ * \\\`\`bar baz | qux quux corge\\\`
+ * grault garply waldo fred
+ */
+bar();
+`);
+			expect(output).toBe(referenceOutput);
+
+			const secondPass = format(output, options);
+
+			await expect(secondPass).resolves.toBe(output);
+			await expect(secondPass).resolves.toBe(
+				await format(referenceOutput, referenceOptions)
+			);
+		});
+
+		test('preserves multi-line code spans that touch JSDoc pipe rows', async () => {
+			const input = `/**
+ * foo \\\`\`bar  baz\`\`
+ * qux\` | quux
+ * Ordinary words still wrap across comment lines
+ */
+foo();
+
+/**
+ * foo | \`bar
+ * baz  qux\` quux
+ * Ordinary words still wrap across comment lines
+ */
+bar();
+
+/**
+ * foo \`bar\` | baz
+ * qux \`quux  corge
+ * grault\` garply waldo fred
+ * Ordinary words still wrap across comment lines
+ */
+baz();
+
+/**
+ * @remarks foo | \`bar
+ *     baz  qux\` quux
+ *
+ *     Ordinary words following the example should wrap to the configured width.
+ * @returns Ordinary words still wrap across comment lines
+ */
+qux();
+
+/**
+ * @remarks
+ * Use \`foo  bar
+ * baz\` | qux
+ *
+ * Ordinary words following the example should wrap to the configured width.
+ */
+quux();
+
+/**
+ * @remarks foo
+ *
+ *     Ordinary words preceding the example should wrap to the configured width.
+ *
+ *     Use \`foo  bar
+ *     baz\` | qux
+ */
+corge();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * foo \\\`\`bar  baz\`\`
+ * qux\` | quux
+ * Ordinary words still wrap
+ * across comment lines
+ */
+foo();
+
+/**
+ * foo | \`bar
+ * baz  qux\` quux
+ * Ordinary words still wrap
+ * across comment lines
+ */
+bar();
+
+/**
+ * foo \`bar\` | baz
+ * qux \`quux  corge grault\`
+ * garply waldo fred Ordinary
+ * words still wrap across
+ * comment lines
+ */
+baz();
+
+/**
+ * @remarks foo | \`bar baz  qux\`
+ *     quux
+ *
+ *     Ordinary words following
+ *     the example should wrap
+ *     to the configured width.
+ *
+ * @returns Ordinary words still
+ *     wrap across comment lines
+ */
+qux();
+
+/**
+ * @remarks
+ * Use \`foo  bar
+ * baz\` | qux
+ *
+ * Ordinary words following the
+ * example should wrap to the
+ * configured width.
+ */
+quux();
+
+/**
+ * @remarks foo
+ *
+ *     Ordinary words preceding
+ *     the example should wrap
+ *     to the configured width.
+ *
+ *     Use \`foo  bar
+ *     baz\` | qux
+ */
+corge();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves code spans that share a line with a span crossing a JSDoc pipe row', async () => {
+			const input = `/**
+ * foo \`bar  baz
+ * qux\` quux \`corge
+ * grault\` | garply
+ * Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * @remarks
+ * foo | \`bar
+ * baz\` qux \`quux
+ * corge  grault\` garply
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+bar();
+
+/**
+ * @remarks foo \`bar  baz
+ *     qux\` | quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+baz();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * foo \`bar  baz
+ * qux\` quux \`corge
+ * grault\` | garply
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+foo();
+
+/**
+ * @remarks
+ * foo | \`bar
+ * baz\` qux \`quux
+ * corge  grault\` garply
+ *
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+bar();
+
+/**
+ * @remarks foo \`bar  baz
+ *     qux\` | quux
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+baz();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('keeps the first blank line inside a JSDoc tag fence', async () => {
+			const input = `/**
+ * @returns \`\`\`ts
+ *
+ * foo();
+ */
+export const foo = 1;
+`;
+			const options = { parser, plugins: [pluginTypeScript] };
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * @returns \`\`\`ts
+ *
+ *     foo();
+ */
+export const foo = 1;
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('wraps JSDoc tag text and separate list items near code spans and pipes', async () => {
+			const input = `/**
+ * @param {string | number} foo Pass a value such as \`bar
+ *     baz\` to the function and it will return the normalized value.
+ */
+function baz(foo) {}
+
+/**
+ * - foo bar baz qux quux corge grault garply waldo \`fred
+ * - plugh\` | xyzzy
+ * - Use \`foo  bar
+ *   baz\` | qux
+ * - Ordinary prose can still wrap in its own list item.
+ */
+qux();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 40,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * @param {string | number} foo Pass a
+ *     value such as \`bar baz\` to the
+ *     function and it will return the
+ *     normalized value.
+ */
+function baz(foo) {}
+
+/**
+ * - foo bar baz qux quux corge grault
+ *   garply waldo \`fred
+ * - plugh\` | xyzzy
+ * - Use \`foo  bar
+ *   baz\` | qux
+ * - Ordinary prose can still wrap in
+ *   its own list item.
+ */
+qux();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('keeps JSDoc tag lists separate from heading text beside preserved code spans', async () => {
+			const input = `/**
+ * @returns some ordinary words here
+ * 1. a genuinely longer list item
+ * foo \`a  b
+ * foo | bar\`
+ */
+foo();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 25,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * @returns some ordinary
+ *     words here
+ *     1. a genuinely
+ *        longer list
+ *        item
+ * foo \`a  b
+ * foo | bar\`
+ */
+foo();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves code spans across JSDoc tag quote continuations', async () => {
+			const input = `/**
+ * @returns hi
+ *     > quote \`span
+ *     foo    bar\`
+ */
+function foo(foo) {}
+
+/**
+ * @returns some ordinary words here
+ *     > outer
+ *     > >inner \`span
+ *     foo    bar\`
+ *
+ *     Ordinary prose still wraps here.
+ */
+function bar(bar) {}
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 25,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * @returns hi
+ *     > quote \`span
+ *     foo    bar\`
+ */
+function foo(foo) {}
+
+/**
+ * @returns some ordinary
+ *     words here
+ *     > outer
+ *     > >inner \`span
+ *     foo    bar\`
+ *
+ *     Ordinary prose
+ *     still wraps here.
+ */
+function bar(bar) {}
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('reflows JSDoc without breaking paragraphs at list and quote markers', async () => {
+			const input = `/**
+ * foo \`bar  baz
+ * 2. qux\` quux
+ * corge grault garply waldo fred
+ */
+foo();
+
+/**
+ * foo \`bar  baz
+ * 10) qux\` quux
+ *
+ * foo \`bar  baz
+ * 1234567890. qux\` quux
+ */
+bar();
+
+/**
+ * foo \`bar  baz
+ * +
+ * qux\` quux
+ *
+ * foo \`bar  baz
+ * 1.
+ * qux\` quux
+ *
+ * foo bar
+ * *
+ * baz qux
+ *
+ * foo | \`bar
+ * 2. baz\` qux
+ */
+baz();
+
+/**
+ * foo bar
+ * 01) baz
+ * 2) qux quux corge grault garply waldo
+ * 3)
+ *
+ * 4. fred
+ *
+ * +
+ * plugh
+ */
+qux();
+
+/**
+ * foo bar
+ * -
+ * baz qux
+ */
+quux();
+
+/**
+ * > foo \`bar
+ * baz  qux\` quux
+ *
+ * > > foo \`bar
+ * > baz
+ * qux  quux\` corge
+ *
+ * foo \`bar  baz
+ * > qux\` quux
+ *
+ * > foo \`bar
+ *
+ * baz  qux\` quux
+ *
+ * > foo
+ * baz  \`qux
+ * > > quux\` corge
+ *
+ * > foo
+ * bar
+ * 2. baz qux quux corge grault garply waldo
+ *
+ * >
+ * foo \`bar  baz
+ * 2. qux\` quux
+ */
+corge();
+
+/**
+ * foo \`bar  baz
+ * 2. ~~~ qux\` quux
+ * @remarks foo bar baz qux quux corge grault garply
+ */
+grault();
+
+/**
+ * - ~~~
+ *   foo  bar
+ *   ~~~
+ *
+ * foo bar baz qux quux corge grault garply
+ */
+garply();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 36,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * foo \`bar  baz 2. qux\` quux corge
+ * grault garply waldo fred
+ */
+foo();
+
+/**
+ * foo \`bar  baz 10) qux\` quux
+ *
+ * foo \`bar  baz 1234567890. qux\`
+ * quux
+ */
+bar();
+
+/**
+ * foo \`bar  baz + qux\` quux
+ *
+ * foo \`bar  baz 1. qux\` quux
+ *
+ * foo bar * baz qux
+ *
+ * foo | \`bar
+ * 2. baz\` qux
+ */
+baz();
+
+/**
+ * foo bar
+ * 01) baz
+ * 2) qux quux corge grault garply
+ *    waldo
+ * 3)
+ *
+ * 4. fred
+ *
+ * +
+ * plugh
+ */
+qux();
+
+/**
+ * foo bar
+ * -
+ * baz qux
+ */
+quux();
+
+/**
+ * > foo \`bar
+ * baz  qux\` quux
+ *
+ * > > foo \`bar
+ * > baz
+ * qux  quux\` corge
+ *
+ * foo \`bar baz
+ * > qux\` quux
+ *
+ * > foo \`bar
+ *
+ * baz qux\` quux
+ *
+ * > foo
+ * baz \`qux
+ * > > quux\` corge
+ *
+ * > foo
+ * bar
+ * 2. baz qux quux corge grault
+ *    garply waldo
+ *
+ * >
+ * foo \`bar  baz 2. qux\` quux
+ */
+corge();
+
+/**
+ * foo \`bar  baz 2. ~~~ qux\` quux
+ *
+ * @remarks foo bar baz qux quux
+ *     corge grault garply
+ */
+grault();
+
+/**
+ * - ~~~
+ *   foo  bar
+ *   ~~~
+ *
+ * foo bar baz qux quux corge grault
+ * garply
+ */
+garply();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves multi-line code spans across JSDoc indents outside list continuations', async () => {
+			const input = `/**
+ * Ordinary words still wrap across comment lines.
+ *
+ * foo \`bar  baz
+ *     qux\` quux
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * - foo \`bar  baz
+ *   qux\` quux corge grault garply waldo
+ */
+bar();
+
+/**
+ * @remarks foo
+ *
+ *     foo \`bar  baz
+ *       qux\` quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+baz();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * Ordinary words still wrap
+ * across comment lines.
+ *
+ * foo \`bar  baz
+ *     qux\` quux
+ *
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+foo();
+
+/**
+ * - foo \`bar  baz qux\` quux
+ *   corge grault garply waldo
+ */
+bar();
+
+/**
+ * @remarks foo
+ *
+ *     foo \`bar  baz
+ *       qux\` quux
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+baz();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves JSDoc code spans across CSpell settings and suppressed lines', async () => {
+			const input = `/**
+ * - foo \`bar  baz
+ *   qux\` quux cspell:disable-line
+ *   Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * cspell:disable-next-line
+ * foo \`bar
+ * baz  qux\` quux
+ */
+bar();
+
+/** foo \`bar cspell:ignoreRegExp /foo  bar/
+ * baz  qux\` quux
+ */
+baz();
+
+/**
+ * foo \`bar  baz
+ * cspell:disable-next-line
+ * qux\` quux */
+qux();
+
+/**
+ * @remarks foo \`bar  baz
+ *     qux\` quux cspell:disable-line
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+quux();
+
+// cspell:disable-next-line
+
+/** foo \`bar
+ * baz  qux\` quux
+ */
+corge();
+
+// cspell:disable-next-line
+/** @remarks foo \`bar
+ *     baz  qux\` quux
+ */
+grault();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * - foo \`bar  baz
+ *   qux\` quux cspell:disable-line
+ *   Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * cspell:disable-next-line
+ * foo \`bar
+ * baz  qux\` quux
+ */
+bar();
+
+/** foo \`bar cspell:ignoreRegExp /foo  bar/
+ * baz  qux\` quux
+ */
+baz();
+
+/**
+ * foo \`bar  baz
+ * cspell:disable-next-line
+ * qux\` quux */
+qux();
+
+/**
+ * @remarks foo \`bar  baz
+ *     qux\` quux cspell:disable-line
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+quux();
+
+// cspell:disable-next-line
+
+/** foo \`bar
+ * baz  qux\` quux
+ */
+corge();
+
+// cspell:disable-next-line
+/** @remarks foo \`bar
+ *     baz  qux\` quux
+ */
+grault();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves JSDoc code spans across TruffleHog suppression lines', async () => {
+			const input = `/**
+ * Ordinary words still wrap across comment lines.
+ *
+ * foo \`bar  baz
+ * qux\` trufflehog:ignore
+ */
+foo();
+
+/** foo \`bar trufflehog:ignore
+ * baz  qux\` quux
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+bar();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * Ordinary words still wrap
+ * across comment lines.
+ *
+ * foo \`bar  baz
+ * qux\` trufflehog:ignore
+ */
+foo();
+
+/** foo \`bar trufflehog:ignore
+ * baz  qux\` quux
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+bar();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves JSDoc code spans across Codespell markers and covered lines', async () => {
+			const input = `/**
+ * foo \`bar  baz
+ * qux\` # codespell:ignore-next-line wrod
+ * wrod
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * codespell:ignore-next-line wrod
+ * foo \`bar wrod
+ * baz  qux\` quux
+ */
+bar();
+
+/**
+ * foo \`bar  baz
+ * quux # codespell:ignore-next-line wrod
+ * qux\` wrod */
+baz();
+
+// codespell:ignore-next-line wrod
+/** @remarks foo \`bar wrod
+ *     baz  qux\` quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+qux();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * foo \`bar  baz
+ * qux\` # codespell:ignore-next-line wrod
+ * wrod
+ *
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+foo();
+
+/**
+ * codespell:ignore-next-line wrod
+ * foo \`bar wrod
+ * baz  qux\` quux
+ */
+bar();
+
+/**
+ * foo \`bar  baz
+ * quux # codespell:ignore-next-line wrod
+ * qux\` wrod */
+baz();
+
+// codespell:ignore-next-line wrod
+/** @remarks foo \`bar wrod
+ *     baz  qux\` quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+qux();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves JSDoc code spans where joining lines would create a CSpell directive', async () => {
+			const input = `/**
+ * foo \`bar  baz cspell:
+ * words qux\` quux
+ *
+ * Ordinary words still wrap across comment lines.
+ */
+foo();
+
+/**
+ * @remarks foo
+ *
+ *     foo \`bar  baz cspell:
+ *     words qux\` quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+bar();
+
+/**
+ * @remarks foo \`bar  baz cspell:
+ *     words qux\` quux
+ *
+ *     Ordinary words still wrap across comment lines.
+ */
+baz();
+
+/**
+ * - foo \`bar  baz cspell:
+ *   words qux\` quux
+ * - Ordinary words still wrap across comment lines.
+ */
+qux();
+
+/*
+ * foo \`bar  baz
+ * qux\` | quux
+ *
+ * foo \`bar  baz
+ * qux\` quux corge grault garply waldo
+ */
+quux();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * foo \`bar  baz cspell:
+ * words qux\` quux
+ *
+ * Ordinary words still wrap
+ * across comment lines.
+ */
+foo();
+
+/**
+ * @remarks foo
+ *
+ *     foo \`bar  baz cspell:
+ *     words qux\` quux
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+bar();
+
+/**
+ * @remarks foo \`bar  baz cspell:
+ *     words qux\` quux
+ *
+ *     Ordinary words still wrap
+ *     across comment lines.
+ */
+baz();
+
+/**
+ * - foo \`bar  baz cspell:
+ *   words qux\` quux
+ * - Ordinary words still wrap
+ *   across comment lines.
+ */
+qux();
+
+/*
+ * foo \`bar  baz
+ * qux\` | quux
+ *
+ * foo \`bar  baz qux\` quux corge
+ * grault garply waldo
+ */
+quux();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('keeps wrapping from creating source-map, source URL, and debug ID directives', async () => {
+			const input = `// foo  bar baz #sourceMappingURL\t= foo.js.map
+foo();
+
+// foo bar baz @sourceMappingURL  = bar.js.map
+bar();
+
+// foo bar baz qux quux #sourceURL   = baz.js
+baz();
+
+// foo bar baz qux quux @sourceURL\t=qux.js
+qux();
+
+// foo bar baz qux quux #debugId = 85314830-023f-4cf1-a267-535f4e37bb17
+quux();
+
+// foo bar baz qux quux @debugId  = 85314830-023f-4cf1-a267-535f4e37bb17
+corge();
+
+// foo bar baz qux quux #sourceURL in prose
+grault();
+
+// foo bar baz qux quux @sourceURLish = foo.js
+garply();
+
+// foo bar baz qux quux #\tsourceURL = foo.js
+waldo();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 26,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const referenceOutput = await format(input, referenceOptions);
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(referenceOutput)
+				.toBe(`// foo  bar baz #sourceMappingURL\t= foo.js.map
+foo();
+
+// foo bar baz @sourceMappingURL  = bar.js.map
+bar();
+
+// foo bar baz qux quux #sourceURL   = baz.js
+baz();
+
+// foo bar baz qux quux @sourceURL\t=qux.js
+qux();
+
+// foo bar baz qux quux #debugId = 85314830-023f-4cf1-a267-535f4e37bb17
+quux();
+
+// foo bar baz qux quux @debugId  = 85314830-023f-4cf1-a267-535f4e37bb17
+corge();
+
+// foo bar baz qux quux
+// #sourceURL in prose
+grault();
+
+// foo bar baz qux quux
+// @sourceURLish = foo.js
+garply();
+
+// foo bar baz qux quux #
+// sourceURL = foo.js
+waldo();
+`);
+			expect(output).toBe(referenceOutput);
+
+			const secondPass = format(output, options);
+
+			await expect(secondPass).resolves.toBe(output);
+			await expect(secondPass).resolves.toBe(
+				await format(referenceOutput, referenceOptions)
+			);
+		});
+	}
+
+	test('rewraps starred coverage prose at a different width', async () => {
+		const input = `/**
+ * c8
+ * ignore next foo bar baz qux
+ */
+foo(  );
+
+/**
+ * istanbul
+ * ignore next foo bar baz qux
+ */
+bar(  );
+
+/**
+ * v8
+ * ignore next foo bar baz qux
+ */
+baz(  );
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
+		const narrowOptions = { ...options, printWidth: 20 };
+
+		const narrowOutput = await format(input, narrowOptions);
+
+		expect(narrowOutput).toBe(`/**
+ * c8 ignore next
+ * foo bar baz qux
+ */
+foo();
+
+/**
+ * istanbul ignore
+ * next foo bar baz
+ * qux
+ */
+bar();
+
+/**
+ * v8 ignore next
+ * foo bar baz qux
+ */
+baz();
+`);
+		await expect(format(narrowOutput, narrowOptions)).resolves.toBe(
+			narrowOutput
+		);
+
+		const wideOutput = await format(input, options);
+
+		expect(wideOutput).toBe(`/**
+ * c8 ignore next foo bar baz qux
+ */
+foo();
+
+/**
+ * istanbul ignore next foo bar baz qux
+ */
+bar();
+
+/**
+ * v8 ignore next foo bar baz qux
+ */
+baz();
+`);
+		await expect(format(wideOutput, options)).resolves.toBe(wideOutput);
+		await expect(format(narrowOutput, options)).resolves.toBe(wideOutput);
+	});
+
+	test('preserves physical lines that contain Gitleaks suppressions', async () => {
+		const input = `/*
+ * foo   bar
+ * baz
+ * gitleaks:allow
+ * qux gitleaks:allow quux corge
+ * grault
+ * garply   waldo
+ */
+foo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 22 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`/*
+ * foo bar baz
+ * gitleaks:allow
+ * qux gitleaks:allow quux corge
+ * grault garply waldo
+ */
+foo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('preserves block comments containing coverage range markers', async () => {
+		const [start, stop] = ['start', 'stop'];
+		const input = `/*
+ * foo c8
+ * ignore start
+ *
+ * bar   baz
+ */
+foo();
+
+/** @returns c8 ignore ${start} and c8 ignore ${stop}
+ *
+ * qux   quux corge grault
+ */
+bar();
+
+/**
+ * garply waldo fred plugh xyzzy v8 ignore ${stop}
+ *
+ * thud   foo
+ */
+baz();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`/*
+ * foo c8
+ * ignore start
+ *
+ * bar baz
+ */
+foo();
+
+/** @returns c8 ignore ${start} and c8 ignore ${stop}
+ *
+ * qux   quux corge grault
+ */
+bar();
+
+/**
+ * garply waldo fred plugh xyzzy v8 ignore ${stop}
+ *
+ * thud   foo
+ */
+baz();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps single-line and multi-line coverage markers on their openers', async () => {
+		const [start, stop] = ['start', 'stop'];
+		const input = `/* c8 ignore ${start}
+ * foo   bar
+ */
+foo();
+/* c8 ignore ${stop} */
+bar();
+
+/* v8 ignore ${start} */
+baz();
+/* v8 ignore ${stop}
+ *
+ * qux   quux
+ */
+corge();
+`;
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(input);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps Gitleaks suppressions on their original comment lines', async () => {
+		const input = `// foo   bar
+// baz
+// gitleaks:allow
+// qux quux corge grault garply gitleaks:allow
+// waldo
+// fred   plugh
+foo(); // bargitleaks:allow
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`// foo bar baz
+// gitleaks:allow
+// qux quux corge grault garply gitleaks:allow
+// waldo fred plugh
+foo(); // bargitleaks:allow
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps line comment reflow from changing coverage ranges', async () => {
+		const [start, stop] = ['start', 'stop'];
+		const input = `// foo c8
+// ignore start
+//
+// foo   bar
+foo();
+
+// baz qux quux corge grault c8 ignore ${start}
+// garply   waldo
+bar(); // fred c8 ignore ${stop}
+baz();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`// foo c8
+// ignore start
+//
+// foo bar
+foo();
+
+// baz qux quux corge grault c8 ignore ${start}
+// garply waldo
+bar(); // fred c8 ignore ${stop}
+baz();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('reflows JSDoc list prose below protected lines', async () => {
+		const input = `/**
+ * 1.  foo   bar gitleaks:allow
+ *     baz   qux quux corge grault garply waldo fred plugh xyzzy
+ * - foo bar
+ *   baz gitleaks:allow
+ *   qux   quux corge grault garply waldo fred plugh xyzzy thud
+ *   foo bar
+ * - baz   qux
+ */
+foo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`/**
+ * 1.  foo   bar gitleaks:allow
+ *     baz qux quux corge grault garply
+ *     waldo fred plugh xyzzy
+ * - foo bar
+ *   baz gitleaks:allow
+ *   qux quux corge grault garply waldo
+ *   fred plugh xyzzy thud foo bar
+ * - baz qux
+ */
+foo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('reflows line comment list prose below protected lines', async () => {
+		const input = `// 1. foo   bar gitleaks:allow
+//    baz   qux quux corge grault garply waldo fred plugh xyzzy
+//    - thud gitleaks:allow
+//      foo   bar baz qux quux corge grault garply waldo
+// - fred
+//   plugh   xyzzy gitleaks:allow
+//   thud   foo bar baz qux quux corge grault garply waldo
+foo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`// 1. foo   bar gitleaks:allow
+//    baz qux quux corge grault garply
+//    waldo fred plugh xyzzy
+//    - thud gitleaks:allow
+//      foo bar baz qux quux corge
+//      grault garply waldo
+// - fred
+//   plugh   xyzzy gitleaks:allow
+//   thud foo bar baz qux quux corge
+//   grault garply waldo
+foo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('keeps TypeScript suppression suffixes active without forming new ones in prose', async () => {
+			const input = `// Remove the
+// @ts-ignores later
+const foo = bar();
+
+// We should eventually remove all of these @ts-ignores once upstream types are fixed
+foo();
+
+const baz = value; // remove the @ts-expect-errors after the upgrade
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 48,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// Remove the
+/* @ts-ignores later */
+const foo = bar();
+
+// We should eventually remove all of these @ts-ignores
+// once upstream types are fixed
+foo();
+
+// remove the @ts-expect-errors after the
+// upgrade
+const baz = value;
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves React Refresh directives during comment reflow', async () => {
+			const preserved = `// Animations keep internal state that must not survive edits
+// @refresh reset
+foo();
+
+// Restart the component only when explicitly asked unless @refresh
+// reset is needed
+bar();
+
+/**
+ * Keep @refresh
+ * reset across source edits.
+ */
+baz();
+
+`;
+			const input = `${preserved}// Plain prose can still join.
+// The directive boundaries are separate.
+qux();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 70,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output)
+				.toBe(`${preserved}// Plain prose can still join. The directive boundaries are separate.
+qux();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('keeps comments in place around case variants of React Refresh and lint markers', async () => {
+			const input = `// Module state resets on every edit, so this comment wraps
+// @Refresh reset
+// eslint-disable-next-line no-console
+console.log(foo);
+
+// Remember to add the @Refresh
+// reset marker when the cache shape changes.
+bar(); // @Refresh reset
+
+/**
+ * Keep @Refresh
+ * reset across source edits.
+ */
+baz();
+
+/* ESLint-disable */ qux(); // Explains the call
+/* OXLINT-enable */ quux(); // eslint-disable-line no-console
+corge(); // Ordinary trailing comments still move above the code
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 50,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// Module state resets on every edit, so this
+// comment wraps
+// @Refresh reset
+/* eslint-disable-next-line no-console */
+console.log(foo);
+
+// Remember to add the @Refresh
+// reset marker when the cache shape changes.
+bar(); // @Refresh reset
+
+/**
+ * Keep @Refresh
+ * reset across source edits.
+ */
+baz();
+
+/* ESLint-disable */ qux(); // Explains the call
+/* OXLINT-enable */ quux(); /* eslint-disable-line no-console */
+// Ordinary trailing comments still move above the
+// code
+corge();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('formats comments relocated from declaration headers on the first pass', async () => {
+			const input = `function foo(bar)
+// Comment 1
+{
+// Comment 2
+return bar;
+}
+
+function bar(foo)
+// eslint-disable-next-line no-console
+{
+console.log(foo);
+}
+`;
+			const options: Options = {
+				parser,
+				plugins: [pluginTypeScript],
+				tsCommentWrap: 'full-line',
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(format(input, { ...options, tsCommentWrap: 'none' }))
+				.resolves.toBe(`function foo(bar) {
+  // Comment 1
+  // Comment 2
+  return bar;
+}
+
+function bar(foo) {
+  // eslint-disable-next-line no-console
+  console.log(foo);
+}
+`);
+			expect(output).toBe(`function foo(bar) {
+  // Comment 1 Comment 2
+  return bar;
+}
+
+function bar(foo) {
+  /* eslint-disable-next-line no-console */
+  console.log(foo);
+}
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('keeps trailing comments from crossing lint ranges', async () => {
+			const preserved = `/* eslint-disable no-warning-comments */
+foo();
+bar(); /* eslint-enable no-warning-comments */ // TODO: fix this
+
+`;
+			const input = `${preserved}baz(); // Plain prose can still move to a line of its own.
+`;
+			const options = { parser, plugins: [pluginTypeScript] };
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output)
+				.toBe(`${preserved}// Plain prose can still move to a line of its own.
+baz();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test.each([
+			{
+				directive: 'c8 ignore if',
+				input: '/* c8\nignore if */',
+				output: '/* c8\nignore if */',
+			},
+			{
+				directive: 'c8 ignore next',
+				input: '/* c8\nignore next */',
+				output: '/* c8\nignore next */',
+			},
+			{
+				directive: 'istanbul ignore else',
+				input: '// istanbul ignore else',
+				output: '/* istanbul ignore else */',
+			},
+			{
+				directive: 'node:coverage ignore else',
+				input: '/* node:coverage ignore else */',
+				output: '/* node:coverage ignore else */',
+			},
+			{
+				directive: 'v8 ignore if',
+				input: '/* v8 ignore if */',
+				output: '/* v8 ignore if */',
+			},
+		])(
+			'keeps `$directive` attached to the following statement',
+			async ({ input: hint, output: expectedHint }) => {
+				const input = `${hint}
+if (foo) bar(); // Comment
+
+// Ordinary prose still wraps at the chosen width.
+baz();
+`;
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 34,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(`${expectedHint}
+if (foo) bar(); // Comment
+
+// Ordinary prose still wraps at
+// the chosen width.
+baz();
+`);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test('formats coverage hints with default counts or a target at the end of the file', async () => {
+			const options = { parser, plugins: [pluginTypeScript] };
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+			const defaultCount =
+				'/* node:coverage ignore next */\nfoo(); // Comment\n';
+			const endOfFile = '/* c8 ignore next 10 */\nfoo(); // Comment';
+			const danglingHint = 'foo();\n/* v8 ignore next */';
+			const endOfFileOutput = await format(endOfFile, options);
+			const danglingHintOutput = await format(danglingHint, options);
+
+			await expect(format(defaultCount, options)).resolves.toBe(
+				defaultCount
+			);
+			await expect(format(defaultCount, referenceOptions)).resolves.toBe(
+				defaultCount
+			);
+
+			expect(endOfFileOutput).toBe(`${endOfFile}\n`);
+			await expect(format(endOfFileOutput, options)).resolves.toBe(
+				endOfFileOutput
+			);
+			await expect(format(endOfFile, referenceOptions)).resolves.toBe(
+				endOfFileOutput
+			);
+			await expect(
+				format(endOfFileOutput, referenceOptions)
+			).resolves.toBe(endOfFileOutput);
+			expect(danglingHintOutput).toBe(`${danglingHint}\n`);
+			await expect(format(danglingHintOutput, options)).resolves.toBe(
+				danglingHintOutput
+			);
+			await expect(format(danglingHint, referenceOptions)).resolves.toBe(
+				danglingHintOutput
+			);
+			await expect(
+				format(danglingHintOutput, referenceOptions)
+			).resolves.toBe(danglingHintOutput);
+		});
+
+		test('reflows past directive lookalikes in template text', async () => {
+			const input = `const foo = \`/* v8 ignore next */\`;
+// This ordinary comment has enough words to wrap across several lines.
+
+const bar = \`/* eslint-disable */\` + 1; // Comment 1
+
+const baz = \`/* eslint-disable-next-line */\`;
+const qux = 1; // Comment 2
+
+const quux = \`/* node:coverage ignore next 2 */\`;
+// This ordinary comment has enough words to wrap across several lines.
+const corge = 2; // Comment 3
+
+const grault = \`
+/* c8 ignore next 2 */
+\`;
+// This ordinary comment has enough words to wrap across several lines.
+const garply = 3;
+`;
+			const expectedOutput = input
+				.replaceAll('words to wrap', 'words\n// to wrap')
+				.replace(
+					'const bar = `/* eslint-disable */` + 1; // Comment 1',
+					'// Comment 1\nconst bar = `/* eslint-disable */` + 1;'
+				)
+				.replace(
+					'const qux = 1; // Comment 2',
+					'// Comment 2\nconst qux = 1;'
+				)
+				.replace(
+					'const corge = 2; // Comment 3',
+					'//\n// Comment 3\nconst corge = 2;'
+				);
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 42,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test.each(['c8', 'node:coverage', 'v8'])(
+			'protects the next line after converting a `%s` hint',
+			async (reader) => {
+				const hint = `${reader} ignore next 2`;
+				const input = `// ${hint}
+const first = 1; // Covered trailing comment
+const second = 2; // Comment 1
+const third = 3; // Comment 2
+
+// ${hint}
+// The directly covered comment stays intact even when it exceeds the print width.
+// This subsequent comment has enough words to wrap across several lines.
+const fourth = 4;
+
+// The ordinary comment has enough words to wrap across several lines.
+const fifth = 5;
+`;
+				const expectedOutput = input
+					.replaceAll(`// ${hint}`, `/* ${hint} */`)
+					.replace(
+						'const second = 2; // Comment 1\nconst third = 3; // Comment 2',
+						'// Comment 1\nconst second = 2;\n// Comment 2\nconst third = 3;'
+					)
+					.replace(
+						'subsequent comment has enough words',
+						'subsequent comment has enough\n// words'
+					)
+					.replace(
+						'ordinary comment has enough words to wrap',
+						'ordinary comment has enough words\n// to wrap'
+					);
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 42,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test('converts coverage hints where their placement is safe', async () => {
+			const input = `// c8 ignore next 1
+// c8 ignore next 2
+
+const first = 1; // Comment 1
+
+const foo = {
+  // c8 ignore next 2
+};
+// v8 ignore next 1
+const second = 2; // Comment 2
+const third = 3; // Comment 3
+
+// node:coverage ignore next 10
+const last = 4; // Comment 4
+`;
+			const expectedOutput = input
+				.replace('// c8 ignore next 1', '/* c8 ignore next 1 */')
+				.replace('// v8 ignore next 1', '/* v8 ignore next 1 */')
+				.replace(
+					'const third = 3; // Comment 3',
+					'// Comment 3\nconst third = 3;'
+				)
+				.replace(
+					'// node:coverage ignore next 10',
+					'/* node:coverage ignore next 10 */'
+				);
+			const options = { parser, plugins: [pluginTypeScript] };
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test.each([
+			{
+				name: 'an expanded branch',
+				input: `// c8 ignore next 2
+if (foo) { bar(); }
+baz(); // Comment 1
+qux(); // Comment 2
+`,
+				unwrapped: `// c8 ignore next 2
+if (foo) {
+  bar();
+}
+baz(); // Comment 1
+qux(); // Comment 2
+`,
+				output: `/* c8 ignore next 2 */
+if (foo) {
+  bar();
+}
+// Comment 1
+baz();
+// Comment 2
+qux();
+`,
+			},
+			{
+				name: 'hints on both branch openers',
+				input: `if (foo) { // c8 ignore next 2
+  bar(); // Comment 1
+} else { // v8 ignore next
+  baz(); // Comment 2
+}
+`,
+				unwrapped: `if (foo) {
+  // c8 ignore next 2
+  bar(); // Comment 1
+} else {
+  // v8 ignore next
+  baz(); // Comment 2
+}
+`,
+				output: `if (foo) {
+  /* c8 ignore next 2 */
+  bar(); // Comment 1
+} else {
+  /* v8 ignore next */
+  baz(); // Comment 2
+}
+`,
+			},
+		])(
+			'formats coverage hints around $name',
+			async ({ input, output: expectedOutput, unwrapped }) => {
+				const block = input.replaceAll(
+					/\/\/ ((?:c8|node:coverage|v8) ignore next(?: \d+)?)/g,
+					'/* $1 */'
+				);
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(block, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(block, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test('wraps line prose without creating blockquotes or headings', async () => {
+			const markup = `// ## Actual heading
+// > Actual quote
+baz();
+`;
+			const input = `// When a value is strictly > 0 it stays positive and continues cleanly across lines here
+foo();
+
+// When a heading marker is ## foo it stays inline and continues cleanly across lines here
+bar();
+
+${markup}`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 27,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`// When a value is strictly >
+// 0 it stays positive and
+// continues cleanly across
+// lines here
+foo();
+
+// When a heading marker is ##
+// foo it stays inline and
+// continues cleanly across
+// lines here
+bar();
+
+${markup}`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+	}
+
+	test('joins plain block comment lines with trailing spaces', async () => {
+		const plain = `/*
+ * First line${'  '}
+ * Second line
+ */
+foo();
+
+/*
+ * - First line${'  '}
+ *   Second line
+ */
+bar();
+
+`;
+		const doc = `/**
+ * First line${'  '}
+ * Second line
+ */
+baz();
+`;
+		const input = plain + doc;
+		const options = { parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+		const expectedWithoutWrapping = plain.replaceAll('  \n', '\n') + doc;
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expectedWithoutWrapping);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(expectedWithoutWrapping);
+		expect(output).toBe(`/*
+ * First line Second line
+ */
+foo();
+
+/*
+ * - First line Second line
+ */
+bar();
+
+${doc}`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('preserves Markdown blocks and hard breaks in JSDoc', async () => {
+			const preserved = `/**
+ * See [foo] and [bar].
+ *
+ * [foo]: /foo
+ * [bar]: /bar
+ *
+ * Example:
+ * <pre>
+ * foo();
+ *
+ * bar();
+ * </pre>
+ *
+ * Usage: run the command\\
+ * Output: the result${'  '}
+ * The following code uses both results.
+ *
+ * - ## Configuration options for the parser module
+ *
+ * - > {@link https://example.com/some/really/long/path}
+ *
+ * - - \`someVeryLongIdentifierName.withProperty\`
+ *
+ * -     const foo = 1;
+ *       const bar = 2;
+ *
+ * \`\`\`md
+ *     \`\`\`
+ * line one inside the fence
+ * line two inside the fence
+ * \`\`\`
+ *
+ *     \`\`\`
+ * \`\`\`md
+ * foo();
+ * bar();
+ * \`\`\`
+ *
+ * \`\`\` marks a fence, not \`code\` here at all
+ *
+ * Render the settings within <section> elements with **bold** text.
+ *
+ * Some prose gitleaks:allow
+ * -- https://example.com/a/long/path/here
+ *
+`;
+			const input = `${preserved} * Ordinary prose wraps below those Markdown examples.
+ */
+foo();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 30,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`${preserved.replace(
+				' * The following code uses both results.',
+				' * The following code uses\n * both results.'
+			)} * Ordinary prose wraps below
+ * those Markdown examples.
+ */
+foo();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves CommonMark HTML block boundaries while reflowing inline HTML', async () => {
+			const preserved = `/**
+ * Example:
+ * <pre>foo    bar</pre>
+ *
+ * <!-- begin
+ * the first line
+ * the next line
+ * end -->
+ *
+ * <Widget id="foo">
+ * foo();
+ * bar();
+ * </Widget>
+ *
+ * Preface.
+ * <?markdown
+ * keep this processing instruction
+ * ?>
+ *
+ * Preface.
+ * <!DECLARATION
+ * example content
+ * >
+ *
+ * Preface.
+ * <![CDATA[
+ *   one
+ *   two
+ * ]]>
+ *
+`;
+			const suffix = ` *
+ * Preface.
+ * <!-- note
+ * the first line
+ * the next line
+ */
+foo();
+`;
+			const input = `${preserved} * The inline element
+ * <Widget>
+ * is part of this paragraph.
+${suffix}`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 42,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output)
+				.toBe(`${preserved} * The inline element <Widget> is part of
+ * this paragraph.
+${suffix}`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves raw HTML in a JSDoc tag while wrapping its prose', async () => {
+			const input = `/**
+ * @returns Example:
+ * <pre>
+ * foo();
+ *
+ * bar();
+ * </pre>
+ * Some ordinary words wrap here.
+ */
+function foo() {}
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 30,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * @returns Example:
+ *     <pre>
+ *     foo();
+ *
+ *     bar();
+ *     </pre>
+ *     Some ordinary words
+ *     wrap here.
+ */
+function foo() {}
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('preserves Markdown blocks in line comments', async () => {
+			const preserved = `// See [foo] and [bar].
+//
+// [foo]: /foo
+// [bar]: /bar
+//
+// Example:
+// <pre>
+// foo();
+// bar();
+// </pre>
+//
+// Usage: run the command\\
+// Output: the result
+//
+// - ## Configuration options for the parser module
+//
+// \`\`\`md
+//     \`\`\`
+// foo();
+// bar();
+// \`\`\`
+//
+`;
+			const input = `${preserved}// Plain prose below the snippets still wraps here.
+foo();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 30,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(
+				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`${preserved}// Plain prose below the
+// snippets still wraps here.
+foo();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+	}
+
+	test('reflows prose without creating Markdown thematic breaks', async () => {
+		const input = `/**
+ * foo bar corge _ _ _ continuation
+ *
+ * qux quux baz _ _ _ then grault
+ *
+ * _ _ _
+ *
+ * garply   waldo
+ */
+foo();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 16 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`/**
+ * foo bar corge _ _ _ continuation
+ *
+ * qux quux baz
+ * _ _ _ then
+ * grault
+ *
+ * _ _ _
+ *
+ * garply waldo
+ */
+foo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('respects `cursorOffset` at every offset like the built-in parser', async () => {
+			const inputs = CURSOR_INPUTS[parser as keyof typeof CURSOR_INPUTS];
+
+			const formatEachOffset = async (options: Options) =>
+				Promise.all(
+					inputs.flatMap((input) =>
+						Array.from(
+							{ length: input.length + 1 },
+							async (_, cursorOffset) => {
+								const result = await formatWithCursor(input, {
+									...options,
+									cursorOffset,
+									plugins: [pluginTypeScript],
+									printWidth: 20,
+								});
+
+								return [result.formatted, result.cursorOffset];
+							}
+						)
+					)
+				);
+
+			await expect(formatEachOffset({ parser })).resolves.toStrictEqual(
+				await formatEachOffset({
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				})
+			);
+		});
+
+		test('respects pragma options like the built-in parser', async () => {
+			const inputs = [
+				['// foo bar baz\nqux( )', { insertPragma: true }],
+				['/**\n * @foo\n */\nbar( )', { insertPragma: true }],
+				['foo( )', { requirePragma: true }],
+				[
+					'/** @format */\n// foo bar baz\nqux( )',
+					{ requirePragma: true },
+				],
+				['/** @noformat */\nfoo( )', { checkIgnorePragma: true }],
+			] as const;
+
+			const formatEachInput = async (options: Options) =>
+				Promise.all(
+					inputs.map(async ([input, pragmaOptions]) =>
+						format(input, {
+							...options,
+							...pragmaOptions,
+							plugins: [pluginTypeScript],
+							printWidth: 12,
+						})
+					)
+				);
+
+			await expect(formatEachInput({ parser })).resolves.toStrictEqual(
+				await formatEachInput({ parser: BUILT_IN_PARSER_NAMES[parser] })
+			);
+		});
+
+		test('respects `rangeStart` and `rangeEnd` like the built-in parser', async () => {
+			const ranges = [
+				[0, 60],
+				[150, 400],
+				[400, TEST_JAVASCRIPT.length],
+			];
+
+			const formatEachRange = async (options: Options) =>
+				Promise.all(
+					ranges.map(async ([rangeStart, rangeEnd]) =>
+						format(TEST_JAVASCRIPT, {
+							...options,
+							plugins: [pluginTypeScript],
+							rangeEnd,
+							rangeStart,
+						})
+					)
+				);
+
+			await expect(formatEachRange({ parser })).resolves.toStrictEqual(
+				await formatEachRange({ parser: BUILT_IN_PARSER_NAMES[parser] })
+			);
+		});
+
+		test.each(OXC_CASES[parser]!)(
+			'formats `$group` cases like the built-in parser',
+			async ({ input }) => {
+				const inputs = Object.fromEntries(
+					Object.keys(OPTION_SETS).map((optionSet) => [
+						optionSet,
+						input,
+					])
+				);
+				const options = { parser, plugins: [pluginTypeScript] };
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const outputs = await formatEach(inputs, options);
+				const referenceOutputs = await formatEach(
+					inputs,
+					referenceOptions
+				);
+
+				expect(outputs).toStrictEqual(referenceOutputs);
+
+				// After the first pass moves a trailing comment, the second
+				// pass can expand the preceding JSDoc.
+				await expect(
+					formatEach(outputs, options)
+				).resolves.toStrictEqual(
+					await formatEach(referenceOutputs, referenceOptions)
+				);
+			}
+		);
+	}
+
+	if (parser === 'oxc-ts') {
+		test.each(TYPESCRIPT_PATH_CASES)(
+			'formats code at `$filepath` like the built-in parser',
+			async ({ filepath, input }) => {
+				const inputs = Object.fromEntries(
+					Object.keys(OPTION_SETS).map((optionSet) => [
+						optionSet,
+						input,
+					])
+				);
+				const options = {
+					filepath,
+					parser,
+					plugins: [pluginTypeScript],
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const outputs = await formatEach(inputs, options);
+				const referenceOutputs = await formatEach(
+					inputs,
+					referenceOptions
+				);
+
+				expect(outputs).toStrictEqual(referenceOutputs);
+
+				// Check that the file path cases also match on the second pass.
+				await expect(
+					formatEach(outputs, options)
+				).resolves.toStrictEqual(
+					await formatEach(referenceOutputs, referenceOptions)
+				);
+			}
+		);
+	}
+
+	test('keeps docblocks with Prettier pragmas through subsequent passes', async () => {
+		const docblock = `/**
+ * These ordinary words exceed the print width but stay in the docblock.
+ */`;
+		const input = `${docblock}\n\n// These ordinary words still wrap outside the docblock.\nfoo(  );\n`;
+		const options = {
+			insertPragma: true,
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 32,
+		};
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+		const inserted = `/**
+ * These ordinary words exceed the print width but stay in the docblock.
+ *
+ * @format
+ */
+
+// These ordinary words still wrap outside the docblock.
+foo();
+`;
+		const wrapped = inserted.replace(
+			'still wrap outside',
+			'still\n// wrap outside'
+		);
+		const secondPass = await format(output, options);
+
+		expect(output).toBe(inserted);
+		expect(secondPass).toBe(wrapped);
+		await expect(format(secondPass, options)).resolves.toBe(secondPass);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(
+			secondPass
+		);
+		await expect(format(secondPass, referenceOptions)).resolves.toBe(
+			secondPass
+		);
+
+		const withPrettierPragma = inserted.replace('@format', '@prettier');
+		const expectedWithPrettierPragma = wrapped.replace(
+			'@format',
+			'@prettier'
+		);
+		const requireOptions = {
+			...options,
+			insertPragma: false,
+			requirePragma: true,
+		};
+		const requireReferenceOptions = {
+			...requireOptions,
+			parser: referenceOptions.parser,
+		};
+		const withPrettierOutput = await format(
+			withPrettierPragma,
+			requireOptions
+		);
+
+		expect(withPrettierOutput).toBe(expectedWithPrettierPragma);
+		await expect(format(withPrettierOutput, requireOptions)).resolves.toBe(
+			withPrettierOutput
+		);
+		await expect(
+			format(withPrettierPragma, requireReferenceOptions)
+		).resolves.toBe(withPrettierOutput);
+		await expect(
+			format(withPrettierOutput, requireReferenceOptions)
+		).resolves.toBe(withPrettierOutput);
+	});
+
+	test('adds an empty line after a shebang when inserting a pragma', async () => {
+		const options = {
+			insertPragma: true,
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		const output = await format(
+			'#!/usr/bin/env node\nfoo(  bar  )\n',
+			options
+		);
+
+		expect(output).toBe(
+			'#!/usr/bin/env node\n\n/** @format */\n\nfoo(bar);\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test.each([
+			{ character: '\u2028', separator: 'a line separator' },
+			{ character: '\u2029', separator: 'a paragraph separator' },
+		])(
+			'wraps comments after a shebang with $separator on pragma insertion',
+			async ({ character }) => {
+				const input = `#!/usr/bin/env node${character}\n// foo bar baz qux quux corge grault garply\nbar(); // Comment\n`;
+				const options = {
+					insertPragma: true,
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 30,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+				const unwrapped =
+					'#!/usr/bin/env node\n\n/** @format */\n\n// foo bar baz qux quux corge grault garply\nbar(); // Comment\n';
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(
+					'#!/usr/bin/env node\n\n/** @format */\n\n// foo bar baz qux quux corge\n// grault garply\n//\n// Comment\nbar();\n'
+				);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+	}
+
+	test('preserves syntax error messages, locations, and code frames', async () => {
+		const inputs = [
+			'#!/usr/bin/env node\nconst foo = ;\n',
+			'#!/usr/bin/env node\r\nconst foo = ;\r\n',
+			'#!/usr/bin/env node\n// bar baz qux quux corge grault garply waldo fred plugh xyzzy thud foo bar\nconst foo = ;\n',
+			'#!/usr/bin/env node\nfoo(); // bar baz qux quux corge grault garply waldo fred plugh xyzzy\nconst foo = ;\n',
+			'#!/usr/bin/env node\n#!bar\nfoo();\n',
+			'#!/usr/bin/env node\nfoo(',
+		];
+		const unwrappedPlugin: Plugin = {
+			parsers: { [parser]: UNWRAPPED_PARSERS[parser]! },
+		};
+
+		const errors = await getFormatErrors(inputs, {
+			parser,
+			plugins: [pluginTypeScript],
+		});
+		const expectedErrors = await getFormatErrors(inputs, {
+			parser,
+			plugins: [unwrappedPlugin],
+		});
+
+		expect([...errors, ...expectedErrors]).toStrictEqual(
+			[...inputs, ...inputs].map(() => expect.any(SyntaxError))
+		);
+		expect(errors.map(describeError)).toStrictEqual(
+			expectedErrors.map(describeError)
+		);
+	});
+
+	test('preserves syntax errors from a prior plugin’s preprocessed source', async () => {
+		const inputs = [
+			'const foo = ;\n',
+			'#!/usr/bin/env node\nconst foo = ;\n',
+		];
+		const priorPlugin: Plugin = {
+			parsers: {
+				[parser]: {
+					...UNWRAPPED_PARSERS[parser]!,
+					preprocess: (text) => text.replace('foo', 'bar\n'),
+				},
+			},
+		};
+
+		const errors = await getFormatErrors(inputs, {
+			parser,
+			plugins: [priorPlugin, pluginTypeScript],
+		});
+		const expectedErrors = await getFormatErrors(inputs, {
+			parser,
+			plugins: [priorPlugin],
+		});
+
+		expect([...errors, ...expectedErrors]).toStrictEqual(
+			[...inputs, ...inputs].map(() => expect.any(SyntaxError))
+		);
+		expect(errors.map(describeError)).toStrictEqual(
+			expectedErrors.map(describeError)
+		);
+	});
+
+	if (OXC_PARSER_NAMES.includes(parser)) {
+		test('reports syntax errors where the built-in parser does', async () => {
+			const inputs = [
+				'const foo = ;',
+				'// bar baz qux\nfoo(',
+				'foo;\nbar = (; // baz',
+				'foo();\u2028const bar = ;',
+				'/* foo\u2029bar */ const baz = ;',
+			];
+
+			const errors = await getFormatErrors(inputs, {
+				parser,
+				plugins: [pluginTypeScript],
+			});
+			const referenceErrors = await getFormatErrors(inputs, {
+				parser: BUILT_IN_PARSER_NAMES[parser],
+				plugins: [pluginTypeScript],
+			});
+
+			expect([...errors, ...referenceErrors]).toStrictEqual(
+				[...inputs, ...inputs].map(() => expect.any(SyntaxError))
+			);
+			expect(errors.map(getErrorStart)).toStrictEqual(
+				referenceErrors.map(getErrorStart)
+			);
+		});
+
+		test('reports Oxc syntax errors', async () => {
+			const errors = await getFormatErrors(
+				['// foo bar\nbaz(', '// foo bar\n"baz'],
+				{ parser, plugins: [pluginTypeScript] }
+			);
+
+			expect(errors).toStrictEqual([
+				expect.any(SyntaxError),
+				expect.any(SyntaxError),
+			]);
+
+			// Compare headlines because code frames can contain ANSI escapes.
+			expect(
+				errors.map(
+					(error) => (error as SyntaxError).message.split('\n')[0]
+				)
+			).toStrictEqual([
+				'Expected `)` but found `EOF` (2:5)',
+				'Unterminated string (2:1)',
+			]);
+		});
+	}
+});
+
+test('respects `checkIgnorePragma`', async () => {
+	const input = '#!/usr/bin/env node\n/** @noformat */\nfoo(  bar  )\n';
+
+	const expectedOutput = await format(input, {
+		checkIgnorePragma: true,
+		parser: 'typescript',
+	});
+
 	const options = {
+		checkIgnorePragma: true,
 		parser: 'oxc-ts',
 		plugins: [pluginTypeScript],
 	};
 
-	const output = await format('#!/usr/bin/env node\nfoo(  bar  )\n', options);
+	const output = await format(input, options);
 
-	expect(output).toBe('#!/usr/bin/env node\n\nfoo(bar);\n');
+	expect(output).toBe(expectedOutput);
 	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `cursorOffset`', async () => {
+	const input = '#!/usr/bin/env node\nfoo(  |bar  )\n';
+
+	const result = await formatWithCursor(input.replace('|', ''), {
+		cursorOffset: input.indexOf('|'),
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+	});
+
+	expect(result.formatted.slice(result.cursorOffset)).toBe('bar);\n');
+
+	const inputWithComment = '// foo\n// ba|r\nbaz(  );\n';
+
+	const resultWithComment = await formatWithCursor(
+		inputWithComment.replace('|', ''),
+		{
+			cursorOffset: inputWithComment.indexOf('|'),
+			parser: 'oxc-ts',
+			plugins: [pluginTypeScript],
+		}
+	);
+
+	expect(
+		resultWithComment.formatted.slice(resultWithComment.cursorOffset)
+	).toBe('r\nbaz();\n');
+
+	const inputWithTrailingComment = 'foo(); // b|ar\n';
+
+	const resultWithTrailingComment = await formatWithCursor(
+		inputWithTrailingComment.replace('|', ''),
+		{
+			cursorOffset: inputWithTrailingComment.indexOf('|'),
+			parser: 'oxc-ts',
+			plugins: [pluginTypeScript],
+		}
+	);
+
+	expect(
+		resultWithTrailingComment.formatted.slice(
+			resultWithTrailingComment.cursorOffset
+		)
+	).toBe('ar\nfoo();\n');
+});
+
+test.each(['cr', 'crlf'] as const)(
+	'respects `endOfLine` set to `%s`',
+	async (endOfLine) => {
+		const options = {
+			endOfLine,
+			parser: 'oxc-ts',
+			plugins: [pluginTypeScript],
+		};
+
+		const output = await format(
+			'#!/usr/bin/env node\n// foo\n// bar\nbaz(`\nqux\n`)\n',
+			options
+		);
+
+		expect(output).toBe(
+			'#!/usr/bin/env node\n\n// foo bar\nbaz(`\nqux\n`);\n'.replaceAll(
+				'\n',
+				endOfLine === 'cr' ? '\r' : '\r\n'
+			)
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('respects `insertPragma`', async () => {
+	const input = 'foo(  bar  )\n';
+
+	const expectedOutput = await format(input, {
+		insertPragma: true,
+		parser: 'typescript',
+	});
+
+	const options = {
+		insertPragma: true,
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+	};
+
+	const output = await format(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `printWidth`', async () => {
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		printWidth: 12,
+	};
+
+	const output = await format('// foo bar baz qux\n', options);
+
+	expect(output).toBe('// foo bar\n// baz qux\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `rangeStart` and `rangeEnd`', async () => {
+	const input = '#!/usr/bin/env node\nfoo(  bar  )\nbaz(  qux  )\n';
+
+	const expectedOutput = await format(input, {
+		parser: 'typescript',
+		rangeEnd: 32,
+		rangeStart: 20,
+	});
+
+	await expect(
+		format(input, {
+			parser: 'oxc-ts',
+			plugins: [pluginTypeScript],
+			rangeEnd: 32,
+			rangeStart: 20,
+		})
+	).resolves.toBe(expectedOutput);
+});
+
+test('respects `rangeStart` and `rangeEnd` with `insertPragma`', async () => {
+	const input = '/** @format */\nfoo(  bar  )\nbaz(  qux  )\n';
+	const options = {
+		insertPragma: true,
+		parser: 'oxc-ts',
+		rangeEnd: 27,
+		rangeStart: 0,
+	};
+
+	const expectedOutput = await format(input, {
+		...options,
+		parser: 'typescript',
+	});
+
+	await expect(
+		format(input, {
+			...options,
+			plugins: [pluginTypeScript],
+		})
+	).resolves.toBe(expectedOutput);
+});
+
+test('respects `requirePragma`', async () => {
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		requirePragma: true,
+	};
+
+	const input = '#!/usr/bin/env node\nfoo(  bar  )\n';
+
+	await expect(format(input, options)).resolves.toBe(input);
+
+	const output = await format(
+		'#!/usr/bin/env node\n/** @format */\nfoo(  bar  )\n',
+		options
+	);
+
+	expect(output).toBe('#!/usr/bin/env node\n\n/** @format */\nfoo(bar);\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `useTabs`', async () => {
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		printWidth: 16,
+		tabWidth: 4,
+		useTabs: true,
+	};
+
+	const output = await format(
+		'function foo() {\n  // bar baz qux\n  quux();\n}\n',
+		options
+	);
+
+	expect(output).toBe(
+		'function foo() {\n\t// bar baz\n\t// qux\n\tquux();\n}\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('supports `tsCommentWrap`', async () => {
+	const input =
+		'/*\n * foo   bar\n */\n// foo bar baz\n// qux\ncorge(); // grault\n';
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [pluginTypeScript],
+		printWidth: 20,
+	};
+
+	const outputs = {
+		'all': await format(input, {
+			...options,
+			tsCommentWrap: 'all',
+		}),
+		'full-line': await format(input, {
+			...options,
+			tsCommentWrap: 'full-line',
+		}),
+		'none': await format(input, {
+			...options,
+			tsCommentWrap: 'none',
+		}),
+	};
+
+	expect(outputs).toStrictEqual({
+		'all': '/*\n * foo bar\n */\n// foo bar baz qux\n//\n// grault\ncorge();\n',
+		'full-line':
+			'/*\n * foo bar\n */\n// foo bar baz qux\ncorge(); // grault\n',
+		'none': await format(input, {
+			parser: 'typescript',
+			printWidth: 20,
+		}),
+	});
+	await expect(format(outputs.all, options)).resolves.toBe(outputs.all);
+	await expect(
+		format(outputs['full-line'], {
+			...options,
+			tsCommentWrap: 'full-line',
+		})
+	).resolves.toBe(outputs['full-line']);
+});
+
+test('formats output from other plugins’ parser hooks', async () => {
+	const { astFormat, locEnd, locStart } =
+		pluginTypeScript.parsers!['oxc-ts']!;
+	const testPlugin: Plugin = {
+		parsers: {
+			'oxc-ts': {
+				astFormat,
+				locEnd,
+				locStart,
+				preprocess: async () => {
+					await new Promise((resolve) => setTimeout(resolve));
+					return '#!/usr/bin/env node\nfoo(  bar  )';
+				},
+			} as unknown as Parser,
+		},
+	};
+
+	const emptyPlugin: Plugin = {};
+
+	const options = {
+		parser: 'oxc-ts',
+		plugins: [testPlugin, emptyPlugin, pluginTypeScript],
+	};
+
+	const output = await format(TEST_JAVASCRIPT, options);
+
+	expect(output).toMatchInlineSnapshot(`
+		"#!/usr/bin/env node
+
+		foo(bar);
+		"
+	`);
 });
 
 test('formats code blocks in Markdown', async () => {
@@ -2412,6 +9105,110 @@ test('formats comments in code blocks in Markdown', async () => {
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 });
+
+test.each([
+	{
+		context: 'a Vue `script` block',
+		input: '<script>\n// foo bar baz qux quux corge\nfoo();\n</script>\n',
+		output: '<script>\n// foo bar baz qux\n// quux corge\nfoo();\n</script>\n',
+		parser: 'vue',
+	},
+	{
+		context: 'a Vue `script` block with `lang="ts"`',
+		input: '<script lang="ts">\n// foo bar baz qux quux corge\nfoo();\n</script>\n',
+		output: '<script lang="ts">\n// foo bar baz qux\n// quux corge\nfoo();\n</script>\n',
+		parser: 'vue',
+	},
+	{
+		context: 'a Vue `script` block with `lang="tsx"`',
+		input: '<script lang="tsx">\n// foo bar baz qux quux corge\nconst foo = <div />;\n</script>\n',
+		output: '<script lang="tsx">\n// foo bar baz qux\n// quux corge\nconst foo = <div />;\n</script>\n',
+		parser: 'vue',
+	},
+	{
+		context: 'an HTML `script` element',
+		input: '<script>\n// foo bar baz qux quux corge\nfoo();\n</script>\n',
+		output: '<script>\n  // foo bar baz qux\n  // quux corge\n  foo();\n</script>\n',
+		parser: 'html',
+	},
+	{
+		context: 'MDX exports',
+		input: 'export const foo = {\n  // bar baz qux quux corge grault\n  garply: 1,\n};\n\n# Waldo\n',
+		output: 'export const foo = {\n  // bar baz qux\n  // quux corge\n  // grault\n  garply: 1,\n};\n\n# Waldo\n',
+		parser: 'mdx',
+	},
+])(
+	'formats comments in $context',
+	async ({ input, output: expectedOutput, parser }) => {
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 20,
+		};
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each([
+	{
+		input: 'import foo from "bar"; // baz qux quux\n\n# Corge\n',
+		nodeTypes: ['import', 'heading'],
+		output: 'import foo from "bar"; // baz qux quux\n\n# Corge\n',
+		subject: 'a comment after the first import',
+	},
+	{
+		input: 'export const foo = { bar: 1 }; // baz qux quux\n\n# Corge\n',
+		nodeTypes: ['export', 'heading'],
+		output: 'export const foo = { bar: 1 }; // baz qux quux\n\n# Corge\n',
+		subject: 'a comment after the first export',
+	},
+	{
+		input: 'import foo from "bar";\nimport baz from "qux"; // quux corge grault\n\n# Garply\n',
+		nodeTypes: ['import', 'heading'],
+		output: 'import foo from "bar";\n// quux corge grault\nimport baz from "qux";\n\n# Garply\n',
+		subject: 'a comment after a later import',
+	},
+])(
+	'keeps an MDX block’s first statement first with $subject',
+	async ({ input, nodeTypes, output: expectedOutput }) => {
+		const options = { parser: 'mdx', plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(getMDXNodeTypes(output)).resolves.toStrictEqual(nodeTypes);
+	}
+);
+
+test.each([
+	{ document: 'MDX', language: 'js', parser: 'mdx' },
+	{ document: 'MDX', language: 'ts', parser: 'mdx' },
+	{ document: 'Markdown', language: 'js', parser: 'markdown' },
+])(
+	'moves trailing comments in a `$language` code block in $document',
+	async ({ language, parser }) => {
+		const input = `# Foo\n\n\`\`\`${language}\nimport bar from "baz"; // qux quux corge\n\`\`\`\n`;
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			`# Foo\n\n\`\`\`${language}\n// qux quux corge\nimport bar from "baz";\n\`\`\`\n`
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
 
 test('preserves invalid JavaScript class modifiers in Markdown code blocks', async () => {
 	const input = '```js\n@dec()\nabstract class Foo {}\n```\n';
@@ -2484,7 +9281,7 @@ test.each([
 });
 
 test.each(['all', 'none'] as const)(
-	'matches Babel comment placement around methods and directives in `%s` wrapping mode',
+	'matches Babel comment placement near methods and directives with `%s` wrapping',
 	async (tsCommentWrap) => {
 		const input = `class Foo {
   foo( // Comment 1
@@ -2610,7 +9407,7 @@ test.each(
 			] as const
 	)
 )(
-	'matches paired parser comment placement around $context in `$tsCommentWrap` wrapping mode',
+	'matches paired parsers’ comment placement around $context with `$tsCommentWrap`',
 	async ({ input, output: expectedOutput, tsCommentWrap }) => {
 		const options = { plugins: [pluginTypeScript], tsCommentWrap };
 
@@ -2641,478 +9438,12 @@ test.each(
 	}
 );
 
-test.each(
-	JAVASCRIPT_PARSER_NAMES.flatMap((parser) =>
-		[
-			{
-				comment:
-					'// @flow\n// strict checks catch mistakes before the code runs.\n',
-				wrapped:
-					'// @flow\n// strict checks catch mistakes\n// before the code runs.\n',
-			},
-			{
-				comment: '// @flow\n// strict-local checks this file.\n',
-				wrapped: '// @flow\n// strict-local checks this\n// file.\n',
-			},
-			{
-				comment: '// @flow\n// ordinary checks catch mistakes too.\n',
-				wrapped:
-					'// @flow\n// ordinary checks catch\n// mistakes too.\n',
-			},
-			...[
-				'// @flow strict\n',
-				'// @flow strict-local\n',
-				'// @noflow\n',
-				'// eslint-disable no-console -- @flow strict\n',
-				'"use babel"; // @flow\n',
-				'/** Legacy notes mention @flow\n * strict-local explicitly. */\n',
-				'/** Legacy work requires @flow\u00A0 */\n',
-				'// Legacy scripts use @flow\u00A0 with disabled checks.\n',
-			].map((comment) => ({ comment, wrapped: comment })),
-		].map(({ comment, wrapped }) => ({ comment, parser, wrapped }))
-	)
-)(
-	'preserves Flow directives in $comment and wraps neighboring prose with the `$parser` parser',
-	async ({ comment, parser, wrapped }) => {
-		const input = `${
-			comment
-		}\n// Legacy code mentions @flow, which is ordinary prose.\nconst x = 1;\n`;
-		const expectedOutput = `${
-			wrapped
-		}\n// Legacy code mentions @flow,\n// which is ordinary prose.\nconst x = 1;\n`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const unchanged = await format(input, {
-			...options,
-			tsCommentWrap: 'none',
-		});
-		const output = await format(input, options);
-		const referenceOutput = await format(input, referenceOptions);
-
-		expect(unchanged).toBe(input);
-		expect(output).toBe(expectedOutput);
-		expect(output).toBe(referenceOutput);
-
-		const referenceSecondPass = await format(
-			referenceOutput,
-			referenceOptions
-		);
-
-		expect(referenceSecondPass).toBe(output);
-		await expect(format(output, options)).resolves.toBe(
-			referenceSecondPass
-		);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'wraps prose and converts an ESLint directive around a Flow pragma with the `%s` parser',
-	async (parser) => {
-		const input = `// These initial notes are too long to fit at the chosen width.
-// @flow strict
-// This ordinary paragraph after the pragma should still wrap at the chosen width.
-// eslint-disable no-console
-const x = 1;
-`;
-		const expectedOutput = `// These initial notes are too
-// long to fit at the chosen
-// width.
-// @flow strict
-// This ordinary paragraph after
-// the pragma should still wrap
-// at the chosen width.
-/* eslint-disable no-console */
-const x = 1;
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const unchanged = await format(input, {
-			...options,
-			tsCommentWrap: 'none',
-		});
-		const output = await format(input, options);
-		const referenceOutput = await format(input, referenceOptions);
-
-		expect(unchanged).toBe(input);
-		expect(output).toBe(expectedOutput);
-		expect(output).toBe(referenceOutput);
-
-		const referenceSecondPass = await format(
-			referenceOutput,
-			referenceOptions
-		);
-
-		expect(referenceSecondPass).toBe(referenceOutput);
-		await expect(format(output, options)).resolves.toBe(
-			referenceSecondPass
-		);
-	}
-);
-
-test.each([
-	{
-		input: '<script>\n// foo bar baz qux quux corge\nfoo();\n</script>\n',
-		output: '<script>\n// foo bar baz qux\n// quux corge\nfoo();\n</script>\n',
-		parser: 'vue',
-	},
-	{
-		input: '<script lang="ts">\n// foo bar baz qux quux corge\nfoo();\n</script>\n',
-		output: '<script lang="ts">\n// foo bar baz qux\n// quux corge\nfoo();\n</script>\n',
-		parser: 'vue',
-	},
-	{
-		input: '<script lang="tsx">\n// foo bar baz qux quux corge\nconst foo = <div />;\n</script>\n',
-		output: '<script lang="tsx">\n// foo bar baz qux\n// quux corge\nconst foo = <div />;\n</script>\n',
-		parser: 'vue',
-	},
-	{
-		input: '<script>\n// foo bar baz qux quux corge\nfoo();\n</script>\n',
-		output: '<script>\n  // foo bar baz qux\n  // quux corge\n  foo();\n</script>\n',
-		parser: 'html',
-	},
-	{
-		input: 'export const foo = {\n  // bar baz qux quux corge grault\n  garply: 1,\n};\n\n# Waldo\n',
-		output: 'export const foo = {\n  // bar baz qux\n  // quux corge\n  // grault\n  garply: 1,\n};\n\n# Waldo\n',
-		parser: 'mdx',
-	},
-])(
-	'formats comments in embedded scripts with the `$parser` parser: $input',
-	async ({ input, output: expectedOutput, parser }) => {
-		const options = {
-			parser,
-			plugins: [pluginTypeScript],
-			printWidth: 20,
-		};
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each([
-	{
-		input: 'import foo from "bar"; // baz qux quux\n\n# Corge\n',
-		nodeTypes: ['import', 'heading'],
-		output: 'import foo from "bar"; // baz qux quux\n\n# Corge\n',
-		subject: 'a comment after the first import',
-	},
-	{
-		input: 'export const foo = { bar: 1 }; // baz qux quux\n\n# Corge\n',
-		nodeTypes: ['export', 'heading'],
-		output: 'export const foo = { bar: 1 }; // baz qux quux\n\n# Corge\n',
-		subject: 'a comment after the first export',
-	},
-	{
-		input: 'import foo from "bar";\nimport baz from "qux"; // quux corge grault\n\n# Garply\n',
-		nodeTypes: ['import', 'heading'],
-		output: 'import foo from "bar";\n// quux corge grault\nimport baz from "qux";\n\n# Garply\n',
-		subject: 'a comment after a later import',
-	},
-])(
-	'keeps an MDX block’s first statement first with $subject',
-	async ({ input, nodeTypes, output: expectedOutput }) => {
-		const options = { parser: 'mdx', plugins: [pluginTypeScript] };
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(getMDXNodeTypes(output)).resolves.toStrictEqual(nodeTypes);
-	}
-);
-
-test.each([
-	{ language: 'js', parser: 'mdx' },
-	{ language: 'ts', parser: 'mdx' },
-	{ language: 'js', parser: 'markdown' },
-])(
-	'moves trailing comments in a `$language` code block with the `$parser` parser',
-	async ({ language, parser }) => {
-		const input = `# Foo\n\n\`\`\`${language}\nimport bar from "baz"; // qux quux corge\n\`\`\`\n`;
-		const options = { parser, plugins: [pluginTypeScript] };
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(
-			`# Foo\n\n\`\`\`${language}\n// qux quux corge\nimport bar from "baz";\n\`\`\`\n`
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test('respects `printWidth`', async () => {
-	const options = {
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-		printWidth: 12,
-	};
-
-	const output = await format('// foo bar baz qux\n', options);
-
-	expect(output).toBe('// foo bar\n// baz qux\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('respects `useTabs`', async () => {
-	const options = {
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-		printWidth: 16,
-		tabWidth: 4,
-		useTabs: true,
-	};
-
-	const output = await format(
-		'function foo() {\n  // bar baz qux\n  quux();\n}\n',
-		options
-	);
-
-	expect(output).toBe(
-		'function foo() {\n\t// bar baz\n\t// qux\n\tquux();\n}\n'
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('respects `cursorOffset`', async () => {
-	const input = '#!/usr/bin/env node\nfoo(  |bar  )\n';
-
-	const result = await formatWithCursor(input.replace('|', ''), {
-		cursorOffset: input.indexOf('|'),
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-	});
-
-	expect(result.formatted.slice(result.cursorOffset)).toBe('bar);\n');
-
-	const inputWithComment = '// foo\n// ba|r\nbaz(  );\n';
-
-	const resultWithComment = await formatWithCursor(
-		inputWithComment.replace('|', ''),
-		{
-			cursorOffset: inputWithComment.indexOf('|'),
-			parser: 'oxc-ts',
-			plugins: [pluginTypeScript],
-		}
-	);
-
-	expect(
-		resultWithComment.formatted.slice(resultWithComment.cursorOffset)
-	).toBe('r\nbaz();\n');
-
-	const inputWithTrailingComment = 'foo(); // b|ar\n';
-
-	const resultWithTrailingComment = await formatWithCursor(
-		inputWithTrailingComment.replace('|', ''),
-		{
-			cursorOffset: inputWithTrailingComment.indexOf('|'),
-			parser: 'oxc-ts',
-			plugins: [pluginTypeScript],
-		}
-	);
-
-	expect(
-		resultWithTrailingComment.formatted.slice(
-			resultWithTrailingComment.cursorOffset
-		)
-	).toBe('ar\nfoo();\n');
-});
-
-test.each(['cr', 'crlf'] as const)(
-	'respects `endOfLine: %s`',
-	async (endOfLine) => {
-		const options = {
-			endOfLine,
-			parser: 'oxc-ts',
-			plugins: [pluginTypeScript],
-		};
-
-		const output = await format(
-			'#!/usr/bin/env node\n// foo\n// bar\nbaz(`\nqux\n`)\n',
-			options
-		);
-
-		expect(output).toBe(
-			'#!/usr/bin/env node\n\n// foo bar\nbaz(`\nqux\n`);\n'.replaceAll(
-				'\n',
-				endOfLine === 'cr' ? '\r' : '\r\n'
-			)
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test('respects `rangeStart` and `rangeEnd`', async () => {
-	const input = '#!/usr/bin/env node\nfoo(  bar  )\nbaz(  qux  )\n';
-
-	const expectedOutput = await format(input, {
-		parser: 'typescript',
-		rangeEnd: 32,
-		rangeStart: 20,
-	});
-
-	await expect(
-		format(input, {
-			parser: 'oxc-ts',
-			plugins: [pluginTypeScript],
-			rangeEnd: 32,
-			rangeStart: 20,
-		})
-	).resolves.toBe(expectedOutput);
-});
-
-test('respects `rangeStart` and `rangeEnd` with `insertPragma`', async () => {
-	const input = '/** @format */\nfoo(  bar  )\nbaz(  qux  )\n';
-	const options = {
-		insertPragma: true,
-		parser: 'oxc-ts',
-		rangeEnd: 27,
-		rangeStart: 0,
-	};
-
-	const expectedOutput = await format(input, {
-		...options,
-		parser: 'typescript',
-	});
-
-	await expect(
-		format(input, {
-			...options,
-			plugins: [pluginTypeScript],
-		})
-	).resolves.toBe(expectedOutput);
-});
-
-test('respects `checkIgnorePragma`', async () => {
-	const input = '#!/usr/bin/env node\n/** @noformat */\nfoo(  bar  )\n';
-
-	const expectedOutput = await format(input, {
-		checkIgnorePragma: true,
-		parser: 'typescript',
-	});
-
-	const options = {
-		checkIgnorePragma: true,
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-	};
-
-	const output = await format(input, options);
-
-	expect(output).toBe(expectedOutput);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('respects `insertPragma`', async () => {
-	const input = 'foo(  bar  )\n';
-
-	const expectedOutput = await format(input, {
-		insertPragma: true,
-		parser: 'typescript',
-	});
-
-	const options = {
-		insertPragma: true,
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-	};
-
-	const output = await format(input, options);
-
-	expect(output).toBe(expectedOutput);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps docblocks with Prettier pragmas through subsequent passes with the `%s` parser',
-	async (parser) => {
-		const docblock = `/**
- * These ordinary words exceed the print width but stay in the docblock.
- */`;
-		const input = `${docblock}\n\n// These ordinary words still wrap outside the docblock.\nfoo(  );\n`;
-		const options = {
-			insertPragma: true,
-			parser,
-			plugins: [pluginTypeScript],
-			printWidth: 32,
-		};
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
-		const inserted = `/**
- * These ordinary words exceed the print width but stay in the docblock.
- *
- * @format
- */
-
-// These ordinary words still wrap outside the docblock.
-foo();
-`;
-		const wrapped = inserted.replace(
-			'still wrap outside',
-			'still\n// wrap outside'
-		);
-		const secondPass = await format(output, options);
-
-		expect(output).toBe(inserted);
-		expect(secondPass).toBe(wrapped);
-		await expect(format(secondPass, options)).resolves.toBe(secondPass);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(secondPass);
-		await expect(format(secondPass, reference)).resolves.toBe(secondPass);
-
-		const withPrettierPragma = inserted.replace('@format', '@prettier');
-		const expectedWithPrettierPragma = wrapped.replace(
-			'@format',
-			'@prettier'
-		);
-		const requireOptions = {
-			...options,
-			insertPragma: false,
-			requirePragma: true,
-		};
-		const requireReference = {
-			...requireOptions,
-			parser: reference.parser,
-		};
-		const withPrettierOutput = await format(
-			withPrettierPragma,
-			requireOptions
-		);
-
-		expect(withPrettierOutput).toBe(expectedWithPrettierPragma);
-		await expect(format(withPrettierOutput, requireOptions)).resolves.toBe(
-			withPrettierOutput
-		);
-		await expect(
-			format(withPrettierPragma, requireReference)
-		).resolves.toBe(withPrettierOutput);
-		await expect(
-			format(withPrettierOutput, requireReference)
-		).resolves.toBe(withPrettierOutput);
-	}
-);
-
 test('stabilizes two passes after the one that merges a pragma into a docblock', async () => {
 	const input = `/**
  * Existing docblock.
  */
 /** Short doc */ // trailing comment
-const y = 2;
+const foo = 2;
 `;
 	const options = {
 		insertPragma: true,
@@ -3127,7 +9458,7 @@ const y = 2;
  */
 
 /** Short doc */ // trailing comment
-const y = 2;
+const foo = 2;
 `;
 
 	const firstPass = await format(input, options);
@@ -3149,7 +9480,7 @@ const y = 2;
 
 // trailing comment
 /** Short doc */
-const y = 2;
+const foo = 2;
 `);
 	expect(thirdPass).toBe(`/**
  * Existing docblock.
@@ -3161,7 +9492,7 @@ const y = 2;
 /**
  * Short doc
  */
-const y = 2;
+const foo = 2;
 `);
 	await expect(format(thirdPass, options)).resolves.toBe(thirdPass);
 	await expect(format(input, referenceOptions)).resolves.toBe(firstPass);
@@ -3169,6077 +9500,3 @@ const y = 2;
 	await expect(format(secondPass, referenceOptions)).resolves.toBe(thirdPass);
 	await expect(format(thirdPass, referenceOptions)).resolves.toBe(thirdPass);
 });
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'adds an empty line after a shebang when inserting a pragma with the `%s` parser',
-	async (parser) => {
-		const options = {
-			insertPragma: true,
-			parser,
-			plugins: [pluginTypeScript],
-		};
-
-		const output = await format(
-			'#!/usr/bin/env node\nfoo(  bar  )\n',
-			options
-		);
-
-		expect(output).toBe(
-			'#!/usr/bin/env node\n\n/** @format */\n\nfoo(bar);\n'
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{ character: '\u2028', separator: 'a line separator' },
-		{ character: '\u2029', separator: 'a paragraph separator' },
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'wraps comments after a shebang with $separator on pragma insertion (`$parser`)',
-	async ({ character, parser }) => {
-		const input = `#!/usr/bin/env node${character}\n// alpha bravo charlie delta echo foxtrot golf hotel\nbar(); // Comment\n`;
-		const options = {
-			insertPragma: true,
-			parser,
-			plugins: [pluginTypeScript],
-			printWidth: 30,
-		};
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-		const unwrapped =
-			'#!/usr/bin/env node\n\n/** @format */\n\n// alpha bravo charlie delta echo foxtrot golf hotel\nbar(); // Comment\n';
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(
-			'#!/usr/bin/env node\n\n/** @format */\n\n// alpha bravo charlie delta\n// echo foxtrot golf hotel\n//\n// Comment\nbar();\n'
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves syntax error messages, locations, and code frames with the `%s` parser',
-	async (parser) => {
-		const inputs = [
-			'#!/usr/bin/env node\nconst foo = ;\n',
-			'#!/usr/bin/env node\r\nconst foo = ;\r\n',
-			'#!/usr/bin/env node\n// bar baz qux quux corge grault garply waldo fred plugh xyzzy thud foo bar\nconst foo = ;\n',
-			'#!/usr/bin/env node\nfoo(); // bar baz qux quux corge grault garply waldo fred plugh xyzzy\nconst foo = ;\n',
-			'#!/usr/bin/env node\n#!bar\nfoo();\n',
-			'#!/usr/bin/env node\nfoo(',
-		];
-		const unwrappedPlugin: Plugin = {
-			parsers: { [parser]: UNWRAPPED_PARSERS[parser]! },
-		};
-
-		const errors = await getFormatErrors(inputs, {
-			parser,
-			plugins: [pluginTypeScript],
-		});
-		const expectedErrors = await getFormatErrors(inputs, {
-			parser,
-			plugins: [unwrappedPlugin],
-		});
-
-		expect([...errors, ...expectedErrors]).toStrictEqual(
-			[...inputs, ...inputs].map(() => expect.any(SyntaxError))
-		);
-		expect(errors.map(describeError)).toStrictEqual(
-			expectedErrors.map(describeError)
-		);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves syntax errors from a prior plugin’s preprocessed source with the `%s` parser',
-	async (parser) => {
-		const inputs = [
-			'const foo = ;\n',
-			'#!/usr/bin/env node\nconst foo = ;\n',
-		];
-		const priorPlugin: Plugin = {
-			parsers: {
-				[parser]: {
-					...UNWRAPPED_PARSERS[parser]!,
-					preprocess: (text) => text.replace('foo', 'bar\n'),
-				},
-			},
-		};
-
-		const errors = await getFormatErrors(inputs, {
-			parser,
-			plugins: [priorPlugin, pluginTypeScript],
-		});
-		const expectedErrors = await getFormatErrors(inputs, {
-			parser,
-			plugins: [priorPlugin],
-		});
-
-		expect([...errors, ...expectedErrors]).toStrictEqual(
-			[...inputs, ...inputs].map(() => expect.any(SyntaxError))
-		);
-		expect(errors.map(describeError)).toStrictEqual(
-			expectedErrors.map(describeError)
-		);
-	}
-);
-
-test('respects `requirePragma`', async () => {
-	const options = {
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-		requirePragma: true,
-	};
-
-	const input = '#!/usr/bin/env node\nfoo(  bar  )\n';
-
-	await expect(format(input, options)).resolves.toBe(input);
-
-	const output = await format(
-		'#!/usr/bin/env node\n/** @format */\nfoo(  bar  )\n',
-		options
-	);
-
-	expect(output).toBe('#!/usr/bin/env node\n\n/** @format */\nfoo(bar);\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('formats output from other plugins’ parser hooks', async () => {
-	const { astFormat, locEnd, locStart } =
-		pluginTypeScript.parsers!['oxc-ts']!;
-	const testPlugin: Plugin = {
-		parsers: {
-			'oxc-ts': {
-				astFormat,
-				locEnd,
-				locStart,
-				preprocess: async () => {
-					await new Promise((resolve) => setTimeout(resolve));
-					return '#!/usr/bin/env node\nfoo(  bar  )';
-				},
-			} as unknown as Parser,
-		},
-	};
-
-	const emptyPlugin: Plugin = {};
-
-	const options = {
-		parser: 'oxc-ts',
-		plugins: [testPlugin, emptyPlugin, pluginTypeScript],
-	};
-
-	const output = await format(TEST_JAVASCRIPT, options);
-
-	expect(output).toMatchInlineSnapshot(`
-		"#!/usr/bin/env node
-
-		foo(bar);
-		"
-	`);
-});
-
-test('supports `tsCommentWrap`', async () => {
-	const input =
-		'/*\n * foo   bar\n */\n// foo bar baz\n// qux\ncorge(); // grault\n';
-	const options = {
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-		printWidth: 20,
-	};
-
-	const outputs = {
-		'all': await format(input, {
-			...options,
-			tsCommentWrap: 'all',
-		}),
-		'full-line': await format(input, {
-			...options,
-			tsCommentWrap: 'full-line',
-		}),
-		'none': await format(input, {
-			...options,
-			tsCommentWrap: 'none',
-		}),
-	};
-
-	expect(outputs).toStrictEqual({
-		'all': '/*\n * foo bar\n */\n// foo bar baz qux\n//\n// grault\ncorge();\n',
-		'full-line':
-			'/*\n * foo bar\n */\n// foo bar baz qux\ncorge(); // grault\n',
-		'none': await format(input, {
-			parser: 'typescript',
-			printWidth: 20,
-		}),
-	});
-	await expect(format(outputs.all, options)).resolves.toBe(outputs.all);
-	await expect(
-		format(outputs['full-line'], {
-			...options,
-			tsCommentWrap: 'full-line',
-		})
-	).resolves.toBe(outputs['full-line']);
-});
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'converts the first line of mid-array ESLint settings with the `%s` parser',
-	async (parser) => {
-		const input = String.raw`// eslint no-restricted-globals: ["error", "\"]"
-// , "event"]
-foo();
-
-bar(); // eslint no-warning-comments: ["error", {"terms": ["\\\"}]]"
-// , "todo"]}]
-
-// eslint no-restricted-globals: ["error", "\""]
-// Ordinary words should still wrap across comment lines.
-baz();
-
-// eslint no-restricted-globals: ["warn", "\\"]
-// Nearby words should also wrap below a complete setting.
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output)
-			.toBe(String.raw`/* eslint no-restricted-globals: ["error", "\"]" */
-// , "event"]
-foo();
-
-bar(); /* eslint no-warning-comments: ["error", {"terms": ["\\\"}]]" */
-// , "todo"]}]
-
-/* eslint no-restricted-globals: ["error", "\""] */
-// Ordinary words should still
-// wrap across comment lines.
-baz();
-
-/* eslint no-restricted-globals: ["warn", "\\"] */
-// Nearby words should also wrap
-// below a complete setting.
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves whole ESLint and CSpell block comments with the `%s` parser',
-	async (parser) => {
-		const input = `/* cspell:disable-next-line */
-/* eslint-disable no-console,
- * no-alert,   no-debugger,
- * no-undef
- */
-foo();
-
-/* global foo, nosem,
- * bar:readonly,   baz:writable,
- * qux:readonly
- */
-bar();
-
-/* cspell:disable-line
- * foo   bar baz qux quux corge grault
- */
-baz();
-
-/* eslint-disable-next-line no-console -- cspell:disable-line
- * foo   bar baz qux quux corge grault
- */
-qux();
-
-/* cspell:disable-next-line */
-/* eslint-disable no-console -- foo
- * bar   baz
- * qux
- */
-quux();
-
-/* cspell:disable-next-line */
-/** global changes
- * bar   baz
- * qux
- */
-corge();
-
-/* cspell:disable-next-line */
-/* eslint no-restricted-syntax: ["error", {message: "foo--bar",
- * selector: "DebuggerStatement"
- * }]
- */
-grault();
-
-// global quux: readonly
-garply();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 24 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-		const referenceOutput = await format(input, referenceOptions);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(
-			input.replace(
-				'// global quux: readonly',
-				'/* global quux: readonly */'
-			)
-		);
-		expect(output).toBe(referenceOutput);
-
-		const secondPass = format(output, options);
-
-		await expect(secondPass).resolves.toBe(output);
-		await expect(secondPass).resolves.toBe(
-			await format(referenceOutput, referenceOptions)
-		);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps block comment text covered by next-line directives with the `%s` parser',
-	async (parser) => {
-		const input = `// eslint-disable-next-line jsdoc/check-tag-names
-/** @customTag */
-const foo = 1;
-
-/* eslint-disable-next-line no-warning-comments */
-/* TODO: keep the original opener
- * Supporting details should stay on their original line.
- */
-const bar = 2;
-
-/// eslint-disable-next-line jsdoc/check-tag-names
-/** @customTag */
-const baz = 3;
-
-/** eslint-disable-next-line jsdoc/check-tag-names */
-/** @customTag */
-const qux = 4;
-
-/* eslint-disable-next-line jsdoc/check-tag-names */ /// eslint-disable-next-line other
-/** @customTag */
-const quux = 5;
-
-/* eslint-disable-next-line jsdoc/valid-types */
-/** @param {{
- * label: 'two  spaces',
- * count: number
- * }} options
- */
-function corge(options) {}
-
-/* oxlint-disable-next-line */
-/** @example
- */
-const grault = 6;
-
-/* c8 ignore next */
-/** @customTag */
-const garply = 7;
-
-// cspell:disable-next-line
-
-/* These ordinary words stay together on the next covered line
- * These ordinary words stay on the original line
- */
-waldo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output)
-			.toBe(`/* eslint-disable-next-line jsdoc/check-tag-names */
-/** @customTag */
-const foo = 1;
-
-/* eslint-disable-next-line no-warning-comments */
-/* TODO: keep the original opener
- * Supporting details should stay on their original line.
- */
-const bar = 2;
-
-/// eslint-disable-next-line jsdoc/check-tag-names
-/**
- * @customTag
- */
-const baz = 3;
-
-/** eslint-disable-next-line jsdoc/check-tag-names */
-/**
- * @customTag
- */
-const qux = 4;
-
-/* eslint-disable-next-line jsdoc/check-tag-names */ /// eslint-disable-next-line other
-/** @customTag */
-const quux = 5;
-
-/* eslint-disable-next-line jsdoc/valid-types */
-/** @param {{
- * label: 'two  spaces',
- * count: number
- * }} options
- */
-function corge(options) {}
-
-/* oxlint-disable-next-line */
-/** @example
- */
-const grault = 6;
-
-/* c8 ignore next */
-/** @customTag */
-const garply = 7;
-
-// cspell:disable-next-line
-
-/* These ordinary words stay together on the next covered line
- * These ordinary words stay on the original line
- */
-waldo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test('preserves the comment below a slash-prefixed TypeScript block suppression', async () => {
-	const input = `/*
- /@ts-expect-error */
-/*
- * This is a very long comment directly covered by the directive above.
- */
-const x: number = "a";
-
-/*
- * This is a very long comment that no directive covers, so it still wraps.
- */
-const y = 2;
-`;
-	const options = {
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-		printWidth: 40,
-	};
-	const referenceOptions = { ...options, parser: 'typescript' };
-
-	const output = await format(input, options);
-
-	await expect(
-		format(input, { ...options, tsCommentWrap: 'none' })
-	).resolves.toBe(input);
-	await expect(
-		format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-	).resolves.toBe(input);
-	expect(output).toBe(`/*
- /@ts-expect-error */
-/*
- * This is a very long comment directly covered by the directive above.
- */
-const x: number = "a";
-
-/*
- * This is a very long comment that no
- * directive covers, so it still wraps.
- */
-const y = 2;
-`);
-	await expect(format(output, options)).resolves.toBe(output);
-	await expect(format(input, referenceOptions)).resolves.toBe(output);
-	await expect(format(output, referenceOptions)).resolves.toBe(output);
-});
-
-test('keeps TypeScript block suppressions in effect after marker characters, Unicode whitespace, and line breaks', async () => {
-	const covered = `/*
- * @ts-expect-error */
-// This prose is directly covered by the directive above it.
-// This later prose has no directive above it, so it still wraps.
-// eslint-disable-next-line no-console
-const foo: number = "a";
-
-/*
- /@ts-expect-error */
-// This prose is directly covered by the directive above it.
-// This later prose has no directive above it, so it still wraps.
-// eslint-disable-next-line no-console
-const bar: number = "a";
-
-garply(); /*/@ts-expect-error */
-// This prose is directly covered by the directive above it.
-// This later prose has no directive above it, so it still wraps.
-// eslint-disable-next-line no-console
-const waldo: number = "a";
-`;
-	const preserved = `
-/*
-\u00A0/@ts-expect-error */
-// eslint-disable-next-line no-console
-const baz: number = "a";
-
-/* Explains the suppression\u2028@ts-expect-error */
-// This prose is directly covered by the directive above it.
-// eslint-disable-next-line no-console
-const qux: number = "a";
-
-/*
- * Explains the suppression\u2029@ts-ignore */
-const quux: number = "a";
-`;
-	const unindented = `
-/*
-\u00A0* @ts-ignore */
-const corge: number = "a";
-`;
-	const control = `
-/*
- * foo / @ts-ignore */
-// This prose has no directive above it, so it still wraps.
-// eslint-disable-next-line no-console
-const grault = 1;
-
-fred(); /* /@ts-expect-error */
-// This prose has no directive above it, so it still wraps.
-// eslint-disable-next-line no-console
-const plugh = 1;
-`;
-	const input = `${covered}${preserved}${unindented}${control}`;
-	const options = {
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-		printWidth: 40,
-	};
-	const referenceOptions = { ...options, parser: 'typescript' };
-	const indented = unindented.replace('\u00A0*', ' *');
-
-	const output = await format(input, options);
-
-	await expect(
-		format(input, { ...options, tsCommentWrap: 'none' })
-	).resolves.toBe(`${covered}${preserved}${indented}${control}`);
-	await expect(
-		format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-	).resolves.toBe(`${covered}${preserved}${indented}${control}`);
-	expect(output).toBe(`/*
- * @ts-expect-error */
-// This prose is directly covered by the directive above it.
-// This later prose has no directive
-// above it, so it still wraps.
-// eslint-disable-next-line no-console
-const foo: number = "a";
-
-/*
- /@ts-expect-error */
-// This prose is directly covered by the directive above it.
-// This later prose has no directive
-// above it, so it still wraps.
-// eslint-disable-next-line no-console
-const bar: number = "a";
-
-garply(); /*/@ts-expect-error */
-// This prose is directly covered by the directive above it.
-// This later prose has no directive
-// above it, so it still wraps.
-// eslint-disable-next-line no-console
-const waldo: number = "a";
-${preserved}${indented}
-/*
- * foo / @ts-ignore
- */
-// This prose has no directive above it,
-// so it still wraps.
-/* eslint-disable-next-line no-console */
-const grault = 1;
-
-fred(); /* /@ts-expect-error */
-// This prose has no directive above it,
-// so it still wraps.
-/* eslint-disable-next-line no-console */
-const plugh = 1;
-`);
-	await expect(format(output, options)).resolves.toBe(output);
-	await expect(format(input, referenceOptions)).resolves.toBe(output);
-	await expect(format(output, referenceOptions)).resolves.toBe(output);
-});
-
-test.each(
-	[
-		{
-			input: '//\u00A0oxlint-disable-next-line no-debugger -- foo bar baz qux quux\ndebugger;\n',
-			output: '/* \u00A0oxlint-disable-next-line no-debugger -- foo bar baz qux quux */\ndebugger;\n',
-			printWidth: 40,
-			space: 'a no-break space',
-			subject: 'a long Oxlint directive',
-		},
-		{
-			input: '//\u00A0oxlint-disable-next-line no-debugger\ndebugger; // foo\n',
-			output: '/* \u00A0oxlint-disable-next-line no-debugger */\ndebugger; // foo\n',
-			space: 'a no-break space',
-			subject: 'an Oxlint next-line directive',
-		},
-		{
-			input: '//\u3000oxlint-disable no-debugger -- foo bar baz\ndebugger;\neval("1");\n',
-			output: '/* \u3000oxlint-disable no-debugger -- foo bar baz */\ndebugger;\neval("1");\n',
-			printWidth: 25,
-			space: 'an ideographic space',
-			subject: 'an Oxlint disable directive',
-		},
-		{
-			input: '//\uFEFFoxlint-disable-next-line no-debugger -- foo bar baz qux quux\ndebugger;\n',
-			output: '// \uFEFFoxlint-disable-next-line no-debugger\n// -- foo bar baz qux quux\ndebugger;\n',
-			printWidth: 40,
-			space: 'a byte order mark',
-			subject: 'an Oxlint next-line directive',
-		},
-		{
-			input: '/*\u0085oxlint-disable-next-line no-debugger */\ndebugger; // foo\n',
-			space: 'a next line character',
-			subject: 'an Oxlint block directive',
-		},
-		{
-			input: '/*\u0085oxlint-disable no-debugger -- foo bar\n * baz qux quux corge grault\n */\ndebugger;\n',
-			printWidth: 40,
-			space: 'a next line character',
-			subject: 'a multiline Oxlint block directive',
-		},
-		{
-			input: '//\uFEFFeslint-disable-next-line no-console -- foo bar baz qux\nconsole.log(1); // quux\n',
-			output: '/* \uFEFFeslint-disable-next-line no-console -- foo bar baz qux */\nconsole.log(1); // quux\n',
-			printWidth: 40,
-			space: 'a byte order mark',
-			subject: 'an ESLint next-line directive',
-		},
-		{
-			input: 'debugger; //\u0085eslint-disable-line no-debugger\n',
-			output: 'debugger; /* \u0085eslint-disable-line no-debugger */\n',
-			space: 'a next line character',
-			subject: 'a trailing `eslint-disable-line` comment',
-		},
-		{
-			input: '//\fprettier-ignore\nconst  foo  =  1; // bar\n',
-			output: '/* \fprettier-ignore */\nconst  foo  =  1; // bar\n',
-			space: 'a form feed',
-			subject: '`prettier-ignore`',
-		},
-		{
-			input: "//\u00A0@ts-expect-error\nconst foo: number = 'bar'; // baz\n",
-			output: '/* \u00A0@ts-expect-error */\nconst foo: number = "bar"; // baz\n',
-			parsers: ['oxc-ts'],
-			space: 'a no-break space',
-			subject: 'a TypeScript suppression',
-			unwrapped:
-				'//\u00A0@ts-expect-error\nconst foo: number = "bar"; // baz\n',
-		},
-		{
-			input: '//\u00A0@ts-nocheck foo bar baz qux\n// quux\nlet foo;\n',
-			output: '//\u00A0@ts-nocheck foo bar baz qux\n//\n// quux\nlet foo;\n',
-			printWidth: 20,
-			space: 'a no-break space',
-			subject: 'a `@ts-nocheck` comment',
-		},
-		{
-			input: 'foo(); //\u00A0@ts-nocheck\n',
-			space: 'a no-break space',
-			subject: 'a trailing `@ts-nocheck` comment',
-		},
-		{
-			input: '//\u00A0v8 ignore next\nfoo(); // bar\n',
-			output: '/* \u00A0v8 ignore next */\nfoo(); // bar\n',
-			space: 'a no-break space',
-			subject: 'a coverage hint',
-		},
-		{
-			input: '//\u00A0#region foo bar baz qux\n// quux\nlet foo;\n',
-			output: '//\u00A0#region foo bar baz qux\n//\n// quux\nlet foo;\n',
-			printWidth: 20,
-			space: 'a no-break space',
-			subject: 'a `#region` comment',
-		},
-		{
-			input: '//\u00A0global foo\nfoo = 1;\n',
-			output: '/* \u00A0global foo */\nfoo = 1;\n',
-			space: 'a no-break space',
-			subject: 'a `global` comment',
-		},
-		{
-			input: '//\u00A0eslint-disable no-console,\n//   no-debugger\nconsole.log(1);\n',
-			space: 'a no-break space',
-			subject: 'an ESLint rule list across lines',
-		},
-		{
-			input: '// foo bar\n//\u00A0ESLINT-DISABLE no-console\n// baz\nconsole.log(1);\n',
-			space: 'a no-break space',
-			subject: 'an uppercase variant of `eslint-disable`',
-		},
-		{
-			input: '// foo\n//\u00A0ESLint-Env node\n// bar\nfoo();\n',
-			space: 'a no-break space',
-			subject: 'a mixed-case variant of `eslint-env`',
-		},
-	].flatMap(({ parsers = OXC_PARSER_NAMES, ...example }) =>
-		parsers.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'formats $subject after $space like the built-in parser (`$parser`)',
-	async ({
-		input,
-		output: expectedOutput = input,
-		parser,
-		printWidth = 80,
-		unwrapped = input,
-	}) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'wraps prose without forming directives after Unicode spaces with the `%s` parser',
-	async (parser) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-		const input = `// foo bar baz qux \u00A0prettier-ignore quux
-let foo;
-
-// foo
-// bar baz qux quux corge \u0085oxlint-disable
-let bar;
-
-// foo bar baz qux quux corge \u0085c8 ignore next
-let baz;
-
-//\u00A0foo bar baz qux quux corge grault
-let qux;
-`;
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// foo bar baz qux \u00A0prettier-ignore
-// quux
-let foo;
-
-// foo bar baz qux quux corge \u0085oxlint-disable
-let bar;
-
-// foo bar baz qux quux corge
-// \u0085c8 ignore next
-let baz;
-
-// \u00A0foo bar baz qux quux corge
-// grault
-let qux;
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{ character: '\u2028', separator: 'a line separator' },
-		{ character: '\u2029', separator: 'a paragraph separator' },
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'keeps comments covered by `@ts-expect-error` after $separator with `$parser`',
-	async ({ character, parser }) => {
-		// With a space before `@ts-expect-error`, the marker starts mid-line
-		// and the following comments can move or wrap.
-		const covered = `/* Explains${character}@ts-expect-error */
-const foo = "a"; // Comment
-
-/* Explains${character}@ts-expect-error */
-/*
- * alpha bravo charlie delta echo foxtrot golf hotel
- */
-const bar = "b";
-`;
-		const input = `${covered}
-/* Explains @ts-expect-error */
-const baz = "c"; // Comment
-
-/* Explains @ts-expect-error */
-/*
- * alpha bravo charlie delta echo foxtrot golf hotel
- */
-const qux = "d";
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`${covered}
-/* Explains @ts-expect-error */
-// Comment
-const baz = "c";
-
-/* Explains @ts-expect-error */
-/*
- * alpha bravo charlie delta
- * echo foxtrot golf hotel
- */
-const qux = "d";
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test('preserves a block comment containing lowercase `@jsximportsource`', async () => {
-	const input = `/*
- * Module description text
- * @jsximportsource preact
- */
-export const el = <div />;
-
-/*
- * This is a long comment without a pragma, so it still wraps.
- */
-foo();
-`;
-	const options = {
-		filepath: 'a.tsx',
-		parser: 'oxc-ts',
-		plugins: [pluginTypeScript],
-		printWidth: 42,
-	};
-	const referenceOptions = { ...options, parser: 'typescript' };
-
-	const output = await format(input, options);
-
-	await expect(
-		format(input, { ...options, tsCommentWrap: 'none' })
-	).resolves.toBe(input);
-	await expect(
-		format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-	).resolves.toBe(input);
-	expect(output).toBe(`/*
- * Module description text
- * @jsximportsource preact
- */
-export const el = <div />;
-
-/*
- * This is a long comment without a
- * pragma, so it still wraps.
- */
-foo();
-`);
-	await expect(format(output, options)).resolves.toBe(output);
-	await expect(format(input, referenceOptions)).resolves.toBe(output);
-	await expect(format(output, referenceOptions)).resolves.toBe(output);
-});
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves block comments regardless of marker case with the `%s` parser',
-	async (parser) => {
-		const preserved = `/*
- * Copyright 2026 foo and contributors, @License MIT
- */
-foo();
-
-/**
- * Keeps this banner in the bundle for auditors, @Preserve
- */
-bar();
-
-/*
- * The checker can't see that the value is narrowed
- * @TS-ignore */
-baz();
-
-/* Deno-lint-ignore no-explicit-any for the upstream type
- */
-quux();
-
-/* C8 ignore next because only Windows hosts run it
- */
-corge();
-
-/** Istanbul ignore else because only Windows hosts run it
- */
-grault();
-
-/* V8 ignore nextline because only Windows hosts run it
- */
-garply();
-`;
-		const input = `${preserved}
-/* PRETTIER-IGNORE
- */
-const qux   =   1;
-
-/*
- * ESLint can't flag this ordinary prose, so it still wraps.
- */
-waldo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input.replace('qux   =   1', 'qux = 1'));
-		expect(output).toBe(`${preserved}
-/* PRETTIER-IGNORE
- */
-const qux = 1;
-
-/*
- * ESLint can't flag this ordinary
- * prose, so it still wraps.
- */
-waldo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves the comment form of directive case variants with the `%s` parser',
-	async (parser) => {
-		const kept = `// C8 ignore stop
-// Node:Coverage disable
-// foo Gitleaks:Allow bar baz qux quux corge grault
-// Biome-Ignore lint: foo
-// foo bar baz qux quux corge grault garply
-// V8 ignore next
-// foo bar baz qux quux corge grault garply
-// ESLint-Disable-Next-Line no-console
-// foo bar baz qux quux corge grault garply
-// #Region foo
-// #EndRegion
-// Prettier-Ignore
-const foo = 1;
-
-// Copyright foo bar baz qux quux corge, @License MIT
-bar();
-
-/*
- * ESLint-Disable no-console because foo bar baz qux quux corge
- */
-baz();
-
-/// ESLint-Env node, browser foo bar baz qux quux`;
-		const input = `// foo bar baz qux quux corge grault garply
-// ESLint-Disable no-console
-// foo bar baz qux quux corge grault garply
-// Oxlint-Enable no-console
-// ESLint-Env node
-// @JSX h
-// C8 ignore start
-// foo bar baz qux quux corge grault garply
-${kept}
-/// foo bar baz
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// foo bar baz qux quux corge grault
-// garply
-// ESLint-Disable no-console
-// foo bar baz qux quux corge grault
-// garply
-// Oxlint-Enable no-console
-// ESLint-Env node
-// @JSX h
-// C8 ignore start
-// foo bar baz qux quux corge grault
-// garply
-${kept}
-// foo bar baz
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps marked comments trailing regardless of marker case with the `%s` parser',
-	async (parser) => {
-		const kept = `foo(); // ESLint-Disable-Line no-console
-bar(); // Gitleaks:Allow
-baz(); // foo NoSonar
-qux(); // ESLINT-DISABLE no-console
-quux(); // @TS-Ignore
-corge(); // #Region foo
-grault(); // ESLint-Env node
-garply(); // @Flow
-`;
-		const input = `${kept}waldo(); // a trailing prose comment to move
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`${kept}// a trailing prose comment to move
-waldo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves comments below next-line directive case variants with the `%s` parser',
-	async (parser) => {
-		const kept = `// @TS-Ignore
-// eslint-disable no-console
-foo();
-
-// ESLint-Disable-Next-Line no-alert
-// eslint-disable no-console
-bar();
-
-// ESLint-Disable-Next-Line no-alert
-baz(); // a trailing prose comment
-`;
-		const input = `${kept}
-qux(); // a trailing prose comment
-`;
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`${kept}
-// a trailing prose comment
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves continued rule lists for directive case variants with the `%s` parser',
-	async (parser) => {
-		const input = `// ESLINT-DISABLE no-console,
-// no-alert foo bar baz qux quux corge grault garply
-foo();
-
-bar(); // ESLINT-DISABLE no-console,
-// no-alert foo bar baz qux quux corge grault garply
-baz();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(input);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'avoids forming directive case variants during reflow with the `%s` parser',
-	async (parser) => {
-		const joined = `// C8
-// ignore next foo
-bar();
-
-// Istanbul
-// ignore else foo
-baz();
-`;
-		const input = `// foo bar baz quxxx C8 ignore next
-// foo bar baz quxxx Istanbul ignore
-// foo bar baz quxxx V8 ignore next
-// foo bar baz quxx Pragma: allowlist
-foo();
-
-${joined}`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 20 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// foo bar baz quxxx C8
-// ignore next foo
-// bar baz quxxx Istanbul
-// ignore foo bar
-// baz quxxx V8
-// ignore next foo
-// bar baz quxx Pragma:
-// allowlist
-foo();
-
-${joined}`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'reflows prose starting with `Global`, `Exported`, `ESLint`, or `Region` (`%s`)',
-	async (parser) => {
-		const input = `// foo bar baz
-// Global counter foo bar baz qux quux
-// Exported names foo bar baz qux quux
-// ESLint can't see this foo bar baz qux
-// Region names foo bar baz qux quux
-foo(); // Global counter
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// foo bar baz Global counter
-// foo bar baz qux quux
-// Exported names foo bar baz
-// qux quux ESLint can't see
-// this foo bar baz qux Region
-// names foo bar baz qux quux
-//
-// Global counter
-foo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps multi-line lint arguments and their explanations together with the `%s` parser',
-	async (parser) => {
-		const input = `/* cspell:disable-next-line */
-/* oxlint-disable-line no-console,
- * no-alert,    no-debugger,
- * semi - The last argument ends here.
- * The explanation can wrap across several comment lines.
- */
-foo();
-
-/* cspell:disable-next-line */
-/* eslint-disable-next-line no-console,
- * no-alert,    no-debugger,
- * semi -- The last argument ends here.
- * The explanation can wrap across several comment lines.
- */
-bar();
-
-/* cspell:disable-next-line */
-/* cspell:ignoreRegExp
- * The /foo  bar/ pattern in this explanation is on the next line.
- */
-baz();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(input);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'converts exact switch fall-through comments with the `%s` parser',
-	async (parser) => {
-		const input = `switch (foo) {
-  case 0:
-    bar();
-  /// falls through
-  case 1:
-    bar();
-  // cspell:disable-next-line
-  // falls through
-  //
-  case 2:
-    bar();
-  // falls through
-  //
-  case 3:
-    bar();
-  /// falls
-  // through
-  case 4:
-    bar();
-  // falls
-  /// through
-  case 5:
-    bar();
-  /// Extra details for readers
-  // falls
-  // through
-  case 6:
-    bar();
-  // Ordinary prose can still wrap at the end of a case
-  //
-  // falls
-  // through
-  case 7:
-    bar();
-  // \`\`\`js
-  // falls through
-  case 8: {
-    bar();
-    // falls through
-  }
-  case 9:
-    bar();
-  // falls
-  // through
-  //
-  case 10:
-    bar();
-  // - Extra details for readers
-  //   falls
-  //   through
-  default:
-    baz();
-}
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`switch (foo) {
-  case 0:
-    bar();
-  /// falls through
-  case 1:
-    bar();
-  // cspell:disable-next-line
-  // falls through
-  //
-  case 2:
-    bar();
-  // falls through
-  //
-  case 3:
-    bar();
-  /// falls
-  // through
-  case 4:
-    bar();
-  // falls
-  /// through
-  case 5:
-    bar();
-  /// Extra details for readers
-  // falls
-  // through
-  case 6:
-    bar();
-  // Ordinary prose can still
-  // wrap at the end of a case
-  //
-  // falls
-  // through
-  case 7:
-    bar();
-  // \`\`\`js
-  // falls through
-  case 8: {
-    bar();
-    /* falls through */
-  }
-  case 9:
-    bar();
-  // falls
-  // through
-  case 10:
-    bar();
-  // - Extra details for readers
-  //   falls
-  //   through
-  default:
-    baz();
-}
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves split fall-through comments at switch boundaries with the `%s` parser',
-	async (parser) => {
-		const input = `switch (foo) {
-  case 0:
-    bar();
-  // falls
-  // through
-  //
-  case 1: // Comment 1
-    bar();
-  // falls  through
-  case 2: // Comment 2
-    bar();
-  // Execution falls
-  // through
-  case 3: // Comment 3
-    bar();
-  // falls through
-  case 4: // Comment 4
-    bar();
-  // The value goes
-  // through the step
-  case 5: // Comment 5
-    bar();
-  /**
-   * falls
-   * through
-   */
-  default: // Comment 6
-    baz();
-}
-
-switch (qux) {
-  case 0: {
-    bar();
-    // falls
-    // through
-  } // Comment 7
-  case 1: {
-    bar();
-    // falls through
-    //
-    //
-  } // Comment 8
-  default:
-    baz();
-}
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`switch (foo) {
-  case 0:
-    bar();
-  // falls
-  // through
-  case 1: // Comment 1
-    bar();
-  // falls  through
-  case 2: // Comment 2
-    bar();
-  // Execution falls
-  // through
-  case 3: // Comment 3
-    bar();
-  /* falls through */
-  case 4: // Comment 4
-    bar();
-  // The value goes through the step
-  //
-  // Comment 5
-  case 5:
-    bar();
-  /**
-   * falls
-   * through
-   */
-  default: // Comment 6
-    baz();
-}
-
-switch (qux) {
-  case 0: {
-    bar();
-    // falls
-    // through
-  } // Comment 7
-  case 1: {
-    bar();
-    // falls through
-    //
-  } // Comment 8
-  default:
-    baz();
-}
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps switch comments in place when reflow would expose a fall-through marker with the `%s` parser',
-	async (parser) => {
-		const input = `switch (foo) {
-  case 0:
-    bar();
-  // The code falls through
-  // to the next case
-  default: // Comment 1
-    baz();
-}
-
-switch (qux) {
-  case 0: {
-    bar();
-    // The code falls through
-    // to the next case
-  } // Comment 2
-  default:
-    baz();
-}
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const narrowOptions = { ...options, printWidth: 22 };
-		const narrowReference = { ...reference, printWidth: 22 };
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(format(input, options)).resolves.toBe(input);
-		await expect(format(input, reference)).resolves.toBe(input);
-
-		const output = await format(input, narrowOptions);
-
-		expect(output).toBe(`switch (foo) {
-  case 0:
-    bar();
-  // The code falls
-  // through to the
-  // next case
-  //
-  // Comment 1
-  default:
-    baz();
-}
-
-switch (qux) {
-  case 0: {
-    bar();
-    // The code falls
-    // through to the
-    // next case
-    //
-    // Comment 2
-  }
-  default:
-    baz();
-}
-`);
-		await expect(format(output, narrowOptions)).resolves.toBe(output);
-		await expect(format(input, narrowReference)).resolves.toBe(output);
-		await expect(format(output, narrowReference)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'moves switch boundary notes when the preceding fall-through phrase moves away with the `%s` parser',
-	async (parser) => {
-		const input = `switch (foo) {
-  case 0:
-    bar(); // falls through
-  //
-  case 1: // Comment 1
-    bar(); // falls  through
-  case 2: // Comment 2
-    bar(); // falls through
-  default: // Comment 3
-    baz();
-}
-
-switch (qux) {
-  case 0: {
-    bar(); // falls through
-    //
-  } // Comment 4
-  case 1: {
-    bar(); // falls  through
-  } // Comment 5
-  case 2: {
-    bar(); // falls through
-  } // Comment 6
-  default:
-    baz();
-}
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'full-line' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'full-line' })
-		).resolves.toBe(input);
-		expect(output).toBe(`switch (foo) {
-  case 0:
-    // falls through
-    bar();
-  // Comment 1
-  case 1:
-    // falls through
-    bar();
-  // Comment 2
-  case 2:
-    bar(); /* falls through */
-  default: // Comment 3
-    baz();
-}
-
-switch (qux) {
-  case 0: {
-    // falls through
-    bar();
-    // Comment 4
-  }
-  case 1: {
-    // falls through
-    bar();
-    // Comment 5
-  }
-  case 2: {
-    bar(); /* falls through */
-  } // Comment 6
-  default:
-    baz();
-}
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'converts directives Prettier prints inside a switch clause block with the `%s` parser',
-	async (parser) => {
-		const input = `switch (foo) {
-  // eslint-disable-next-line no-console
-  case 1: // c8 ignore next
-  {
-    bar();
-  }
-  // eslint-disable-next-line no-console
-  case 2: // c8 ignore next
-    bar();
-  // eslint-disable-next-line no-console
-  default: // eslint-disable no-alert
-  {
-    baz();
-  }
-}
-`;
-		const expectedUnwrapped = `switch (foo) {
-  // eslint-disable-next-line no-console
-  case 1: { // c8 ignore next
-    bar();
-  }
-  // eslint-disable-next-line no-console
-  case 2: // c8 ignore next
-    bar();
-  // eslint-disable-next-line no-console
-  default: {
-    // eslint-disable no-alert
-    baz();
-  }
-}
-`;
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(expectedUnwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(expectedUnwrapped);
-		expect(output).toBe(`switch (foo) {
-  /* eslint-disable-next-line no-console */
-  case 1: {
-    /* c8 ignore next */
-    bar();
-  }
-  /* eslint-disable-next-line no-console */
-  case 2: // c8 ignore next
-    bar();
-  /* eslint-disable-next-line no-console */
-  default: {
-    /* eslint-disable no-alert */
-    baz();
-  }
-}
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'full-line' })
-		).resolves.toBe(output);
-		await expect(
-			format(output, { ...options, tsCommentWrap: 'full-line' })
-		).resolves.toBe(output);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'full-line' })
-		).resolves.toBe(output);
-		await expect(
-			format(output, { ...referenceOptions, tsCommentWrap: 'full-line' })
-		).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			input: `switch (foo) {
-  default: // c8 ignore next
-  {
-    bar();
-  }
-}
-`,
-			output: `switch (foo) {
-  default: {
-    /* c8 ignore next */
-    bar();
-  }
-}
-`,
-			subject: 'a coverage hint',
-			unwrapped: `switch (foo) {
-  default: {
-    // c8 ignore next
-    bar();
-  }
-}
-`,
-		},
-		{
-			input: `switch (foo) {
-  default: // trailing words that are fairly long here
-  {
-    bar();
-  }
-}
-baz(); // c8 ignore next
-`,
-			output: `switch (foo) {
-  default: {
-    // trailing words that are fairly
-    // long here
-    bar();
-  }
-}
-baz(); /* c8 ignore next */
-`,
-			subject: 'ordinary prose',
-			unwrapped: `switch (foo) {
-  default: {
-    // trailing words that are fairly long here
-    bar();
-  }
-}
-baz(); // c8 ignore next
-`,
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'formats $subject inside a switch block after Prettier relocates it with the `$parser` parser',
-	async ({ input, output: expectedOutput, parser, unwrapped }) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps fall-through conversion stable around empty comments with the `%s` parser',
-	async (parser) => {
-		const input = `switch (foo) {
-  case 0:
-    bar();
-  // A note
-  //
-  // falls through
-  case 1:
-    bar();
-  // cspell:disable-next-line
-  //
-  // falls through
-  case 2:
-    bar();
-  /* cspell:disable-next-line */
-  //
-  // falls through
-  default:
-    baz();
-}
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-		const nativeOptions: Options = { ...options, tsCommentWrap: 'none' };
-		const withExistingBlocks = input.replaceAll(
-			'  // falls through',
-			'  /* falls through */'
-		);
-
-		const output = await format(input, options);
-
-		await expect(format(input, nativeOptions)).resolves.toBe(input);
-		await expect(format(withExistingBlocks, nativeOptions)).resolves.toBe(
-			withExistingBlocks
-		);
-		expect(output).toBe(`switch (foo) {
-  case 0:
-    bar();
-  // A note
-  /* falls through */
-  case 1:
-    bar();
-  // cspell:disable-next-line
-  //
-  /* falls through */
-  case 2:
-    bar();
-  /* cspell:disable-next-line */
-  //
-  /* falls through */
-  default:
-    baz();
-}
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(withExistingBlocks, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves fall-through recognition in line comments that stay on their own lines with the `%s` parser',
-	async (parser) => {
-		const input = `switch (foo) {
-  case 0:
-    bar();
-  // @ts-expect-error -- foo
-  // falls
-  // through
-  case 1:
-    bar();
-  /// Execution intentionally falls through to the next case here
-  case 2:
-    bar();
-  // @ts-expect-error -- foo
-  // Execution falls through so the next case can run
-  case 3:
-    bar();
-  // foo */ falls
-  // through
-  case 4: {
-    bar();
-    // falls
-    // through
-  }
-  default:
-    baz();
-}
-
-/// Execution intentionally falls through to the next case here
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`switch (foo) {
-  case 0:
-    bar();
-  /* @ts-expect-error -- foo */
-  // falls
-  // through
-  case 1:
-    bar();
-  /// Execution intentionally falls through to the next case here
-  case 2:
-    bar();
-  /* @ts-expect-error -- foo */
-  // Execution falls through so the next case can run
-  case 3:
-    bar();
-  // foo */ falls
-  // through
-  case 4: {
-    bar();
-    // falls
-    // through
-  }
-  default:
-    baz();
-}
-
-// Execution intentionally falls through
-// to the next case here
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps the empty comment that masks a fall-through marker after a TypeScript suppression with the `%s` parser',
-	async (parser) => {
-		const input = `switch (foo) {
-  case 0:
-    bar();
-  // @ts-expect-error -- foo
-  // falls through
-  //
-  default:
-    baz();
-}
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`switch (foo) {
-  case 0:
-    bar();
-  /* @ts-expect-error -- foo */
-  // falls through
-  //
-  default:
-    baz();
-}
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves fall-through recognition in block comments at switch boundaries with the `%s` parser',
-	async (parser) => {
-		const input = `switch (foo) {
-  /**
-   * foo
-   * falls
-   * through
-   */
-  case 0:
-    bar();
-  /* foo bar
-   * falls
-   * through */
-  case 1:
-    bar();
-  /**
-   * falls
-   * through
-   */
-  case 2:
-    bar();
-  /*
-   * Execution intentionally falls through to the next case here
-   */
-  case 3: {
-    bar();
-    /* falls through
-     */
-  }
-  case 4: {
-    bar();
-    /* \u0085falls through
-     */
-  }
-  case 5: {
-    bar();
-    /* falls through\u0085
-     */
-  }
-  default: {
-    baz();
-    /**
-     * foo
-     * falls
-     * through
-     */
-  }
-}
-
-/**
- * foo bar baz
- * falls
- * through
- */
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 36 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(
-			input
-				.replace(
-					'   * foo\n   * falls\n   * through',
-					'   * foo falls through'
-				)
-				.replace(
-					'     * foo\n     * falls\n     * through',
-					'     * foo falls through'
-				)
-				.replace(
-					' * foo bar baz\n * falls\n * through',
-					' * foo bar baz falls through'
-				)
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream.\n  // no default\n}\n',
-			subject: 'apart from prose above it',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n  // All other values are handled upstream.\n}\n',
-			subject: 'apart from prose below it',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream.\n  // No Default\n}\n',
-			subject: 'in mixed case apart from prose',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream, so this switch only needs its first case.\n  // no default\n}\n',
-			output: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream, so this switch only needs its first\n  // case.\n  // no default\n}\n',
-			subject: 'apart from wrapping prose',
-		},
-		{
-			input: '// Explains the call below.\n// no default\nbar();\n',
-			subject: 'apart from prose outside a switch',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar(); // no default\n}\n',
-			subject: 'after its code',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
-			subject: 'last before a closing brace with a trailing comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default */\n} // baz\n',
-			subject:
-				'as a block comment last before a closing brace with a trailing comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   no default\n  */\n} // baz\n',
-			subject:
-				'as a multi-line block comment last before a closing brace with a trailing comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no default\n   */\n} // baz\n',
-			subject:
-				'as a block comment with text after its opener last before a closing brace with a trailing comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar(); // no default\n} // baz\n',
-			subject:
-				'after code last before a closing brace with a trailing comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n\n} // baz\n',
-			output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
-			subject:
-				'across a blank line last before a closing brace with a trailing comment',
-			unwrapped:
-				'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'keeps ESLint’s `no default` comment $subject with the `$parser` parser',
-	async ({
-		input,
-		output: expectedOutput = input,
-		parser,
-		unwrapped = input,
-	}) => {
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream.\n  // no defaults\n}\n',
-			output: 'switch (foo) {\n  case 1:\n    bar();\n  // All other values are handled upstream. no defaults\n}\n',
-			subject: 'joins prose above it',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar(); // no default here\n}\n',
-			output: 'switch (foo) {\n  case 1:\n    // no default here\n    bar();\n}\n',
-			subject: 'moves above its code',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  // no defaults\n} // baz\n',
-			output: 'switch (foo) {\n  case 1:\n    bar();\n  // no defaults\n  //\n  // baz\n}\n',
-			subject: 'lets a closing brace’s trailing comment move below it',
-		},
-		{
-			input: 'switch (foo) {\n  case 1:\n    bar();\n  /* no defaults\n   */\n} // baz\n',
-			output: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   * no defaults\n   */\n  // baz\n}\n',
-			subject:
-				'reflows as a block comment and lets a closing brace’s trailing comment move below it',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'formats a `no default` look-alike that $subject with the `$parser` parser',
-	async ({ input, output: expectedOutput, parser }) => {
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n    break;\n}\n',
-			subject: 'in grouped labels',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  case 1:\n  case 2: // bar\n    baz();\n    break;\n}\n',
-			subject: 'on the last of three grouped labels',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n  case 2:\n    baz();\n    break;\n}\n',
-			subject: 'on the middle of three grouped labels',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  default: // bar\n    baz();\n}\n',
-			subject: 'on `default`',
-		},
-		{
-			input: 'switch (foo) {\n  case a ? b : c:\n  case 1: // bar\n    baz();\n}\n',
-			subject: 'after a conditional label',
-		},
-		{
-			input: 'switch (foo) {\n  case 0: /* bar */\n  case 1: // baz\n    qux();\n}\n',
-			subject: 'after a block comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n    // bar\n  case 1: // baz\n    qux();\n}\n',
-			output: 'switch (foo) {\n  case 0:\n  // bar\n  case 1: // baz\n    qux();\n}\n',
-			subject: 'after a line comment',
-			unwrapped:
-				'switch (foo) {\n  case 0:\n  // bar\n  case 1: // baz\n    qux();\n}\n',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n\n  case 1: // bar\n    baz();\n}\n',
-			subject: 'after a blank line',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  case 1: // bar baz qux quux corge\n    grault();\n}\n',
-			printWidth: 20,
-			subject: 'past the print width',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  /* bar */ case 1: // baz\n    qux();\n}\n',
-			subject: 'behind an inline block comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 0: // bar\n  /* baz */ case 1: // qux\n    quux();\n}\n',
-			output: 'switch (foo) {\n  // bar\n  case 0:\n  /* baz */ case 1: // qux\n    quux();\n}\n',
-			subject: 'behind an inline block comment below a moved comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  /* bar */ default: // baz\n    qux();\n}\n',
-			subject: 'on `default` behind an inline block comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n\u00A0 case 1: // bar\n    baz();\n}\n',
-			output: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n}\n',
-			subject: 'indented with a no-break space',
-			unwrapped:
-				'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n}\n',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n\u00A0 default: // bar\n    baz();\n}\n',
-			output: 'switch (foo) {\n  case 0:\n  default: // bar\n    baz();\n}\n',
-			subject: 'on `default` indented with a no-break space',
-			unwrapped:
-				'switch (foo) {\n  case 0:\n  default: // bar\n    baz();\n}\n',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'keeps comments on labels after empty clauses $subject with the `$parser` parser',
-	async ({
-		input,
-		output: expectedOutput = input,
-		parser,
-		printWidth = 80,
-		unwrapped = input,
-	}) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			input: 'switch (foo) {\n  case 0:\n  case 1: // falls through\n  case 2:\n    bar();\n}\n',
-			output: 'switch (foo) {\n  case 0:\n  case 1: /* falls through */\n  case 2:\n    bar();\n}\n',
-			subject: 'with a fall-through comment on an empty clause',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  // falls through\n  case 1: // bar\n    baz();\n}\n',
-			output: 'switch (foo) {\n  case 0:\n  /* falls through */\n  case 1: // bar\n    baz();\n}\n',
-			subject: 'after a fall-through comment on its own line',
-		},
-		{
-			input: 'switch (foo) {\n  case 0: // falls through\n  case 1: // bar\n    baz();\n}\n',
-			output: 'switch (foo) {\n  case 0: /* falls through */\n  case 1: // bar\n    baz();\n}\n',
-			subject: 'after a trailing fall-through comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n    bar(); // falls through\n  case 1:\n  case 2: // baz\n    qux();\n}\n',
-			output: 'switch (foo) {\n  case 0:\n    bar(); /* falls through */\n  case 1:\n  case 2: // baz\n    qux();\n}\n',
-			subject: 'below a clause that falls through',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz(); // falls through\n  case 2:\n    qux();\n}\n',
-			output: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz(); /* falls through */\n  case 2:\n    qux();\n}\n',
-			subject: 'above a clause that falls through',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n  // no default\n}\n',
-			output: 'switch (foo) {\n  case 0:\n  case 1: // bar\n    baz();\n  // no default\n}\n',
-			subject: 'before a `no default` comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n  /* bar */ case 1: // baz\n    qux();\n  // no default\n}\n',
-			output: 'switch (foo) {\n  case 0:\n  /* bar */ case 1: // baz\n    qux();\n  // no default\n}\n',
-			subject:
-				'behind an inline block comment before a `no default` comment',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'formats switch comments around empty clauses $subject with the `$parser` parser',
-	async ({ input, output: expectedOutput, parser }) => {
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			input: 'switch (foo) {\n  case 0:\n    bar();\n    break;\n  case 1: // baz\n    qux();\n    break;\n}\n',
-			output: 'switch (foo) {\n  case 0:\n    bar();\n    break;\n  // baz\n  case 1:\n    qux();\n    break;\n}\n',
-			subject: 'after a clause with statements',
-		},
-		{
-			input: 'switch (foo) {\n  case 0: {}\n  case 1: // bar\n    baz();\n}\n',
-			output: 'switch (foo) {\n  case 0: {\n  }\n  // bar\n  case 1:\n    baz();\n}\n',
-			subject: 'after a clause with an empty block',
-			unwrapped:
-				'switch (foo) {\n  case 0: {\n  }\n  case 1: // bar\n    baz();\n}\n',
-		},
-		{
-			input: 'switch (foo) {\n  case 0: // bar\n    baz();\n}\n',
-			output: 'switch (foo) {\n  // bar\n  case 0:\n    baz();\n}\n',
-			subject: 'that start a switch',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n    switch (bar) {\n      case 1: // baz\n        qux();\n    }\n}\n',
-			output: 'switch (foo) {\n  case 0:\n    switch (bar) {\n      // baz\n      case 1:\n        qux();\n    }\n}\n',
-			subject: 'that start a nested switch',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n    bar();\n  /* baz */ case 1: // qux\n    quux();\n}\n',
-			output: 'switch (foo) {\n  case 0:\n    bar();\n  // qux\n  /* baz */ case 1:\n    quux();\n}\n',
-			subject: 'after a call and an inline block comment',
-		},
-		{
-			input: 'switch (foo) {\n  case 0:\n    bar();\n\u00A0 case 1: // baz\n    qux();\n}\n',
-			output: 'switch (foo) {\n  case 0:\n    bar();\n  // baz\n  case 1:\n    qux();\n}\n',
-			subject: 'with no-break indentation after a call',
-			unwrapped:
-				'switch (foo) {\n  case 0:\n    bar();\n  case 1: // baz\n    qux();\n}\n',
-		},
-		{
-			input: 'switch (foo) {\n  /* bar */ case 0: // baz\n    qux();\n}\n',
-			output: 'switch (foo) {\n  // baz\n  /* bar */ case 0:\n    qux();\n}\n',
-			subject: 'behind a block comment at a switch start',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'moves comments above labels $subject with the `$parser` parser',
-	async ({ input, output: expectedOutput, parser, unwrapped = input }) => {
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			input: [
-				'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n',
-				' case 1: // baz\n    qux();\n}\n',
-			],
-			output: 'switch (foo) {\n  case 0:\n    bar();\n  /* falls through */\n  case 1: // baz\n    qux();\n}\n',
-			subject: 'a label after a fall-through comment',
-			unwrapped:
-				'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n  case 1: // baz\n    qux();\n}\n',
-		},
-		{
-			input: [
-				'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n',
-				' } // baz\n  default:\n    qux();\n}\n',
-			],
-			output: 'switch (foo) {\n  case 0: {\n    bar();\n    /* falls through */\n  } // baz\n  default:\n    qux();\n}\n',
-			subject: 'a block’s `}` after `falls through`',
-			unwrapped:
-				'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
-		},
-		{
-			input: [
-				'switch (foo) {\n  case 0:\n    bar();\n',
-				' case 1: // The code falls through\n    baz();\n}\n',
-			],
-			output: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // The code falls through\n    baz();\n}\n',
-			printWidth: 20,
-			subject: 'a label with `The code falls through`',
-		},
-		{
-			input: [
-				'switch (foo) {\n  case 0:\n    bar();\n',
-				' case 1: // falls   through\n    baz();\n}\n',
-			],
-			output: 'switch (foo) {\n  case 0:\n    bar();\n  case 1: // falls   through\n    baz();\n}\n',
-			subject: 'a label where reflow would form a marker',
-		},
-		{
-			input: [
-				'switch (foo) {\n  case 1:\n    bar();\n  // no default\n',
-				'} // baz\n',
-			],
-			output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
-			subject: 'a switch’s `}` after `no default`',
-		},
-	].flatMap((example) =>
-		[
-			{ character: '\t', space: 'a tab' },
-			{ character: ' ', space: 'a space' },
-			{ character: '\u00A0', space: 'a no-break space' },
-			{ character: '\u3000', space: 'an ideographic space' },
-			{ character: '\uFEFF', space: 'a zero-width no-break space' },
-		].flatMap(({ character, space }) =>
-			OXC_PARSER_NAMES.map((parser) => ({
-				...example,
-				input: example.input.join(character),
-				parser,
-				space,
-			}))
-		)
-	)
-)(
-	'keeps trailing comments when $space precedes $subject with the `$parser` parser',
-	async ({
-		input,
-		output: expectedOutput,
-		parser,
-		printWidth = 80,
-		unwrapped = expectedOutput,
-	}) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			input: [
-				'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n',
-				'case 1: // baz\n    qux();\n    break;\n}\n',
-			],
-			output: 'switch (foo) {\n  case 0:\n    bar();\n  /* falls through */\n\n  case 1: // baz\n    qux();\n    break;\n}\n',
-			subject: 'a label after a fall-through comment',
-			unwrapped:
-				'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n\n  case 1: // baz\n    qux();\n    break;\n}\n',
-		},
-		{
-			input: [
-				'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n',
-				'} // baz\n  default:\n    qux();\n}\n',
-			],
-			output: 'switch (foo) {\n  case 0: {\n    bar();\n    /* falls through */\n  } // baz\n  default:\n    qux();\n}\n',
-			subject: 'a block’s `}` after `falls through`',
-			unwrapped:
-				'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
-		},
-		{
-			input: [
-				'switch (foo) {\n  case 0:\n    bar();\n',
-				'case 1: // The code falls through\n    baz();\n}\n',
-			],
-			output: 'switch (foo) {\n  case 0:\n    bar();\n\n  case 1: // The code falls through\n    baz();\n}\n',
-			printWidth: 20,
-			subject: 'a label with `The code falls through`',
-		},
-		{
-			input: [
-				'switch (foo) {\n  case 0:\n    bar();\n',
-				'case 1: // falls   through\n    baz();\n}\n',
-			],
-			output: 'switch (foo) {\n  case 0:\n    bar();\n\n  case 1: // falls   through\n    baz();\n}\n',
-			subject: 'a label where reflow would form a marker',
-		},
-		{
-			input: [
-				'switch (foo) {\n  case 0:\n',
-				'case 1: // baz\n    qux();\n}\n',
-			],
-			output: 'switch (foo) {\n  case 0:\n\n  case 1: // baz\n    qux();\n}\n',
-			subject: 'a label after an empty clause',
-		},
-		{
-			input: [
-				'switch (foo) {\n  case 1:\n    bar();\n  // no default\n',
-				'} // baz\n',
-			],
-			output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
-			subject: 'a switch’s `}` after `no default`',
-		},
-	].flatMap((example) =>
-		[
-			{ break: 'a line separator', character: '\u2028' },
-			{ break: 'a paragraph separator', character: '\u2029' },
-		].flatMap(({ break: lineBreak, character }) =>
-			OXC_PARSER_NAMES.map((parser) => ({
-				...example,
-				break: lineBreak,
-				input: example.input.join(character),
-				parser,
-			}))
-		)
-	)
-)(
-	'keeps trailing comments when $break precedes $subject with the `$parser` parser',
-	async ({
-		input,
-		output: expectedOutput,
-		parser,
-		printWidth = 80,
-		unwrapped = expectedOutput,
-	}) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			behavior: 'moves a trailing comment',
-			input: ['foo(`bar', 'baz`, qux); // Comment\n'],
-			output: ['// Comment\nfoo(`bar', 'baz`, qux);\n'],
-			place: 'above an entire LF-delimited line',
-			unwrapped: ['foo(`bar', 'baz`, qux); // Comment\n'],
-		},
-		{
-			behavior: 'converts a trailing directive in place',
-			input: [
-				'foo(`bar',
-				'baz`, qux); // eslint-disable-line no-undef\n',
-			],
-			output: [
-				'foo(`bar',
-				'baz`, qux); /* eslint-disable-line no-undef */\n',
-			],
-			place: 'on an LF-delimited line',
-			unwrapped: [
-				'foo(`bar',
-				'baz`, qux); // eslint-disable-line no-undef\n',
-			],
-		},
-		{
-			behavior: 'keeps a covered comment trailing',
-			input: [
-				'// eslint-disable-next-line no-undef\nfoo(`bar',
-				'baz`, qux); // Comment\n',
-			],
-			output: [
-				'/* eslint-disable-next-line no-undef */\nfoo(`bar',
-				'baz`, qux); // Comment\n',
-			],
-			place: 'on an LF-delimited line',
-			unwrapped: [
-				'// eslint-disable-next-line no-undef\nfoo(`bar',
-				'baz`, qux); // Comment\n',
-			],
-		},
-		{
-			behavior: 'keeps a trailing directive as `//`',
-			input: [
-				'// prettier-ignore\nfoo(bar,',
-				'baz); // eslint-disable-line no-undef\nqux();\n',
-			],
-			output: [
-				'/* prettier-ignore */\nfoo(bar,',
-				'baz); // eslint-disable-line no-undef\nqux();\n',
-			],
-			place: 'on an ignored LF-delimited line',
-			unwrapped: [
-				'// prettier-ignore\nfoo(bar,',
-				'baz); // eslint-disable-line no-undef\nqux();\n',
-			],
-		},
-	].flatMap((example) =>
-		[
-			{ character: '\u2028', separator: 'a line separator' },
-			{ character: '\u2029', separator: 'a paragraph separator' },
-		].flatMap(({ character, separator }) =>
-			OXC_PARSER_NAMES.map((parser) => ({
-				...example,
-				input: example.input.join(character),
-				output: example.output.join(character),
-				parser,
-				separator,
-				unwrapped: example.unwrapped.join(character),
-			}))
-		)
-	)
-)(
-	'$behavior $place containing $separator with the `$parser` parser',
-	async ({ input, output: expectedOutput, parser, unwrapped }) => {
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-// Each case formats as it would with a space in place of the separator.
-test.each(
-	[
-		{
-			input: [
-				'/* pragma: allowlist nextline secret',
-				'x */\nconst foo = "a"; // Comment\n\n// alpha bravo charlie delta echo foxtrot\nbar();\n',
-			],
-			output: [
-				'/* pragma: allowlist nextline secret',
-				'x */\nconst foo = "a"; // Comment\n\n// alpha bravo charlie delta\n// echo foxtrot\nbar();\n',
-			],
-			subject:
-				'keeps the trailing comment below a detect-secrets directive in place',
-		},
-		{
-			input: [
-				'/*\n * alpha bravo charlie delta echo foxtrot\n * /* pragma: allowlist secret',
-				'x */\nconst foo = "a";\n\n// alpha bravo charlie delta echo foxtrot\nbar();\n',
-			],
-			output: [
-				'/*\n * alpha bravo charlie delta echo foxtrot\n * /* pragma: allowlist secret',
-				'x */\nconst foo = "a";\n\n// alpha bravo charlie delta\n// echo foxtrot\nbar();\n',
-			],
-			subject:
-				'preserves the block comment containing a detect-secrets directive',
-		},
-		{
-			input: [
-				'/**\n * ```js',
-				'`x`\n * alpha   bravo charlie delta echo foxtrot\n * ```\n */\nfoo();\n',
-			],
-			output: [
-				'/**\n * ```js',
-				'`x` alpha bravo\n * charlie delta echo foxtrot\n * ```\n */\nfoo();\n',
-			],
-			subject: 'wraps prose below an invalid backtick fence',
-		},
-		{
-			input: [
-				'/**\n * [a\\',
-				'b]: https://example.com/c\n * alpha bravo charlie delta echo foxtrot\n */\nfoo();\n',
-			],
-			output: [
-				'/**\n * [a\\',
-				'b]: https://example.com/c\n * alpha bravo charlie delta\n * echo foxtrot\n */\nfoo();\n',
-			],
-			subject: 'keeps the link reference definition on one line',
-		},
-		{
-			input: [
-				'/**\n * > ```js',
-				'`x\n * delta` echo foxtrot golf hotel india juliet\n */\nfoo();\n\n// alpha bravo charlie delta echo foxtrot\nbar();\n',
-			],
-			output: [
-				'/**\n * > ```js',
-				'`x\n * delta` echo foxtrot golf hotel india juliet\n */\nfoo();\n\n// alpha bravo charlie delta\n// echo foxtrot\nbar();\n',
-			],
-			subject: 'preserves the continuation of a block quote',
-		},
-	].flatMap((example) =>
-		[
-			{ character: '\u2028', separator: 'a line separator' },
-			{ character: '\u2029', separator: 'a paragraph separator' },
-		].flatMap(({ character, separator }) =>
-			OXC_PARSER_NAMES.map((parser) => ({
-				...example,
-				input: example.input.join(character),
-				output: example.output.join(character),
-				parser,
-				separator,
-			}))
-		)
-	)
-)(
-	'$subject when the line contains $separator (`$parser`)',
-	async ({ input, output: expectedOutput, parser }) => {
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves Deno lint directives in raw block comments and wraps inactive mentions with the `%s` parser',
-	async (parser) => {
-		const input = `/* deno-lint-ignore no-explicit-any
- * foo   bar
- */
-foo(  );
-
-/*
- * deno-lint-ignore no-explicit-any
- * baz   qux
- */
-baz(  );
-`;
-		const options = { parser, plugins: [pluginTypeScript] };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`/* deno-lint-ignore no-explicit-any
- * foo   bar
- */
-foo();
-
-/*
- * deno-lint-ignore no-explicit-any baz qux
- */
-baz();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves SonarJS markers on block comment openers with the `%s` parser',
-	async (parser) => {
-		const input = `const foo=1;
-
-/* NOSONAR TODO foo bar baz qux quux corge
- * grault   garply waldo fred
- */
-foo(  );
-
-/** nOsOnAr TODO foo bar baz qux quux corge
- * plugh   xyzzy
- */
-bar(  );
-
-/**
- * NOSONAR is a named marker in prose
- * thud   foo
- */
-baz(  );
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`const foo = 1;
-
-/* NOSONAR TODO foo bar baz qux quux corge
- * grault   garply waldo fred
- */
-foo();
-
-/** nOsOnAr TODO foo bar baz qux quux corge
- * plugh   xyzzy
- */
-bar();
-
-/**
- * NOSONAR is a named
- * marker in prose thud
- * foo
- */
-baz();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps Semgrep markers next to the lines they suppress with the `%s` parser',
-	async (parser) => {
-		const input = `/*
- * foo   bar baz qux quux corge
- * nosemgrep: local.demo, local.foo */
-foo(  );
-
-/**
- * grault   garply
- *
- * NOSEM */
-bar(  );
-
-/*
- * nosemgrep: local.demo
- * several words before TODO and several words after it
- * waldo   fred
- * TODO several interesting words nosemgrep
- * plugh   xyzzy
- */
-baz(  );
-
-/**
- * nosemgrep: local.demo
- * @returns several words before TODO and several words after it
- */
-qux(  );
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`/*
- * foo   bar baz qux quux corge
- * nosemgrep: local.demo, local.foo */
-foo();
-
-/**
- * grault   garply
- *
- * NOSEM */
-bar();
-
-/*
- * nosemgrep: local.demo
- * several words before TODO and several words after it
- * waldo fred
- * TODO several interesting words nosemgrep
- * plugh xyzzy
- */
-baz();
-
-/**
- * nosemgrep: local.demo
- * @returns several words before TODO and several words after it
- */
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps a Semgrep marker immediately before the code it covers with the `%s` parser',
-	async (parser) => {
-		const input =
-			'// foo   bar\n// baz\n// NoSeM: local.demo\nfoo(  ); // qux\n\n// NOSEMGREP: local.foo\nbar(  ); // quux\n';
-		const options = { parser, plugins: [pluginTypeScript] };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(
-			'// foo bar baz\n// NoSeM: local.demo\nfoo(); // qux\n\n// NOSEMGREP: local.foo\nbar(); // quux\n'
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps Semgrep markers with the comment text they cover with the `%s` parser',
-	async (parser) => {
-		const input = `// NoSeMgReP: local.demo
-// foo bar baz qux quux corge TODO
-// grault   garply
-// waldo
-foo(  );
-
-// TODO sample with long prose mentioning a basic detail nosemgrep
-// fred   plugh
-bar(  ); // baz NOSEM
-// xyzzy   thud
-// foo
-baz(  );
-
-// qux\tNOSEM: local.demo
-// quux
-qux(  );
-
-// NoSeM: local.demo
-// eslint-disable-next-line foo
-quux(  );
-
-// NOSEM
-//
-corge(  );
-
-/*
- * foo   bar
- * NOSEM */
-// qux quux corge grault garply TODO
-// waldo   fred
-grault(  );
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 24 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`// NoSeMgReP: local.demo
-// foo bar baz qux quux corge TODO
-// grault garply waldo
-foo();
-
-// TODO sample with long prose mentioning a basic detail nosemgrep
-// fred plugh
-bar(); // baz NOSEM
-// xyzzy thud foo
-baz();
-
-// qux\tNOSEM: local.demo
-// quux
-qux();
-
-// NoSeM: local.demo
-// eslint-disable-next-line foo
-quux();
-
-// NOSEM
-//
-corge();
-
-/*
- * foo   bar
- * NOSEM */
-// qux quux corge grault garply TODO
-// waldo fred
-grault();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps SonarJS markers on the source lines they suppress with the `%s` parser',
-	async (parser) => {
-		const input = `const foo=1;
-// NoSoNaRReason
-// TODO   foo
-// bar
-foo(  );
-
-// NOSONAR foo bar baz qux quux corge TODO
-// grault   garply
-bar(  ); //* NoSoNaR
-baz(  ); /// NoSoNaR
-
-// foo bar baz qux NoSoNaR examples
-// quux   corge
-qux(  );
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 24 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`const foo = 1;
-// NoSoNaRReason
-// TODO foo bar
-foo();
-
-// NOSONAR foo bar baz qux quux corge TODO
-// grault garply
-bar(); //* NoSoNaR
-baz(); /// NoSoNaR
-
-// foo bar baz qux NoSoNaR
-// examples quux corge
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'rewraps prose mentioning `prettier-ignore` at a different width with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * prettier-ignore foo bar baz qux
- */
-const  foo= [1,2];
-
-/* prettier-ignore */
-bar(  );
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
-		const narrowOptions = { ...options, printWidth: 20 };
-
-		const narrow = await format(input, narrowOptions);
-
-		expect(narrow).toBe(`/**
- * prettier-ignore
- * foo bar baz qux
- */
-const foo = [1, 2];
-
-/* prettier-ignore */
-bar(  );
-`);
-		await expect(format(narrow, narrowOptions)).resolves.toBe(narrow);
-
-		const wide = await format(input, options);
-
-		expect(wide).toBe(`/**
- * prettier-ignore foo bar baz qux
- */
-const foo = [1, 2];
-
-/* prettier-ignore */
-bar(  );
-`);
-		await expect(format(wide, options)).resolves.toBe(wide);
-		await expect(format(narrow, options)).resolves.toBe(wide);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'wraps list continuations without creating directives with the `%s` parser',
-	async (parser) => {
-		const input = `// - foo cspell:disable-line
-//   c8
-//   ignore next
-foo();
-
-// - foo cspell:disable-line
-//   eslint
-//   no-console: off
-bar();
-
-// - foo cspell:disable-line
-//   foo   bar
-//   baz qux quux corge grault
-baz();
-
-// - foo cspell:disable-line
-//   foo   bar
-// eslint
-//   qux   quux
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// - foo cspell:disable-line
-//   c8
-//   ignore next
-foo();
-
-// - foo cspell:disable-line
-//   eslint
-//   no-console: off
-bar();
-
-// - foo cspell:disable-line
-//   foo bar baz qux quux corge
-//   grault
-baz();
-
-// - foo cspell:disable-line
-//   foo bar
-// eslint
-//   qux   quux
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps code spans with matching backtick runs on one line with the `%s` parser',
-	async (parser) => {
-		const input =
-			'// foo bar baz qux ``quux `corge`  grault ```garply``` `` waldo fred plugh xyzzy thud\nfoo();\n';
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-		const referenceOutput = await format(input, referenceOptions);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(
-			'// foo bar baz qux\n// ``quux `corge`  grault ```garply``` ``\n// waldo fred plugh xyzzy\n// thud\nfoo();\n'
-		);
-		expect(output).toBe(referenceOutput);
-
-		const secondPass = format(output, options);
-
-		await expect(secondPass).resolves.toBe(output);
-		await expect(secondPass).resolves.toBe(
-			await format(referenceOutput, referenceOptions)
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'wraps JSDoc prose around inline markup containing pipes with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * foo bar baz qux \`\`quux \`corge\` | grault\`\` garply waldo fred plugh
- */
-foo();
-
-/**
- * foo bar baz qux \`\`quux \`corge\` grault\`\` | garply waldo fred plugh
- */
-bar();
-
-/**
- * | foo | bar |
- * | --- | --- |
- * | baz | qux |
- */
-baz();
-
-/**
- * foo bar baz qux {@link foo | corge} grault garply waldo fred
- */
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-		const referenceOutput = await format(input, referenceOptions);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * foo bar baz qux
- * \`\`quux \`corge\` | grault\`\`
- * garply waldo fred
- * plugh
- */
-foo();
-
-/**
- * foo bar baz qux \`\`quux \`corge\` grault\`\` | garply waldo fred plugh
- */
-bar();
-
-/**
- * | foo | bar |
- * | --- | --- |
- * | baz | qux |
- */
-baz();
-
-/**
- * foo bar baz qux
- * {@link foo | corge}
- * grault garply waldo
- * fred
- */
-qux();
-`);
-		expect(output).toBe(referenceOutput);
-
-		const secondPass = format(output, options);
-
-		await expect(secondPass).resolves.toBe(output);
-		await expect(secondPass).resolves.toBe(
-			await format(referenceOutput, referenceOptions)
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps code spans on one line when backslashes precede backticks with the `%s` parser',
-	async (parser) => {
-		const input = `// foo \\\` bar \`baz qux quux corge\` grault garply waldo fred
-foo();
-
-// foo \\\\\`\`bar baz \`qux\` quux corge\\\`\` grault garply waldo fred
-bar();
-
-// foo \`\`\` \\\\\\\`\`bar baz \\\`\`qux quux corge\` grault garply waldo fred
-baz();
-
-// foo bar baz qux quux corge grault garply waldo fred
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 28 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-		const referenceOutput = await format(input, referenceOptions);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// foo \\\` bar
-// \`baz qux quux corge\`
-// grault garply waldo fred
-foo();
-
-// foo
-// \\\\\`\`bar baz \`qux\` quux corge\\\`\`
-// grault garply waldo fred
-bar();
-
-// foo \`\`\`
-// \\\\\\\`\`bar baz \\\`\`qux quux corge\`
-// grault garply waldo fred
-baz();
-
-// foo bar baz qux quux
-// corge grault garply waldo
-// fred
-qux();
-`);
-		expect(output).toBe(referenceOutput);
-
-		const secondPass = format(output, options);
-
-		await expect(secondPass).resolves.toBe(output);
-		await expect(secondPass).resolves.toBe(
-			await format(referenceOutput, referenceOptions)
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'distinguishes JSDoc pipes inside and outside code spans near escaped backticks with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * \\\` foo | bar \`baz\` qux quux corge grault garply
- */
-foo();
-
-/**
- * foo \\\`\`bar baz | qux quux corge\\\` grault garply waldo fred
- */
-bar();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 28 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-		const referenceOutput = await format(input, referenceOptions);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * \\\` foo | bar \`baz\` qux quux corge grault garply
- */
-foo();
-
-/**
- * foo
- * \\\`\`bar baz | qux quux corge\\\`
- * grault garply waldo fred
- */
-bar();
-`);
-		expect(output).toBe(referenceOutput);
-
-		const secondPass = format(output, options);
-
-		await expect(secondPass).resolves.toBe(output);
-		await expect(secondPass).resolves.toBe(
-			await format(referenceOutput, referenceOptions)
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves multi-line code spans that touch JSDoc pipe rows with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * foo \\\`\`bar  baz\`\`
- * qux\` | quux
- * Ordinary words still wrap across comment lines
- */
-foo();
-
-/**
- * foo | \`bar
- * baz  qux\` quux
- * Ordinary words still wrap across comment lines
- */
-bar();
-
-/**
- * foo \`bar\` | baz
- * qux \`quux  corge
- * grault\` garply waldo fred
- * Ordinary words still wrap across comment lines
- */
-baz();
-
-/**
- * @remarks foo | \`bar
- *     baz  qux\` quux
- *
- *     Ordinary words following the example should wrap to the configured width.
- * @returns Ordinary words still wrap across comment lines
- */
-qux();
-
-/**
- * @remarks
- * Use \`foo  bar
- * baz\` | qux
- *
- * Ordinary words following the example should wrap to the configured width.
- */
-quux();
-
-/**
- * @remarks foo
- *
- *     Ordinary words preceding the example should wrap to the configured width.
- *
- *     Use \`foo  bar
- *     baz\` | qux
- */
-corge();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * foo \\\`\`bar  baz\`\`
- * qux\` | quux
- * Ordinary words still wrap
- * across comment lines
- */
-foo();
-
-/**
- * foo | \`bar
- * baz  qux\` quux
- * Ordinary words still wrap
- * across comment lines
- */
-bar();
-
-/**
- * foo \`bar\` | baz
- * qux \`quux  corge grault\`
- * garply waldo fred Ordinary
- * words still wrap across
- * comment lines
- */
-baz();
-
-/**
- * @remarks foo | \`bar baz  qux\`
- *     quux
- *
- *     Ordinary words following
- *     the example should wrap
- *     to the configured width.
- *
- * @returns Ordinary words still
- *     wrap across comment lines
- */
-qux();
-
-/**
- * @remarks
- * Use \`foo  bar
- * baz\` | qux
- *
- * Ordinary words following the
- * example should wrap to the
- * configured width.
- */
-quux();
-
-/**
- * @remarks foo
- *
- *     Ordinary words preceding
- *     the example should wrap
- *     to the configured width.
- *
- *     Use \`foo  bar
- *     baz\` | qux
- */
-corge();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves code spans that share a line with a span crossing a JSDoc pipe row with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * foo \`bar  baz
- * qux\` quux \`corge
- * grault\` | garply
- * Ordinary words still wrap across comment lines.
- */
-foo();
-
-/**
- * @remarks
- * foo | \`bar
- * baz\` qux \`quux
- * corge  grault\` garply
- *
- * Ordinary words still wrap across comment lines.
- */
-bar();
-
-/**
- * @remarks foo \`bar  baz
- *     qux\` | quux
- *
- *     Ordinary words still wrap across comment lines.
- */
-baz();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * foo \`bar  baz
- * qux\` quux \`corge
- * grault\` | garply
- * Ordinary words still wrap
- * across comment lines.
- */
-foo();
-
-/**
- * @remarks
- * foo | \`bar
- * baz\` qux \`quux
- * corge  grault\` garply
- *
- * Ordinary words still wrap
- * across comment lines.
- */
-bar();
-
-/**
- * @remarks foo \`bar  baz
- *     qux\` | quux
- *
- *     Ordinary words still wrap
- *     across comment lines.
- */
-baz();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps the first blank line inside a JSDoc tag fence with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * @returns \`\`\`ts
- *
- * foo();
- */
-export const foo = 1;
-`;
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * @returns \`\`\`ts
- *
- *     foo();
- */
-export const foo = 1;
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'wraps JSDoc tag text and separate list items near code spans and pipes with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * @param {string | number} foo Pass a value such as \`bar
- *     baz\` to the function and it will return the normalized value.
- */
-function baz(foo) {}
-
-/**
- * - foo bar baz qux quux corge grault garply waldo \`fred
- * - plugh\` | xyzzy
- * - Use \`foo  bar
- *   baz\` | qux
- * - Ordinary prose can still wrap in its own list item.
- */
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * @param {string | number} foo Pass a
- *     value such as \`bar baz\` to the
- *     function and it will return the
- *     normalized value.
- */
-function baz(foo) {}
-
-/**
- * - foo bar baz qux quux corge grault
- *   garply waldo \`fred
- * - plugh\` | xyzzy
- * - Use \`foo  bar
- *   baz\` | qux
- * - Ordinary prose can still wrap in
- *   its own list item.
- */
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps JSDoc tag lists separate from heading text beside preserved code spans with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * @returns some ordinary words here
- * 1. a genuinely longer list item
- * foo \`a  b
- * foo | bar\`
- */
-foo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * @returns some ordinary
- *     words here
- *     1. a genuinely
- *        longer list
- *        item
- * foo \`a  b
- * foo | bar\`
- */
-foo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves code spans across JSDoc tag quote continuations with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * @returns hi
- *     > quote \`span
- *     foo    bar\`
- */
-function foo(foo) {}
-
-/**
- * @returns some ordinary words here
- *     > outer
- *     > >inner \`span
- *     foo    bar\`
- *
- *     Ordinary prose still wraps here.
- */
-function bar(bar) {}
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * @returns hi
- *     > quote \`span
- *     foo    bar\`
- */
-function foo(foo) {}
-
-/**
- * @returns some ordinary
- *     words here
- *     > outer
- *     > >inner \`span
- *     foo    bar\`
- *
- *     Ordinary prose
- *     still wraps here.
- */
-function bar(bar) {}
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'reflows JSDoc without breaking paragraphs at list and quote markers with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * foo \`bar  baz
- * 2. qux\` quux
- * corge grault garply waldo fred
- */
-foo();
-
-/**
- * foo \`bar  baz
- * 10) qux\` quux
- *
- * foo \`bar  baz
- * 1234567890. qux\` quux
- */
-bar();
-
-/**
- * foo \`bar  baz
- * +
- * qux\` quux
- *
- * foo \`bar  baz
- * 1.
- * qux\` quux
- *
- * foo bar
- * *
- * baz qux
- *
- * foo | \`bar
- * 2. baz\` qux
- */
-baz();
-
-/**
- * foo bar
- * 01) baz
- * 2) qux quux corge grault garply waldo
- * 3)
- *
- * 4. fred
- *
- * +
- * plugh
- */
-qux();
-
-/**
- * foo bar
- * -
- * baz qux
- */
-quux();
-
-/**
- * > foo \`bar
- * baz  qux\` quux
- *
- * > > foo \`bar
- * > baz
- * qux  quux\` corge
- *
- * foo \`bar  baz
- * > qux\` quux
- *
- * > foo \`bar
- *
- * baz  qux\` quux
- *
- * > foo
- * baz  \`qux
- * > > quux\` corge
- *
- * > foo
- * bar
- * 2. baz qux quux corge grault garply waldo
- *
- * >
- * foo \`bar  baz
- * 2. qux\` quux
- */
-corge();
-
-/**
- * foo \`bar  baz
- * 2. ~~~ qux\` quux
- * @remarks foo bar baz qux quux corge grault garply
- */
-grault();
-
-/**
- * - ~~~
- *   foo  bar
- *   ~~~
- *
- * foo bar baz qux quux corge grault garply
- */
-garply();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 36 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * foo \`bar  baz 2. qux\` quux corge
- * grault garply waldo fred
- */
-foo();
-
-/**
- * foo \`bar  baz 10) qux\` quux
- *
- * foo \`bar  baz 1234567890. qux\`
- * quux
- */
-bar();
-
-/**
- * foo \`bar  baz + qux\` quux
- *
- * foo \`bar  baz 1. qux\` quux
- *
- * foo bar * baz qux
- *
- * foo | \`bar
- * 2. baz\` qux
- */
-baz();
-
-/**
- * foo bar
- * 01) baz
- * 2) qux quux corge grault garply
- *    waldo
- * 3)
- *
- * 4. fred
- *
- * +
- * plugh
- */
-qux();
-
-/**
- * foo bar
- * -
- * baz qux
- */
-quux();
-
-/**
- * > foo \`bar
- * baz  qux\` quux
- *
- * > > foo \`bar
- * > baz
- * qux  quux\` corge
- *
- * foo \`bar baz
- * > qux\` quux
- *
- * > foo \`bar
- *
- * baz qux\` quux
- *
- * > foo
- * baz \`qux
- * > > quux\` corge
- *
- * > foo
- * bar
- * 2. baz qux quux corge grault
- *    garply waldo
- *
- * >
- * foo \`bar  baz 2. qux\` quux
- */
-corge();
-
-/**
- * foo \`bar  baz 2. ~~~ qux\` quux
- *
- * @remarks foo bar baz qux quux
- *     corge grault garply
- */
-grault();
-
-/**
- * - ~~~
- *   foo  bar
- *   ~~~
- *
- * foo bar baz qux quux corge grault
- * garply
- */
-garply();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves multi-line code spans across JSDoc indentation outside list continuations with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * Ordinary words still wrap across comment lines.
- *
- * foo \`bar  baz
- *     qux\` quux
- *
- * Ordinary words still wrap across comment lines.
- */
-foo();
-
-/**
- * - foo \`bar  baz
- *   qux\` quux corge grault garply waldo
- */
-bar();
-
-/**
- * @remarks foo
- *
- *     foo \`bar  baz
- *       qux\` quux
- *
- *     Ordinary words still wrap across comment lines.
- */
-baz();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * Ordinary words still wrap
- * across comment lines.
- *
- * foo \`bar  baz
- *     qux\` quux
- *
- * Ordinary words still wrap
- * across comment lines.
- */
-foo();
-
-/**
- * - foo \`bar  baz qux\` quux
- *   corge grault garply waldo
- */
-bar();
-
-/**
- * @remarks foo
- *
- *     foo \`bar  baz
- *       qux\` quux
- *
- *     Ordinary words still wrap
- *     across comment lines.
- */
-baz();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves multi-line JSDoc code spans across CSpell settings and suppressed lines with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * - foo \`bar  baz
- *   qux\` quux cspell:disable-line
- *   Ordinary words still wrap across comment lines.
- */
-foo();
-
-/**
- * cspell:disable-next-line
- * foo \`bar
- * baz  qux\` quux
- */
-bar();
-
-/** foo \`bar cspell:ignoreRegExp /foo  bar/
- * baz  qux\` quux
- */
-baz();
-
-/**
- * foo \`bar  baz
- * cspell:disable-next-line
- * qux\` quux */
-qux();
-
-/**
- * @remarks foo \`bar  baz
- *     qux\` quux cspell:disable-line
- *
- *     Ordinary words still wrap across comment lines.
- */
-quux();
-
-// cspell:disable-next-line
-
-/** foo \`bar
- * baz  qux\` quux
- */
-corge();
-
-// cspell:disable-next-line
-/** @remarks foo \`bar
- *     baz  qux\` quux
- */
-grault();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * - foo \`bar  baz
- *   qux\` quux cspell:disable-line
- *   Ordinary words still wrap across comment lines.
- */
-foo();
-
-/**
- * cspell:disable-next-line
- * foo \`bar
- * baz  qux\` quux
- */
-bar();
-
-/** foo \`bar cspell:ignoreRegExp /foo  bar/
- * baz  qux\` quux
- */
-baz();
-
-/**
- * foo \`bar  baz
- * cspell:disable-next-line
- * qux\` quux */
-qux();
-
-/**
- * @remarks foo \`bar  baz
- *     qux\` quux cspell:disable-line
- *
- *     Ordinary words still wrap across comment lines.
- */
-quux();
-
-// cspell:disable-next-line
-
-/** foo \`bar
- * baz  qux\` quux
- */
-corge();
-
-// cspell:disable-next-line
-/** @remarks foo \`bar
- *     baz  qux\` quux
- */
-grault();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves JSDoc code spans across TruffleHog suppression lines with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * Ordinary words still wrap across comment lines.
- *
- * foo \`bar  baz
- * qux\` trufflehog:ignore
- */
-foo();
-
-/** foo \`bar trufflehog:ignore
- * baz  qux\` quux
- *
- * Ordinary words still wrap across comment lines.
- */
-bar();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * Ordinary words still wrap
- * across comment lines.
- *
- * foo \`bar  baz
- * qux\` trufflehog:ignore
- */
-foo();
-
-/** foo \`bar trufflehog:ignore
- * baz  qux\` quux
- *
- * Ordinary words still wrap across comment lines.
- */
-bar();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves JSDoc code spans across Codespell markers and covered lines with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * foo \`bar  baz
- * qux\` # codespell:ignore-next-line wrod
- * wrod
- *
- * Ordinary words still wrap across comment lines.
- */
-foo();
-
-/**
- * codespell:ignore-next-line wrod
- * foo \`bar wrod
- * baz  qux\` quux
- */
-bar();
-
-/**
- * foo \`bar  baz
- * quux # codespell:ignore-next-line wrod
- * qux\` wrod */
-baz();
-
-// codespell:ignore-next-line wrod
-/** @remarks foo \`bar wrod
- *     baz  qux\` quux
- *
- *     Ordinary words still wrap across comment lines.
- */
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * foo \`bar  baz
- * qux\` # codespell:ignore-next-line wrod
- * wrod
- *
- * Ordinary words still wrap
- * across comment lines.
- */
-foo();
-
-/**
- * codespell:ignore-next-line wrod
- * foo \`bar wrod
- * baz  qux\` quux
- */
-bar();
-
-/**
- * foo \`bar  baz
- * quux # codespell:ignore-next-line wrod
- * qux\` wrod */
-baz();
-
-// codespell:ignore-next-line wrod
-/** @remarks foo \`bar wrod
- *     baz  qux\` quux
- *
- *     Ordinary words still wrap across comment lines.
- */
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves JSDoc code spans where joining lines would create a CSpell directive with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * foo \`bar  baz cspell:
- * words qux\` quux
- *
- * Ordinary words still wrap across comment lines.
- */
-foo();
-
-/**
- * @remarks foo
- *
- *     foo \`bar  baz cspell:
- *     words qux\` quux
- *
- *     Ordinary words still wrap across comment lines.
- */
-bar();
-
-/**
- * @remarks foo \`bar  baz cspell:
- *     words qux\` quux
- *
- *     Ordinary words still wrap across comment lines.
- */
-baz();
-
-/**
- * - foo \`bar  baz cspell:
- *   words qux\` quux
- * - Ordinary words still wrap across comment lines.
- */
-qux();
-
-/*
- * foo \`bar  baz
- * qux\` | quux
- *
- * foo \`bar  baz
- * qux\` quux corge grault garply waldo
- */
-quux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * foo \`bar  baz cspell:
- * words qux\` quux
- *
- * Ordinary words still wrap
- * across comment lines.
- */
-foo();
-
-/**
- * @remarks foo
- *
- *     foo \`bar  baz cspell:
- *     words qux\` quux
- *
- *     Ordinary words still wrap
- *     across comment lines.
- */
-bar();
-
-/**
- * @remarks foo \`bar  baz cspell:
- *     words qux\` quux
- *
- *     Ordinary words still wrap
- *     across comment lines.
- */
-baz();
-
-/**
- * - foo \`bar  baz cspell:
- *   words qux\` quux
- * - Ordinary words still wrap
- *   across comment lines.
- */
-qux();
-
-/*
- * foo \`bar  baz
- * qux\` | quux
- *
- * foo \`bar  baz qux\` quux corge
- * grault garply waldo
- */
-quux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps wrapping from creating source-map, source URL, and debug ID directives with the `%s` parser',
-	async (parser) => {
-		const input = `// foo  bar baz #sourceMappingURL\t= foo.js.map
-foo();
-
-// foo bar baz @sourceMappingURL  = bar.js.map
-bar();
-
-// foo bar baz qux quux #sourceURL   = baz.js
-baz();
-
-// foo bar baz qux quux @sourceURL\t=qux.js
-qux();
-
-// foo bar baz qux quux #debugId = 85314830-023f-4cf1-a267-535f4e37bb17
-quux();
-
-// foo bar baz qux quux @debugId  = 85314830-023f-4cf1-a267-535f4e37bb17
-corge();
-
-// foo bar baz qux quux #sourceURL in prose
-grault();
-
-// foo bar baz qux quux @sourceURLish = foo.js
-garply();
-
-// foo bar baz qux quux #\tsourceURL = foo.js
-waldo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 26 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const referenceOutput = await format(input, referenceOptions);
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(referenceOutput)
-			.toBe(`// foo  bar baz #sourceMappingURL\t= foo.js.map
-foo();
-
-// foo bar baz @sourceMappingURL  = bar.js.map
-bar();
-
-// foo bar baz qux quux #sourceURL   = baz.js
-baz();
-
-// foo bar baz qux quux @sourceURL\t=qux.js
-qux();
-
-// foo bar baz qux quux #debugId = 85314830-023f-4cf1-a267-535f4e37bb17
-quux();
-
-// foo bar baz qux quux @debugId  = 85314830-023f-4cf1-a267-535f4e37bb17
-corge();
-
-// foo bar baz qux quux
-// #sourceURL in prose
-grault();
-
-// foo bar baz qux quux
-// @sourceURLish = foo.js
-garply();
-
-// foo bar baz qux quux #
-// sourceURL = foo.js
-waldo();
-`);
-		expect(output).toBe(referenceOutput);
-
-		const secondPass = format(output, options);
-
-		await expect(secondPass).resolves.toBe(output);
-		await expect(secondPass).resolves.toBe(
-			await format(referenceOutput, referenceOptions)
-		);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'rewraps starred coverage prose at a different width with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * c8
- * ignore next foo bar baz qux
- */
-foo(  );
-
-/**
- * istanbul
- * ignore next foo bar baz qux
- */
-bar(  );
-
-/**
- * v8
- * ignore next foo bar baz qux
- */
-baz(  );
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 80 };
-		const narrowOptions = { ...options, printWidth: 20 };
-
-		const narrow = await format(input, narrowOptions);
-
-		expect(narrow).toBe(`/**
- * c8 ignore next
- * foo bar baz qux
- */
-foo();
-
-/**
- * istanbul ignore
- * next foo bar baz
- * qux
- */
-bar();
-
-/**
- * v8 ignore next
- * foo bar baz qux
- */
-baz();
-`);
-		await expect(format(narrow, narrowOptions)).resolves.toBe(narrow);
-
-		const wide = await format(input, options);
-
-		expect(wide).toBe(`/**
- * c8 ignore next foo bar baz qux
- */
-foo();
-
-/**
- * istanbul ignore next foo bar baz qux
- */
-bar();
-
-/**
- * v8 ignore next foo bar baz qux
- */
-baz();
-`);
-		await expect(format(wide, options)).resolves.toBe(wide);
-		await expect(format(narrow, options)).resolves.toBe(wide);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves physical lines that contain Gitleaks suppressions with the `%s` parser',
-	async (parser) => {
-		const input = `/*
- * foo   bar
- * baz
- * gitleaks:allow
- * qux gitleaks:allow quux corge
- * grault
- * garply   waldo
- */
-foo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 22 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`/*
- * foo bar baz
- * gitleaks:allow
- * qux gitleaks:allow quux corge
- * grault garply waldo
- */
-foo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'preserves block comments containing coverage range markers with the `%s` parser',
-	async (parser) => {
-		const [start, stop] = ['start', 'stop'];
-		const input = `/*
- * foo c8
- * ignore start
- *
- * bar   baz
- */
-foo();
-
-/** @returns c8 ignore ${start} and c8 ignore ${stop}
- *
- * qux   quux corge grault
- */
-bar();
-
-/**
- * garply waldo fred plugh xyzzy v8 ignore ${stop}
- *
- * thud   foo
- */
-baz();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`/*
- * foo c8
- * ignore start
- *
- * bar baz
- */
-foo();
-
-/** @returns c8 ignore ${start} and c8 ignore ${stop}
- *
- * qux   quux corge grault
- */
-bar();
-
-/**
- * garply waldo fred plugh xyzzy v8 ignore ${stop}
- *
- * thud   foo
- */
-baz();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps single-line and multi-line coverage markers on their openers with the `%s` parser',
-	async (parser) => {
-		const [start, stop] = ['start', 'stop'];
-		const input = `/* c8 ignore ${start}
- * foo   bar
- */
-foo();
-/* c8 ignore ${stop} */
-bar();
-
-/* v8 ignore ${start} */
-baz();
-/* v8 ignore ${stop}
- *
- * qux   quux
- */
-corge();
-`;
-		const options = { parser, plugins: [pluginTypeScript] };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(input);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps Gitleaks suppressions on their original comment lines with the `%s` parser',
-	async (parser) => {
-		const input = `// foo   bar
-// baz
-// gitleaks:allow
-// qux quux corge grault garply gitleaks:allow
-// waldo
-// fred   plugh
-foo(); // bargitleaks:allow
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 25 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`// foo bar baz
-// gitleaks:allow
-// qux quux corge grault garply gitleaks:allow
-// waldo fred plugh
-foo(); // bargitleaks:allow
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'keeps line comment reflow from changing coverage ranges with the `%s` parser',
-	async (parser) => {
-		const [start, stop] = ['start', 'stop'];
-		const input = `// foo c8
-// ignore start
-//
-// foo   bar
-foo();
-
-// baz qux quux corge grault c8 ignore ${start}
-// garply   waldo
-bar(); // fred c8 ignore ${stop}
-baz();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`// foo c8
-// ignore start
-//
-// foo bar
-foo();
-
-// baz qux quux corge grault c8 ignore ${start}
-// garply waldo
-bar(); // fred c8 ignore ${stop}
-baz();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'reflows JSDoc list prose below protected lines with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * 1.  foo   bar gitleaks:allow
- *     baz   qux quux corge grault garply waldo fred plugh xyzzy
- * - foo bar
- *   baz gitleaks:allow
- *   qux   quux corge grault garply waldo fred plugh xyzzy thud
- *   foo bar
- * - baz   qux
- */
-foo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`/**
- * 1.  foo   bar gitleaks:allow
- *     baz qux quux corge grault garply
- *     waldo fred plugh xyzzy
- * - foo bar
- *   baz gitleaks:allow
- *   qux quux corge grault garply waldo
- *   fred plugh xyzzy thud foo bar
- * - baz qux
- */
-foo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'reflows line comment list prose below protected lines with the `%s` parser',
-	async (parser) => {
-		const input = `// 1. foo   bar gitleaks:allow
-//    baz   qux quux corge grault garply waldo fred plugh xyzzy
-//    - thud gitleaks:allow
-//      foo   bar baz qux quux corge grault garply waldo
-// - fred
-//   plugh   xyzzy gitleaks:allow
-//   thud   foo bar baz qux quux corge grault garply waldo
-foo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`// 1. foo   bar gitleaks:allow
-//    baz qux quux corge grault garply
-//    waldo fred plugh xyzzy
-//    - thud gitleaks:allow
-//      foo bar baz qux quux corge
-//      grault garply waldo
-// - fred
-//   plugh   xyzzy gitleaks:allow
-//   thud foo bar baz qux quux corge
-//   grault garply waldo
-foo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'leaves TypeScript suppression suffixes active without forming new suppressions in prose with the `%s` parser',
-	async (parser) => {
-		const input = `// Remove the
-// @ts-ignores later
-const foo = bar();
-
-// We should eventually remove all of these @ts-ignores once upstream types are fixed
-foo();
-
-const baz = value; // remove the @ts-expect-errors after the upgrade
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 48 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// Remove the
-/* @ts-ignores later */
-const foo = bar();
-
-// We should eventually remove all of these @ts-ignores
-// once upstream types are fixed
-foo();
-
-// remove the @ts-expect-errors after the
-// upgrade
-const baz = value;
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves React Refresh directives during comment reflow with the `%s` parser',
-	async (parser) => {
-		const preserved = `// Animations keep internal state that must not survive edits
-// @refresh reset
-foo();
-
-// Restart the component only when explicitly asked unless @refresh
-// reset is needed
-bar();
-
-/**
- * Keep @refresh
- * reset across source edits.
- */
-baz();
-
-`;
-		const input = `${preserved}// Plain prose can still join.
-// The directive boundaries are separate.
-qux();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 70 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output)
-			.toBe(`${preserved}// Plain prose can still join. The directive boundaries are separate.
-qux();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps comments in place around case variants of React Refresh and lint markers with the `%s` parser',
-	async (parser) => {
-		const input = `// Module state resets on every edit, so this comment wraps
-// @Refresh reset
-// eslint-disable-next-line no-console
-console.log(foo);
-
-// Remember to add the @Refresh
-// reset marker when the cache shape changes.
-bar(); // @Refresh reset
-
-/**
- * Keep @Refresh
- * reset across source edits.
- */
-baz();
-
-/* ESLint-disable */ qux(); // Explains the call
-/* OXLINT-enable */ quux(); // eslint-disable-line no-console
-corge(); // Ordinary trailing comments still move above the code
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 50 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// Module state resets on every edit, so this
-// comment wraps
-// @Refresh reset
-/* eslint-disable-next-line no-console */
-console.log(foo);
-
-// Remember to add the @Refresh
-// reset marker when the cache shape changes.
-bar(); // @Refresh reset
-
-/**
- * Keep @Refresh
- * reset across source edits.
- */
-baz();
-
-/* ESLint-disable */ qux(); // Explains the call
-/* OXLINT-enable */ quux(); /* eslint-disable-line no-console */
-// Ordinary trailing comments still move above the
-// code
-corge();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'formats comments relocated from declaration headers on the first pass with the `%s` parser',
-	async (parser) => {
-		const input = `function foo(bar)
-// Comment 1
-{
-// Comment 2
-return bar;
-}
-
-function bar(foo)
-// eslint-disable-next-line no-console
-{
-console.log(foo);
-}
-`;
-		const options: Options = {
-			parser,
-			plugins: [pluginTypeScript],
-			tsCommentWrap: 'full-line',
-		};
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(format(input, { ...options, tsCommentWrap: 'none' }))
-			.resolves.toBe(`function foo(bar) {
-  // Comment 1
-  // Comment 2
-  return bar;
-}
-
-function bar(foo) {
-  // eslint-disable-next-line no-console
-  console.log(foo);
-}
-`);
-		expect(output).toBe(`function foo(bar) {
-  // Comment 1 Comment 2
-  return bar;
-}
-
-function bar(foo) {
-  /* eslint-disable-next-line no-console */
-  console.log(foo);
-}
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'keeps trailing comments from crossing lint ranges with the `%s` parser',
-	async (parser) => {
-		const preserved = `/* eslint-disable no-warning-comments */
-foo();
-bar(); /* eslint-enable no-warning-comments */ // TODO: fix this
-
-`;
-		const input = `${preserved}baz(); // Plain prose can still move to a line of its own.
-`;
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output)
-			.toBe(`${preserved}// Plain prose can still move to a line of its own.
-baz();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			directive: 'c8 ignore if',
-			input: '/* c8\nignore if */',
-			output: '/* c8\nignore if */',
-		},
-		{
-			directive: 'c8 ignore next',
-			input: '/* c8\nignore next */',
-			output: '/* c8\nignore next */',
-		},
-		{
-			directive: 'istanbul ignore else',
-			input: '// istanbul ignore else',
-			output: '/* istanbul ignore else */',
-		},
-		{
-			directive: 'node:coverage ignore else',
-			input: '/* node:coverage ignore else */',
-			output: '/* node:coverage ignore else */',
-		},
-		{
-			directive: 'v8 ignore if',
-			input: '/* v8 ignore if */',
-			output: '/* v8 ignore if */',
-		},
-	].flatMap((example) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
-	)
-)(
-	'keeps `$directive` attached to the following statement with the `$parser` parser',
-	async ({ input: hint, output: expectedHint, parser }) => {
-		const input = `${hint}
-if (foo) bar(); // Comment
-
-// Ordinary prose still wraps at the chosen width.
-baz();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 34 };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`${expectedHint}
-if (foo) bar(); // Comment
-
-// Ordinary prose still wraps at
-// the chosen width.
-baz();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'formats coverage hints with default counts or a target at the end of the file with the `%s` parser',
-	async (parser) => {
-		const options = { parser, plugins: [pluginTypeScript] };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const defaultCount =
-			'/* node:coverage ignore next */\nfoo(); // Comment\n';
-		const endOfFile = '/* c8 ignore next 10 */\nfoo(); // Comment';
-		const danglingHint = 'foo();\n/* v8 ignore next */';
-		const endOfFileOutput = await format(endOfFile, options);
-		const danglingHintOutput = await format(danglingHint, options);
-
-		await expect(format(defaultCount, options)).resolves.toBe(defaultCount);
-		await expect(format(defaultCount, reference)).resolves.toBe(
-			defaultCount
-		);
-
-		expect(endOfFileOutput).toBe(`${endOfFile}\n`);
-		await expect(format(endOfFile, reference)).resolves.toBe(
-			endOfFileOutput
-		);
-		await expect(format(endOfFileOutput, options)).resolves.toBe(
-			endOfFileOutput
-		);
-		await expect(format(endOfFileOutput, reference)).resolves.toBe(
-			endOfFileOutput
-		);
-		expect(danglingHintOutput).toBe(`${danglingHint}\n`);
-		await expect(format(danglingHint, reference)).resolves.toBe(
-			danglingHintOutput
-		);
-		await expect(format(danglingHintOutput, options)).resolves.toBe(
-			danglingHintOutput
-		);
-		await expect(format(danglingHintOutput, reference)).resolves.toBe(
-			danglingHintOutput
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'reflows past directive lookalikes in template text with the `%s` parser',
-	async (parser) => {
-		const input = `const foo = \`/* v8 ignore next */\`;
-// This ordinary comment has enough words to wrap across several lines.
-
-const bar = \`/* eslint-disable */\` + 1; // Comment 1
-
-const baz = \`/* eslint-disable-next-line */\`;
-const qux = 1; // Comment 2
-
-const quux = \`/* node:coverage ignore next 2 */\`;
-// This ordinary comment has enough words to wrap across several lines.
-const corge = 2; // Comment 3
-
-const grault = \`
-/* c8 ignore next 2 */
-\`;
-// This ordinary comment has enough words to wrap across several lines.
-const garply = 3;
-`;
-		const expectedOutput = input
-			.replaceAll('words to wrap', 'words\n// to wrap')
-			.replace(
-				'const bar = `/* eslint-disable */` + 1; // Comment 1',
-				'// Comment 1\nconst bar = `/* eslint-disable */` + 1;'
-			)
-			.replace(
-				'const qux = 1; // Comment 2',
-				'// Comment 2\nconst qux = 1;'
-			)
-			.replace(
-				'const corge = 2; // Comment 3',
-				'//\n// Comment 3\nconst corge = 2;'
-			);
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 42 };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	OXC_PARSER_NAMES.flatMap((parser) =>
-		['c8', 'node:coverage', 'v8'].map((reader) => ({ parser, reader }))
-	)
-)(
-	'protects the next line after converting a $reader hint with the `$parser` parser',
-	async ({ parser, reader }) => {
-		const hint = `${reader} ignore next 2`;
-		const input = `// ${hint}
-const first = 1; // Covered trailing comment
-const second = 2; // Comment 1
-const third = 3; // Comment 2
-
-// ${hint}
-// The directly covered comment stays intact even when it exceeds the print width.
-// This subsequent comment has enough words to wrap across several lines.
-const fourth = 4;
-
-// The ordinary comment has enough words to wrap across several lines.
-const fifth = 5;
-`;
-		const expectedOutput = input
-			.replaceAll(`// ${hint}`, `/* ${hint} */`)
-			.replace(
-				'const second = 2; // Comment 1\nconst third = 3; // Comment 2',
-				'// Comment 1\nconst second = 2;\n// Comment 2\nconst third = 3;'
-			)
-			.replace(
-				'subsequent comment has enough words',
-				'subsequent comment has enough\n// words'
-			)
-			.replace(
-				'ordinary comment has enough words to wrap',
-				'ordinary comment has enough words\n// to wrap'
-			);
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 42 };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'converts coverage hints where their placement is safe with the `%s` parser',
-	async (parser) => {
-		const input = `// c8 ignore next 1
-// c8 ignore next 2
-
-const first = 1; // Comment 1
-
-const foo = {
-  // c8 ignore next 2
-};
-// v8 ignore next 1
-const second = 2; // Comment 2
-const third = 3; // Comment 3
-
-// node:coverage ignore next 10
-const last = 4; // Comment 4
-`;
-		const expectedOutput = input
-			.replace('// c8 ignore next 1', '/* c8 ignore next 1 */')
-			.replace('// v8 ignore next 1', '/* v8 ignore next 1 */')
-			.replace(
-				'const third = 3; // Comment 3',
-				'// Comment 3\nconst third = 3;'
-			)
-			.replace(
-				'// node:coverage ignore next 10',
-				'/* node:coverage ignore next 10 */'
-			);
-		const options = { parser, plugins: [pluginTypeScript] };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
-
-test.each(
-	[
-		{
-			name: 'an expanded branch',
-			input: `// c8 ignore next 2
-if (foo) { bar(); }
-baz(); // Comment 1
-qux(); // Comment 2
-`,
-			unwrapped: `// c8 ignore next 2
-if (foo) {
-  bar();
-}
-baz(); // Comment 1
-qux(); // Comment 2
-`,
-			output: `/* c8 ignore next 2 */
-if (foo) {
-  bar();
-}
-// Comment 1
-baz();
-// Comment 2
-qux();
-`,
-		},
-		{
-			name: 'hints on both branch openers',
-			input: `if (foo) { // c8 ignore next 2
-  bar(); // Comment 1
-} else { // v8 ignore next
-  baz(); // Comment 2
-}
-`,
-			unwrapped: `if (foo) {
-  // c8 ignore next 2
-  bar(); // Comment 1
-} else {
-  // v8 ignore next
-  baz(); // Comment 2
-}
-`,
-			output: `if (foo) {
-  /* c8 ignore next 2 */
-  bar(); // Comment 1
-} else {
-  /* v8 ignore next */
-  baz(); // Comment 2
-}
-`,
-		},
-	].flatMap((fixture) =>
-		OXC_PARSER_NAMES.map((parser) => ({ ...fixture, parser }))
-	)
-)(
-	'formats coverage hints around $name with the `$parser` parser',
-	async ({ input, output: expectedOutput, parser, unwrapped }) => {
-		const block = input.replaceAll(
-			/\/\/ ((?:c8|node:coverage|v8) ignore next(?: \d+)?)/g,
-			'/* $1 */'
-		);
-		const options = { parser, plugins: [pluginTypeScript] };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(unwrapped);
-		expect(output).toBe(expectedOutput);
-		await expect(format(block, options)).resolves.toBe(output);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(block, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'wraps line prose without creating blockquotes or headings with the `%s` parser',
-	async (parser) => {
-		const markup = `// ## Actual heading
-// > Actual quote
-baz();
-`;
-		const input = `// When a value is strictly > 0 it stays positive and continues cleanly across lines here
-foo();
-
-// When a heading marker is ## foo it stays inline and continues cleanly across lines here
-bar();
-
-${markup}`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 27 };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`// When a value is strictly >
-// 0 it stays positive and
-// continues cleanly across
-// lines here
-foo();
-
-// When a heading marker is ##
-// foo it stays inline and
-// continues cleanly across
-// lines here
-bar();
-
-${markup}`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'joins plain block comment lines with trailing spaces with the `%s` parser',
-	async (parser) => {
-		const plain = `/*
- * First line${'  '}
- * Second line
- */
-foo();
-
-/*
- * - First line${'  '}
- *   Second line
- */
-bar();
-
-`;
-		const doc = `/**
- * First line${'  '}
- * Second line
- */
-baz();
-`;
-		const input = plain + doc;
-		const options = { parser, plugins: [pluginTypeScript] };
-		const reference = { ...options, parser: BUILT_IN_PARSER_NAMES[parser] };
-		const expectedWithoutWrapping = plain.replaceAll('  \n', '\n') + doc;
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(expectedWithoutWrapping);
-		await expect(
-			format(input, { ...reference, tsCommentWrap: 'none' })
-		).resolves.toBe(expectedWithoutWrapping);
-		expect(output).toBe(`/*
- * First line Second line
- */
-foo();
-
-/*
- * - First line Second line
- */
-bar();
-
-${doc}`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, reference)).resolves.toBe(output);
-		await expect(format(output, reference)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves Markdown blocks and hard breaks in JSDoc with the `%s` parser',
-	async (parser) => {
-		const preserved = `/**
- * See [foo] and [bar].
- *
- * [foo]: /foo
- * [bar]: /bar
- *
- * Example:
- * <pre>
- * foo();
- *
- * bar();
- * </pre>
- *
- * Usage: run the command\\
- * Output: the result${'  '}
- * The following code uses both results.
- *
- * - ## Configuration options for the parser module
- *
- * - > {@link https://example.com/some/really/long/path}
- *
- * - - \`someVeryLongIdentifierName.withProperty\`
- *
- * -     const foo = 1;
- *       const bar = 2;
- *
- * \`\`\`md
- *     \`\`\`
- * line one inside the fence
- * line two inside the fence
- * \`\`\`
- *
- *     \`\`\`
- * \`\`\`md
- * foo();
- * bar();
- * \`\`\`
- *
- * \`\`\` marks a fence, not \`code\` here at all
- *
- * Render the settings within <section> elements with **bold** text.
- *
- * Some prose gitleaks:allow
- * -- https://example.com/a/long/path/here
- *
-`;
-		const input = `${preserved} * Ordinary prose wraps below those Markdown examples.
- */
-foo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`${preserved.replace(
-			' * The following code uses both results.',
-			' * The following code uses\n * both results.'
-		)} * Ordinary prose wraps below
- * those Markdown examples.
- */
-foo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves CommonMark HTML block boundaries while reflowing inline HTML with the `%s` parser',
-	async (parser) => {
-		const preserved = `/**
- * Example:
- * <pre>foo    bar</pre>
- *
- * <!-- begin
- * the first line
- * the next line
- * end -->
- *
- * <Widget id="foo">
- * foo();
- * bar();
- * </Widget>
- *
- * Preface.
- * <?markdown
- * keep this processing instruction
- * ?>
- *
- * Preface.
- * <!DECLARATION
- * example content
- * >
- *
- * Preface.
- * <![CDATA[
- *   one
- *   two
- * ]]>
- *
-`;
-		const suffix = ` *
- * Preface.
- * <!-- note
- * the first line
- * the next line
- */
-foo();
-`;
-		const input = `${preserved} * The inline element
- * <Widget>
- * is part of this paragraph.
-${suffix}`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 42 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output)
-			.toBe(`${preserved} * The inline element <Widget> is part of
- * this paragraph.
-${suffix}`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves raw HTML in a JSDoc tag while wrapping its prose with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * @returns Example:
- * <pre>
- * foo();
- *
- * bar();
- * </pre>
- * Some ordinary words wrap here.
- */
-function foo() {}
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`/**
- * @returns Example:
- *     <pre>
- *     foo();
- *
- *     bar();
- *     </pre>
- *     Some ordinary words
- *     wrap here.
- */
-function foo() {}
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'preserves Markdown blocks in line comments with the `%s` parser',
-	async (parser) => {
-		const preserved = `// See [foo] and [bar].
-//
-// [foo]: /foo
-// [bar]: /bar
-//
-// Example:
-// <pre>
-// foo();
-// bar();
-// </pre>
-//
-// Usage: run the command\\
-// Output: the result
-//
-// - ## Configuration options for the parser module
-//
-// \`\`\`md
-//     \`\`\`
-// foo();
-// bar();
-// \`\`\`
-//
-`;
-		const input = `${preserved}// Plain prose below the snippets still wraps here.
-foo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const output = await format(input, options);
-
-		await expect(
-			format(input, { ...options, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		await expect(
-			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
-		).resolves.toBe(input);
-		expect(output).toBe(`${preserved}// Plain prose below the
-// snippets still wraps here.
-foo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-		await expect(format(input, referenceOptions)).resolves.toBe(output);
-		await expect(format(output, referenceOptions)).resolves.toBe(output);
-	}
-);
-
-test.each(JAVASCRIPT_PARSER_NAMES)(
-	'reflows prose without creating Markdown thematic breaks with the `%s` parser',
-	async (parser) => {
-		const input = `/**
- * foo bar corge _ _ _ continuation
- *
- * qux quux baz _ _ _ then grault
- *
- * _ _ _
- *
- * garply   waldo
- */
-foo();
-`;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 16 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`/**
- * foo bar corge _ _ _ continuation
- *
- * qux quux baz
- * _ _ _ then
- * grault
- *
- * _ _ _
- *
- * garply waldo
- */
-foo();
-`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(OXC_CASES)(
-	'formats $group cases with comment reflow like the built-in parser with the `$parser` parser: $input',
-	async ({ input, parser }) => {
-		const inputs = Object.fromEntries(
-			Object.keys(OPTION_SETS).map((optionSet) => [optionSet, input])
-		);
-		const options = { parser, plugins: [pluginTypeScript] };
-		const referenceOptions = {
-			...options,
-			parser: BUILT_IN_PARSER_NAMES[parser],
-		};
-
-		const outputs = await formatEach(inputs, options);
-		const referenceOutputs = await formatEach(inputs, referenceOptions);
-
-		expect(outputs).toStrictEqual(referenceOutputs);
-
-		// After the first pass moves a trailing comment, the second pass can
-		// expand the preceding JSDoc.
-		await expect(formatEach(outputs, options)).resolves.toStrictEqual(
-			await formatEach(referenceOutputs, referenceOptions)
-		);
-	}
-);
-
-test.each(TYPESCRIPT_PATH_CASES)(
-	'formats TypeScript at $filepath with comment reflow like the built-in parser with the `oxc-ts` parser: $input',
-	async ({ filepath, input }) => {
-		const inputs = Object.fromEntries(
-			Object.keys(OPTION_SETS).map((optionSet) => [optionSet, input])
-		);
-		const options = {
-			filepath,
-			parser: 'oxc-ts',
-			plugins: [pluginTypeScript],
-		};
-
-		const referenceOptions = { ...options, parser: 'typescript' };
-
-		const outputs = await formatEach(inputs, options);
-		const referenceOutputs = await formatEach(inputs, referenceOptions);
-
-		expect(outputs).toStrictEqual(referenceOutputs);
-
-		// Check that the file path cases also match on the second pass.
-		await expect(formatEach(outputs, options)).resolves.toStrictEqual(
-			await formatEach(referenceOutputs, referenceOptions)
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'respects `cursorOffset` at every offset with comment reflow like the built-in parser with the `%s` parser',
-	async (parser) => {
-		const inputs = CURSOR_INPUTS[parser as keyof typeof CURSOR_INPUTS];
-
-		const formatEachOffset = async (options: Options) =>
-			Promise.all(
-				inputs.flatMap((input) =>
-					Array.from(
-						{ length: input.length + 1 },
-						async (_, cursorOffset) => {
-							const result = await formatWithCursor(input, {
-								...options,
-								cursorOffset,
-								plugins: [pluginTypeScript],
-								printWidth: 20,
-							});
-
-							return [result.formatted, result.cursorOffset];
-						}
-					)
-				)
-			);
-
-		await expect(formatEachOffset({ parser })).resolves.toStrictEqual(
-			await formatEachOffset({ parser: BUILT_IN_PARSER_NAMES[parser] })
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'respects `rangeStart` and `rangeEnd` with comment reflow like the built-in parser with the `%s` parser',
-	async (parser) => {
-		const ranges = [
-			[0, 60],
-			[150, 400],
-			[400, TEST_JAVASCRIPT.length],
-		];
-
-		const formatEachRange = async (options: Options) =>
-			Promise.all(
-				ranges.map(async ([rangeStart, rangeEnd]) =>
-					format(TEST_JAVASCRIPT, {
-						...options,
-						plugins: [pluginTypeScript],
-						rangeEnd,
-						rangeStart,
-					})
-				)
-			);
-
-		await expect(formatEachRange({ parser })).resolves.toStrictEqual(
-			await formatEachRange({ parser: BUILT_IN_PARSER_NAMES[parser] })
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'respects pragma options with comment reflow like the built-in parser with the `%s` parser',
-	async (parser) => {
-		const inputs = [
-			['// foo bar baz\nqux( )', { insertPragma: true }],
-			['/**\n * @foo\n */\nbar( )', { insertPragma: true }],
-			['foo( )', { requirePragma: true }],
-			['/** @format */\n// foo bar baz\nqux( )', { requirePragma: true }],
-			['/** @noformat */\nfoo( )', { checkIgnorePragma: true }],
-		] as const;
-
-		const formatEachInput = async (options: Options) =>
-			Promise.all(
-				inputs.map(async ([input, pragmaOptions]) =>
-					format(input, {
-						...options,
-						...pragmaOptions,
-						plugins: [pluginTypeScript],
-						printWidth: 12,
-					})
-				)
-			);
-
-		await expect(formatEachInput({ parser })).resolves.toStrictEqual(
-			await formatEachInput({ parser: BUILT_IN_PARSER_NAMES[parser] })
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'reports syntax errors where the built-in parser does with comment reflow with the `%s` parser',
-	async (parser) => {
-		const inputs = [
-			'const foo = ;',
-			'// bar baz qux\nfoo(',
-			'foo;\nbar = (; // baz',
-			'foo();\u2028const bar = ;',
-			'/* foo\u2029bar */ const baz = ;',
-		];
-
-		const errors = await getFormatErrors(inputs, {
-			parser,
-			plugins: [pluginTypeScript],
-		});
-		const referenceErrors = await getFormatErrors(inputs, {
-			parser: BUILT_IN_PARSER_NAMES[parser],
-			plugins: [pluginTypeScript],
-		});
-
-		expect([...errors, ...referenceErrors]).toStrictEqual(
-			[...inputs, ...inputs].map(() => expect.any(SyntaxError))
-		);
-		expect(errors.map(getErrorStart)).toStrictEqual(
-			referenceErrors.map(getErrorStart)
-		);
-	}
-);
-
-test.each(OXC_PARSER_NAMES)(
-	'reports Oxc syntax errors with the `%s` parser',
-	async (parser) => {
-		// Compare the headline because the code frame may contain color codes.
-		const errors = await getFormatErrors(
-			['// foo bar\nbaz(', '// foo bar\n"baz'],
-			{ parser, plugins: [pluginTypeScript] }
-		);
-
-		expect(errors).toStrictEqual([
-			expect.any(SyntaxError),
-			expect.any(SyntaxError),
-		]);
-		expect(
-			errors.map((error) => (error as SyntaxError).message.split('\n')[0])
-		).toStrictEqual([
-			'Expected `)` but found `EOF` (2:5)',
-			'Unterminated string (2:1)',
-		]);
-	}
-);
