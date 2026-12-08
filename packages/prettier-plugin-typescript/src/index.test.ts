@@ -3001,6 +3001,7 @@ const garply = 7;
 				},
 				{
 					input: '//\u00A0eslint-disable no-console,\n//   no-debugger\nconsole.log(1);\n',
+					output: '/* \u00A0eslint-disable no-console, */\n//   no-debugger\nconsole.log(1);\n',
 					space: 'a no-break space',
 					subject: 'an ESLint rule list across lines',
 				},
@@ -3403,7 +3404,7 @@ qux();
 			);
 		});
 
-		test('preserves continued rule lists for directive case variants', async () => {
+		test('keeps directive case variants as written and wraps the lines below them', async () => {
 			const input = `// ESLINT-DISABLE no-console,
 // no-alert foo bar baz qux quux corge grault garply
 foo();
@@ -3427,13 +3428,162 @@ baz();
 			await expect(
 				format(input, { ...options, tsCommentWrap: 'none' })
 			).resolves.toBe(input);
-			expect(output).toBe(input);
+			expect(output).toBe(`// ESLINT-DISABLE no-console,
+// no-alert foo bar baz qux
+// quux corge grault garply
+foo();
+
+bar(); // ESLINT-DISABLE no-console,
+// no-alert foo bar baz qux
+// quux corge grault garply
+baz();
+`);
 			await expect(format(output, options)).resolves.toBe(output);
 			await expect(format(input, referenceOptions)).resolves.toBe(output);
 			await expect(format(output, referenceOptions)).resolves.toBe(
 				output
 			);
 		});
+
+		test.each([
+			{
+				input: "// eslint 'no-console': off,\n//   'no-undef': off\nfoo();\n",
+				output: "/* eslint 'no-console': off, */\n//   'no-undef': off\nfoo();\n",
+				subject: 'a rule setting continued on an indented line',
+			},
+			{
+				input: '// eslint quotes: [\n// "error",\n// ]\nfoo();\n',
+				output: '/* eslint quotes: [ */\n// "error", ]\nfoo();\n',
+				subject: 'a rule setting split inside its array',
+			},
+			{
+				input: '// eslint-disable\n// no-console,\n// no-undef\nfoo();\n',
+				output: '/* eslint-disable */\n// no-console, no-undef\nfoo();\n',
+				subject: 'a bare `eslint-disable` above rule names',
+			},
+			{
+				input: '// eslint-disable\n//   no-console,\n//   no-undef\nfoo();\n',
+				output: '/* eslint-disable */\n//   no-console,\n//   no-undef\nfoo();\n',
+				subject: 'a bare `eslint-disable` above indented rule names',
+			},
+			{
+				input: '// global foo,\n// global bar,\n// baz\n// qux quux\n// corge\ngrault();\n',
+				output: '/* global foo, */\n/* global bar, */\n// baz qux quux corge\ngrault();\n',
+				subject: 'each of two consecutive `global` lists',
+			},
+			{
+				input: '// global foo,\n// bar baz qux quux corge grault garply waldo fred plugh xyzzy thud\nbaz();\n',
+				output: '/* global foo, */\n// bar baz qux quux corge\n// grault garply waldo fred\n// plugh xyzzy thud\nbaz();\n',
+				printWidth: 30,
+				subject: 'a `global` list above prose that wraps',
+			},
+			{
+				input: 'foo(); // eslint no-console: off,\n// no-undef: off\n// bar\nbaz();\n',
+				output: 'foo(); /* eslint no-console: off, */\n// no-undef: off bar\nbaz();\n',
+				subject: 'a trailing rule setting',
+			},
+			{
+				input: 'foo(); // global bar,\n// baz qux quux corge grault garply waldo fred plugh xyzzy thud\nqux();\n',
+				output: 'foo(); /* global bar, */\n// baz qux quux corge grault\n// garply waldo fred plugh\n// xyzzy thud\nqux();\n',
+				printWidth: 30,
+				subject: 'a trailing `global` list above prose that wraps',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n  // bar\n  // global baz,\n  // falls through\n  case 2:\n}\n',
+				output: 'switch (foo) {\n  case 1:\n  // bar\n  /* global baz, */\n  /* falls through */\n  case 2:\n}\n',
+				subject: 'a `global` list above a fall-through comment',
+			},
+		])(
+			'converts each directive line in $subject to its own block comment',
+			async ({ input, output: expectedOutput, printWidth = 80 }) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each([
+			{
+				input: '// eslint no-console:\n// off bar baz qux quux corge grault garply waldo\nfoo();\n',
+				output: '// eslint no-console:\n// off bar baz qux quux corge\n// grault garply waldo\nfoo();\n',
+				subject: 'an unfinished rule setting',
+			},
+			{
+				input: '// @ts-expect-error\n// global foo,\n// bar baz qux quux corge grault garply waldo\nfoo();\n',
+				output: '/* @ts-expect-error */\n// global foo,\n// bar baz qux quux corge\n// grault garply waldo\nfoo();\n',
+				subject:
+					'a `global` directive line below a TypeScript suppression',
+			},
+			{
+				input: '// ESLint-Env node,\n// bar baz qux quux corge grault garply waldo\nfoo();\n',
+				output: '// ESLint-Env node,\n// bar baz qux quux corge\n// grault garply waldo\nfoo();\n',
+				subject: 'a mixed-case variant of `eslint-env`',
+			},
+			{
+				input: '/// global foo,\n/// bar baz qux quux corge grault garply waldo\nbaz();\n',
+				output: '/// global foo,\n// bar baz qux quux corge\n// grault garply waldo\nbaz();\n',
+				subject: 'a `global` directive line after three slashes',
+			},
+		])(
+			'keeps $subject as written and wraps the prose below it',
+			async ({ input, output: expectedOutput }) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 30,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
 
 		test('avoids forming directive case variants during reflow', async () => {
 			const joined = `// C8

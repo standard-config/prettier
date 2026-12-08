@@ -38,7 +38,6 @@ import mapCursor from '../map-cursor/index.ts';
 import moveTrailingComments, {
 	findDirectiveAbove,
 	isBelowPhysicalSuppression,
-	isContinuedList,
 } from '../move-trailing-comments/index.ts';
 
 type GroupContext = {
@@ -564,31 +563,6 @@ function formatGroup(
 
 	const lineStart = text.lastIndexOf('\n', group[0]!.start - 1) + 1;
 
-	// Converting part of a directive’s list that continues on the next line
-	// would apply only part of the setting, and reflowing could merge its
-	// entries into the prose around them, so the list and the lines after it
-	// stay as written.
-	let keptIndex = isBelowContinuedDirective(text, lineStart, lines[0]!, found)
-		? 0
-		: lines.findIndex(
-				(line, index) =>
-					index < lines.length - 1 &&
-					!literalLines.has(index) &&
-					isContinuedDirective(line, lines[index + 1]!)
-			);
-
-	// The empty lines before the list stay with it.
-	while (keptIndex > 0 && EMPTY_LINE_PATTERN.test(lines[keptIndex - 1]!)) {
-		keptIndex -= 1;
-	}
-
-	if (keptIndex === 0) {
-		return {
-			conversions,
-			text: text.slice(group[0]!.start, group.at(-1)!.end),
-		};
-	}
-
 	// A next-line directive can sit above the group or end up outside the
 	// following block after conversion.
 	const firstLineCovered =
@@ -670,7 +644,6 @@ function formatGroup(
 			// default fall-through pattern at this switch boundary.
 			const keepsLastLine =
 				isFinal &&
-				keptIndex === -1 &&
 				isFallThroughPosition &&
 				hasFallThroughMarker(block.at(-1)!);
 			const blockSyntax: typeof syntax =
@@ -709,9 +682,7 @@ function formatGroup(
 		isBelowDirective = false;
 	};
 
-	for (const [index, line] of lines
-		.slice(0, keptIndex === -1 ? undefined : keptIndex)
-		.entries()) {
+	for (const [index, line] of lines.entries()) {
 		// When converting `//` to a block comment, strip initial spaces and
 		// tabs but preserve the rest of the leading whitespace.
 		const commentText = line.replace(/^\/+[ \t]*/, '');
@@ -757,7 +728,6 @@ function formatGroup(
 	const lineAbove = formattedLines.at(-2);
 
 	if (
-		keptIndex === -1 &&
 		isFallThroughPosition &&
 		!isAfterSuppression &&
 		!literalLines.has(lastIndex) &&
@@ -784,10 +754,6 @@ function formatGroup(
 		convert(markerText, group[lastIndex]!.start);
 	}
 
-	formattedLines.push(
-		...lines.slice(keptIndex === -1 ? lines.length : keptIndex)
-	);
-
 	return {
 		conversions,
 		endsWithCoveredEmptyLine:
@@ -795,40 +761,6 @@ function formatGroup(
 		// Removing all the comment lines would leave a blank line.
 		text: (formattedLines.length > 0 ? formattedLines : ['//']).join('\n'),
 	};
-}
-
-/**
- * Returns whether a `//` comment holds a directive whose list continues on the
- * `//` line after it.
- */
-function isContinuedDirective(comment: string, nextLine: string): boolean {
-	return (
-		comment.startsWith('//') &&
-		isContinuedList(
-			trimDirectiveWhitespace(comment.replace(/^\/\/[ \t]*/, '')),
-			nextLine
-		)
-	);
-}
-
-/**
- * Returns whether this `//` line continues a directive’s list from the previous
- * `//` comment.
- */
-function isBelowContinuedDirective(
-	text: string,
-	lineStart: number,
-	line: string,
-	{ comments }: FoundComments
-): boolean {
-	const previousLineStart = text.lastIndexOf('\n', lineStart - 2) + 1;
-
-	return comments.some(
-		({ end, start }) =>
-			end >= previousLineStart &&
-			end < lineStart &&
-			isContinuedDirective(text.slice(start, end).trimEnd(), line)
-	);
 }
 
 /**

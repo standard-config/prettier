@@ -14,10 +14,7 @@ import {
 } from '@standard-config/utilities/line-suppressions';
 import {
 	BLOCK_DIRECTIVE_PATTERN,
-	CONTINUED_DIRECTIVE_PATTERN,
 	EXACT_FALL_THROUGH_PATTERN,
-	INDENTED_LINE_PATTERN,
-	LIST_DIRECTIVE_PATTERN,
 	SUPPRESSION_CONVERSION_PATTERN,
 	TYPESCRIPT_DIRECTIVE_PATTERN,
 	UNFINISHED_SETTING_PATTERN,
@@ -126,13 +123,6 @@ export default function moveTrailingComments(
 			isFallThrough ||
 			SUPPRESSION_CONVERSION_PATTERN.test(directive)
 		) {
-			// A list continues only if a `//` comment follows on the next line.
-			// Converting only this line would apply part of the setting.
-			const nextCommentPattern = /[ \t]*\n[ \t]*(\/\/.*)/y;
-			nextCommentPattern.lastIndex = comment.end;
-			const [, nextLine] = nextCommentPattern.exec(text) ?? [];
-			const continuesBelow =
-				nextLine !== undefined && isContinuedList(directive, nextLine);
 			const block = `/* ${body} */`;
 
 			// A block closer can supply a CSpell argument.
@@ -140,7 +130,6 @@ export default function moveTrailingComments(
 				/^\/\/(?!\/)/.test(commentText) &&
 				(!isFallThrough ||
 					EXACT_FALL_THROUGH_PATTERN.test(directive)) &&
-				!continuesBelow &&
 				!body.includes('*/') &&
 				!hasCSpellDirective(code + block) &&
 				hasSameLineLintDirective(block) ===
@@ -374,20 +363,6 @@ function findRange(
 	ranges: ReadonlyArray<TextRange>
 ): TextRange | undefined {
 	return ranges.find(({ end, start }) => start < offset && offset <= end);
-}
-
-/**
- * Checks whether a directive’s list continues on the next `//` line.
- */
-export function isContinuedList(text: string, nextLine: string): boolean {
-	return (
-		isBlockDirectiveInAnyCase(text) &&
-		LIST_DIRECTIVE_PATTERN.test(text) &&
-		// ESLint ends the list where a `--` description starts.
-		!/\s-{2,}\s/.test(text) &&
-		(CONTINUED_DIRECTIVE_PATTERN.test(text) ||
-			INDENTED_LINE_PATTERN.test(nextLine))
-	);
 }
 
 /**

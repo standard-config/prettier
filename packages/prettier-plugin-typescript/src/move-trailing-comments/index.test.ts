@@ -214,12 +214,6 @@ test('turns directives and suppressions into block comments in place', async () 
 	await expect(move('foo(); // @ts-ignore foo,\n// bar\n')).resolves.toBe(
 		'foo(); /* @ts-ignore foo, */\n// bar\n'
 	);
-	await expect(
-		move('foo(); // eslint quotes: [\n// "error",\n')
-	).resolves.toBe('foo(); // eslint quotes: [\n// "error",\n');
-	await expect(move('foo = bar; // global bar,\n// baz\n')).resolves.toBe(
-		'foo = bar; // global bar,\n// baz\n'
-	);
 	await expect(move('foo(); // eslint-disable-line -- */\n')).resolves.toBe(
 		'foo(); // eslint-disable-line -- */\n'
 	);

@@ -2,11 +2,8 @@ import { expect, test } from 'vite-plus/test';
 import {
 	BLOCK_DIRECTIVE_PATTERN,
 	CONFIGURATION_COMMENT_PATTERN,
-	CONTINUED_DIRECTIVE_PATTERN,
 	FALL_THROUGH_PATTERN,
-	INDENTED_LINE_PATTERN,
 	LINE_DIRECTIVE_PATTERN,
-	LIST_DIRECTIVE_PATTERN,
 	TYPESCRIPT_DIRECTIVE_PATTERN,
 	UNFINISHED_SETTING_PATTERN,
 } from './index.ts';
@@ -67,26 +64,10 @@ test('matches configuration comments', () => {
 	expect('globalThis').not.toMatch(CONFIGURATION_COMMENT_PATTERN);
 });
 
-test('matches directive lines that continue on the next line', () => {
-	expect('global foo,').toMatch(CONTINUED_DIRECTIVE_PATTERN);
-	expect('eslint quotes:').toMatch(CONTINUED_DIRECTIVE_PATTERN);
-
-	expect('global foo').not.toMatch(CONTINUED_DIRECTIVE_PATTERN);
-});
-
 test('matches fall-through comments', () => {
 	expect('falls through').toMatch(FALL_THROUGH_PATTERN);
 	expect('Intentional fallthrough').toMatch(FALL_THROUGH_PATTERN);
 	expect('falling through').not.toMatch(FALL_THROUGH_PATTERN);
-});
-
-test('matches indented line comments', () => {
-	expect('//  foo').toMatch(INDENTED_LINE_PATTERN);
-	expect('//\tfoo').toMatch(INDENTED_LINE_PATTERN);
-	expect('///   foo').toMatch(INDENTED_LINE_PATTERN);
-
-	expect('// foo').not.toMatch(INDENTED_LINE_PATTERN);
-	expect('//   ').not.toMatch(INDENTED_LINE_PATTERN);
 });
 
 test('matches directives that tools only read from line comments', () => {
@@ -101,23 +82,6 @@ test('matches directives that tools only read from line comments', () => {
 
 	expect('Region').not.toMatch(LINE_DIRECTIVE_PATTERN);
 	expect('regional').not.toMatch(LINE_DIRECTIVE_PATTERN);
-});
-
-test('matches directives that take lists', () => {
-	expect('eslint no-console: off').toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('eslint-disable foo').toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('eslint-enable foo').toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('eslint-env node').toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('exported foo').toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('global foo').toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('globals foo').toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('oxlint-disable foo').toMatch(LIST_DIRECTIVE_PATTERN);
-
-	expect('@ts-expect-error foo').not.toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('biome-ignore lint: foo').not.toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('eslint-disable-line foo').not.toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('eslint-disable-next-line foo').not.toMatch(LIST_DIRECTIVE_PATTERN);
-	expect('globalThis').not.toMatch(LIST_DIRECTIVE_PATTERN);
 });
 
 test('matches directives that TypeScript only reads from line comments', () => {
