@@ -1,6 +1,16 @@
 # Project Documentation
 
-This document records constraints, durable facts, maintenance decisions, and rationale that are not obvious from source and configuration. `AGENTS.md` remains authoritative for agent instructions.
+See [`AGENTS.md`](../AGENTS.md) for project instructions.
+
+## Accepted Limitations
+
+- Changing line placement around [editor modelines](#editor-modelines) can change which settings Emacs or Vim reads. Emacs file-local variable blocks receive ordinary comment formatting.
+- [Converting `eslint-env`](#directive-conversion) triggers an error in ESLint 10.
+- [Formatting some comments takes a second pass](#formatting-stability) when Prettier changes the indentation or line breaks on the first pass.
+- [Oxc output](#oxc-parser-parity) can differ from the built-in parser’s output when the built-in parser includes a neighboring comment in a node’s range.
+- [Shell language selection](#shell-language-selection) can classify a dotless, non-shell hook as a shell script. In Zsh, formatting a line continuation inside a nested parameter expansion can change the filter pattern.
+- The [shell plugin](#shell-directives) honors only `requirePragma` among Prettier’s pragma options. It formats some scheduler directives and Zsh completion headers as ordinary comments.
+- [TypeScript comment formatting](#typescript-limitations) can exceed the requested print width in indented embeds or change whether Flow sees a header pragma. A `|` interpreted as a table separator in a doc comment can leave prose unwrapped. JetBrains inspection and language injection comments, JSHint directives, and TSLint directives receive ordinary formatting. Merging `@format` into a docblock can defer reflow until the next pass.
 
 ## Architecture
 
@@ -134,7 +144,7 @@ Three checks follow another reader’s line boundaries. To find a TypeScript sup
 
 Prettier counts only spaces and tabs as indentation when deciding whether a comment is on its own line. The plugin uses the same rule for comment reflow. If the indentation includes other ECMAScript whitespace, such as U+00A0, the first pass can leave a directive as `//`, adjacent prose lines separate, or a JSDoc comment unwrapped. When Prettier reindents the comment with spaces or tabs and keeps it on its own line, the plugin makes the deferred edit on the second pass. If Prettier prints the comment after the preceding code on the same line, the plugin formats it as that code’s trailing comment on the first pass.
 
-The output must be stable after the second pass, excluding [the run that merges `@format` into an existing docblock](#typescript-limitations). The criteria in [**General formatter defects**](../AGENTS.md#plugins) and the directive target rule in [**Whole comments**](../AGENTS.md#plugins) apply on every pass.
+The [`@format` merge exception](#typescript-limitations) changes when stability is measured. The other criteria in [**General formatter defects**](../AGENTS.md#plugins) and the directive target rule in [**Whole comments**](../AGENTS.md#plugins) apply on every pass.
 
 Before adding a line to a paragraph, [`parseNodes`](../packages/utilities/src/format-comment-block/index.ts) checks whether joining lines or collapsing spaces would create a directive. Some directives can start mid-sentence. For example, joining a line ending in `cspell:` to one beginning with `words` can turn prose into a word list. When the plugin recognizes a directive in the proposed text, the line stays as written on its own. Starting a new paragraph with that line could change where the next formatting pass splits the paragraph.
 
