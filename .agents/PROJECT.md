@@ -78,6 +78,14 @@ The root `package.json` sets a newer Node.js minimum for development than `packa
 
 ## Comment Formatting
 
+### Whitespace Before Directives
+
+The shell and TypeScript plugins recognize a supported directive after any whitespace its reader skips between the comment opener and the directive on the same line. If several tools read the same directive, the plugins protect its text and target whenever any of them recognizes it.
+
+For a recognized `//` directive, the [conversion rules](#directive-conversion) apply as they would with an ordinary space after `//`. Conversion removes any initial run of spaces and tabs after `//` and preserves all remaining whitespace before the directive. For example, ESLint accepts a no-break space before `global` and reads the declaration once the comment converts.
+
+c8 and the Node.js test runner require exactly one ASCII space between `/*` and a coverage hint. Replacing other whitespace with a space can activate the hint. For `sourceMappingURL` comments, the Node.js source map cache requires `#` immediately after `//` or `/*`. TypeScript’s source map reader requires `#` or `@` immediately after `//`.
+
 ### Directive Conversion
 
 The TypeScript plugin’s conversion rules are defined by [`formatGroup`](../packages/prettier-plugin-typescript/src/wrap-comments/index.ts) and [`moveTrailingComments`](../packages/prettier-plugin-typescript/src/move-trailing-comments/index.ts). They cover directives matched by [`BLOCK_DIRECTIVE_PATTERN`](../packages/prettier-plugin-typescript/src/constants/index.ts), trailing suppressions, and qualifying fall-through comments.

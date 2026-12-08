@@ -29,6 +29,7 @@ import {
 	hasReactRefreshReset,
 	hasSonarMarker,
 	isBlockDirectiveInAnyCase,
+	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
 
 type BlockCommentOptions = {
@@ -172,7 +173,7 @@ export default function formatBlockComment(
 	}
 
 	const contents = getContents(comment, isDocComment);
-	const firstContent = contents[0]?.trim() ?? '';
+	const firstContent = trimDirectiveWhitespace(contents[0]?.trim() ?? '');
 	const rawContent = comment.slice(2, -2);
 	const openerContent = isDocComment ? rawContent.slice(1) : rawContent;
 

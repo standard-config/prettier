@@ -17,6 +17,7 @@ import {
 	PRAGMA_VARIANT_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,
 	SCHEDULER_DIRECTIVE_PATTERN,
+	SHELLCHECK_WHITESPACE_PATTERN,
 } from '../constants/index.ts';
 import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.ts';
 
@@ -47,7 +48,9 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 		// Check case variants when reflow could create a directive.
 		// `isLineKept` preserves existing variants before spacing directives.
 		isDirective: (text) =>
-			DIRECTIVE_PATTERN.test(text) ||
+			DIRECTIVE_PATTERN.test(
+				text.replace(SHELLCHECK_WHITESPACE_PATTERN, '')
+			) ||
 			DIRECTIVE_VARIANT_PATTERN.test(text) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(text) ||
 			SCHEDULER_DIRECTIVE_PATTERN.test(text) ||
@@ -61,10 +64,14 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 			hasPhysicalNextLineSuppression(lines[index - 1] ?? '') ||
 			isSchedulerDirectiveLine(lines, index) ||
 			isDirectiveVariant(texts[index]!, isLeading),
+		// Only spaces and tabs separate words during reflow. ShellCheck also
+		// skips some Unicode spaces before a directive.
 		isUnsafeLineStart: (word, isLastWord) =>
 			NEXT_LINE_DIRECTIVE_PATTERN.test(word) ||
 			hasPhysicalLineSuppression(`# ${word}`) ||
-			UNSAFE_LINE_START_PATTERN.test(word) ||
+			UNSAFE_LINE_START_PATTERN.test(
+				word.replace(SHELLCHECK_WHITESPACE_PATTERN, '')
+			) ||
 			(isLeading &&
 				isLastWord &&
 				PRAGMA_VARIANT_PATTERN.test(word.trim())),

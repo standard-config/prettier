@@ -3741,6 +3741,204 @@ const plugh = 1;
 
 test.each(
 	[
+		{
+			input: '//\u00A0oxlint-disable-next-line no-debugger -- foo bar baz qux quux\ndebugger;\n',
+			output: '/* \u00A0oxlint-disable-next-line no-debugger -- foo bar baz qux quux */\ndebugger;\n',
+			printWidth: 40,
+			space: 'a no-break space',
+			subject: 'a long Oxlint directive',
+		},
+		{
+			input: '//\u00A0oxlint-disable-next-line no-debugger\ndebugger; // foo\n',
+			output: '/* \u00A0oxlint-disable-next-line no-debugger */\ndebugger; // foo\n',
+			space: 'a no-break space',
+			subject: 'an Oxlint next-line directive',
+		},
+		{
+			input: '//\u3000oxlint-disable no-debugger -- foo bar baz\ndebugger;\neval("1");\n',
+			output: '/* \u3000oxlint-disable no-debugger -- foo bar baz */\ndebugger;\neval("1");\n',
+			printWidth: 25,
+			space: 'an ideographic space',
+			subject: 'an Oxlint disable directive',
+		},
+		{
+			input: '//\uFEFFoxlint-disable-next-line no-debugger -- foo bar baz qux quux\ndebugger;\n',
+			output: '// \uFEFFoxlint-disable-next-line no-debugger\n// -- foo bar baz qux quux\ndebugger;\n',
+			printWidth: 40,
+			space: 'a byte order mark',
+			subject: 'an Oxlint next-line directive',
+		},
+		{
+			input: '/*\u0085oxlint-disable-next-line no-debugger */\ndebugger; // foo\n',
+			space: 'a next line character',
+			subject: 'an Oxlint block directive',
+		},
+		{
+			input: '/*\u0085oxlint-disable no-debugger -- foo bar\n * baz qux quux corge grault\n */\ndebugger;\n',
+			printWidth: 40,
+			space: 'a next line character',
+			subject: 'a multiline Oxlint block directive',
+		},
+		{
+			input: '//\uFEFFeslint-disable-next-line no-console -- foo bar baz qux\nconsole.log(1); // quux\n',
+			output: '/* \uFEFFeslint-disable-next-line no-console -- foo bar baz qux */\nconsole.log(1); // quux\n',
+			printWidth: 40,
+			space: 'a byte order mark',
+			subject: 'an ESLint next-line directive',
+		},
+		{
+			input: 'debugger; //\u0085eslint-disable-line no-debugger\n',
+			output: 'debugger; /* \u0085eslint-disable-line no-debugger */\n',
+			space: 'a next line character',
+			subject: 'a trailing `eslint-disable-line` comment',
+		},
+		{
+			input: '//\fprettier-ignore\nconst  foo  =  1; // bar\n',
+			output: '/* \fprettier-ignore */\nconst  foo  =  1; // bar\n',
+			space: 'a form feed',
+			subject: '`prettier-ignore`',
+		},
+		{
+			input: "//\u00A0@ts-expect-error\nconst foo: number = 'bar'; // baz\n",
+			output: '/* \u00A0@ts-expect-error */\nconst foo: number = "bar"; // baz\n',
+			parsers: ['oxc-ts'],
+			space: 'a no-break space',
+			subject: 'a TypeScript suppression',
+			unwrapped:
+				'//\u00A0@ts-expect-error\nconst foo: number = "bar"; // baz\n',
+		},
+		{
+			input: '//\u00A0@ts-nocheck foo bar baz qux\n// quux\nlet foo;\n',
+			output: '//\u00A0@ts-nocheck foo bar baz qux\n//\n// quux\nlet foo;\n',
+			printWidth: 20,
+			space: 'a no-break space',
+			subject: 'a `@ts-nocheck` comment',
+		},
+		{
+			input: 'foo(); //\u00A0@ts-nocheck\n',
+			space: 'a no-break space',
+			subject: 'a trailing `@ts-nocheck` comment',
+		},
+		{
+			input: '//\u00A0v8 ignore next\nfoo(); // bar\n',
+			output: '/* \u00A0v8 ignore next */\nfoo(); // bar\n',
+			space: 'a no-break space',
+			subject: 'a coverage hint',
+		},
+		{
+			input: '//\u00A0#region foo bar baz qux\n// quux\nlet foo;\n',
+			output: '//\u00A0#region foo bar baz qux\n//\n// quux\nlet foo;\n',
+			printWidth: 20,
+			space: 'a no-break space',
+			subject: 'a `#region` comment',
+		},
+		{
+			input: '//\u00A0global foo\nfoo = 1;\n',
+			output: '/* \u00A0global foo */\nfoo = 1;\n',
+			space: 'a no-break space',
+			subject: 'a `global` comment',
+		},
+		{
+			input: '//\u00A0eslint-disable no-console,\n//   no-debugger\nconsole.log(1);\n',
+			space: 'a no-break space',
+			subject: 'an ESLint rule list across lines',
+		},
+		{
+			input: '// foo bar\n//\u00A0ESLINT-DISABLE no-console\n// baz\nconsole.log(1);\n',
+			space: 'a no-break space',
+			subject: 'an uppercase variant of `eslint-disable`',
+		},
+		{
+			input: '// foo\n//\u00A0ESLint-Env node\n// bar\nfoo();\n',
+			space: 'a no-break space',
+			subject: 'a mixed-case variant of `eslint-env`',
+		},
+	].flatMap(({ parsers = OXC_PARSER_NAMES, ...example }) =>
+		parsers.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'formats $subject after $space like the built-in parser (`$parser`)',
+	async ({
+		input,
+		output: expectedOutput = input,
+		parser,
+		printWidth = 80,
+		unwrapped = input,
+	}) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'wraps prose without forming directives after Unicode spaces with the `%s` parser',
+	async (parser) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+		const input = `// foo bar baz qux \u00A0prettier-ignore quux
+let foo;
+
+// foo
+// bar baz qux quux corge \u0085oxlint-disable
+let bar;
+
+// foo bar baz qux quux corge \u0085c8 ignore next
+let baz;
+
+//\u00A0foo bar baz qux quux corge grault
+let qux;
+`;
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// foo bar baz qux \u00A0prettier-ignore
+// quux
+let foo;
+
+// foo bar baz qux quux corge \u0085oxlint-disable
+let bar;
+
+// foo bar baz qux quux corge
+// \u0085c8 ignore next
+let baz;
+
+// \u00A0foo bar baz qux quux corge
+// grault
+let qux;
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
 		{ character: '\u2028', separator: 'a line separator' },
 		{ character: '\u2029', separator: 'a paragraph separator' },
 	].flatMap((example) =>

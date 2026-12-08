@@ -33,6 +33,7 @@ import createCommentSyntax, {
 	isBlockDirectiveInAnyCase,
 	isDefaultCaseComment,
 	isNextLineDirective,
+	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
 import findComments, { formatCode } from '../find-comments/index.ts';
 import formatBlockComment from '../format-block-comment/index.ts';
@@ -786,8 +787,11 @@ function formatGroup(
 	for (const [index, line] of lines
 		.slice(0, keptIndex === -1 ? undefined : keptIndex)
 		.entries()) {
+		// When converting `//` to a block comment, strip initial spaces and
+		// tabs but preserve the rest of the leading whitespace.
 		const commentText = line.replace(/^\/+[ \t]*/, '');
-		const isBlockDirective = BLOCK_DIRECTIVE_PATTERN.test(commentText);
+		const directive = trimDirectiveWhitespace(commentText);
+		const isBlockDirective = BLOCK_DIRECTIVE_PATTERN.test(directive);
 		const isFallThrough =
 			isFallThroughPosition &&
 			index === lastIndex &&
@@ -807,8 +811,8 @@ function formatGroup(
 			// setting a later conversion applies. A case variant such as
 			// `// ESLint-Env node` stays as written.
 			if (
-				isBlockDirectiveInAnyCase(commentText) &&
-				CONFIGURATION_COMMENT_PATTERN.test(commentText) &&
+				isBlockDirectiveInAnyCase(directive) &&
+				CONFIGURATION_COMMENT_PATTERN.test(directive) &&
 				(isAfterSuppression ||
 					keptStarts.has(group[index]!.start) ||
 					(/^\/\/(?!\/)/.test(line) &&
@@ -845,7 +849,10 @@ function formatGroup(
 function isContinuedDirective(comment: string, nextLine: string): boolean {
 	return (
 		comment.startsWith('//') &&
-		isContinuedList(comment.replace(/^\/\/[ \t]*/, ''), nextLine)
+		isContinuedList(
+			trimDirectiveWhitespace(comment.replace(/^\/\/[ \t]*/, '')),
+			nextLine
+		)
 	);
 }
 

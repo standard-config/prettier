@@ -29,6 +29,10 @@ const COVERAGE_DIRECTIVE_PREFIX =
 const COVERAGE_NEXT_LINE_PATTERN =
 	/^(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:else|if|next)\b/i;
 const DEFAULT_CASE_COMMENT_PATTERN = /^no default$/iu;
+// ESLint, Prettier, TypeScript, and the coverage tools that read `//` hints
+// skip any ECMAScript whitespace before these directives.
+const ECMASCRIPT_WHITESPACE_DIRECTIVE_PATTERN =
+	/^(?:@ts-|<(?:amd-dependency|amd-module|reference)\b|#(?:end)?region\b|(?:c8|istanbul|v8)\b|eslint|exported\b|globals?\b|node:coverage\b|prettier-ignore)/i;
 const ESLINT_DIRECTIVE_PATTERN =
 	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
 // Flow accepts spaces, tabs, and line breaks around a pragma, as well as
@@ -45,6 +49,8 @@ const NEXT_LINE_LINT_PATTERN =
 // ordinary prose can wrap.
 const ORDINARY_WORD_DIRECTIVE_PATTERN =
 	/^(?:(?:eslint|exported|globals?)(?=[ \t]|$)|region\b)/i;
+// Unlike ESLint, Oxlint skips U+0085 and keeps U+FEFF before a directive.
+const OXLINT_DIRECTIVE_PATTERN = /^(?:eslint|oxlint)-(?:disable|enable)/i;
 const SAME_LINE_LINT_PATTERN = /^\s*(?:eslint|oxlint)-disable-line\b/i;
 const TYPESCRIPT_LINE_SUPPRESSION_PATTERN =
 	/^\/\/\/?\s*@ts-(?:expect-error|ignore)/i;
@@ -84,19 +90,18 @@ export default function createCommentSyntax(): CommentSyntax {
 			isNextLineDirective(lines[index - 1] ?? '') ||
 			hasPhysicalNextLineSuppression(lines[index - 1] ?? '') ||
 			isDirectiveVariant(texts[index]!),
+		// Only spaces and tabs separate words during reflow. Some tools also
+		// skip other whitespace before a directive.
 		isUnsafeLineStart: (word) =>
-			isBlockDirectiveInAnyCase(word) ||
-			isLineDirectiveInAnyCase(word) ||
-			NEXT_LINE_DIRECTIVE_PATTERN.test(word) ||
-			hasPhysicalLineSuppression(`// ${word}`) ||
-			TYPESCRIPT_DIRECTIVE_PATTERN.test(word) ||
-			UNSAFE_LINE_START_PATTERN.test(word) ||
-			hasSonarMarker(word),
+			isUnsafeLineStart(word) ||
+			isUnsafeLineStart(trimDirectiveWhitespace(word)),
 		// Reflow can complete an unfinished ESLint setting or strip extra
 		// slashes from a configuration comment. Keep the paragraph’s opening
 		// line as written so the next run can’t convert it to a block comment.
 		isUnsafeParagraphStart: (line) => {
-			const text = line.replace(/^\/+[ \t]*/, '');
+			const text = trimDirectiveWhitespace(
+				line.replace(/^\/+[ \t]*/, '')
+			);
 
 			return (
 				(line.startsWith('///') &&
@@ -125,7 +130,9 @@ export default function createCommentSyntax(): CommentSyntax {
 /**
  * Identifies directives that must stay separate from neighboring prose.
  */
-function isDirective(text: string): boolean {
+function isDirective(commentText: string): boolean {
+	const text = trimDirectiveWhitespace(commentText);
+
 	return (
 		(isBlockDirectiveInAnyCase(text) &&
 			!CONFIGURATION_COMMENT_PATTERN.test(text)) ||
@@ -135,9 +142,26 @@ function isDirective(text: string): boolean {
 }
 
 /**
+ * Checks whether a word at the start of a wrapped line could begin a directive.
+ */
+function isUnsafeLineStart(word: string): boolean {
+	return (
+		isBlockDirectiveInAnyCase(word) ||
+		isLineDirectiveInAnyCase(word) ||
+		NEXT_LINE_DIRECTIVE_PATTERN.test(word) ||
+		hasPhysicalLineSuppression(`// ${word}`) ||
+		TYPESCRIPT_DIRECTIVE_PATTERN.test(word) ||
+		UNSAFE_LINE_START_PATTERN.test(word) ||
+		hasSonarMarker(word)
+	);
+}
+
+/**
  * Checks for a case variant to keep without adding empty comment lines.
  */
-function isDirectiveVariant(text: string): boolean {
+function isDirectiveVariant(commentText: string): boolean {
+	const text = trimDirectiveWhitespace(commentText);
+
 	return (
 		(isBlockDirectiveInAnyCase(text) &&
 			!BLOCK_DIRECTIVE_PATTERN.test(text) &&
@@ -224,13 +248,38 @@ export function isDefaultCaseComment(comment: string): boolean {
 }
 
 /**
- * Returns a comment’s text without its markers.
+ * Returns the comment body for directive matching. It strips ECMAScript
+ * whitespace after `/*` or spaces and tabs after `//`. In either form, the
+ * directive prefix determines what else to trim.
  */
 export function getCommentText(comment: string): string {
-	return comment
-		.trim()
-		.replace(/^\/\*+\s*|^\/+[ \t]*/, '')
-		.replace(/\s*\*\/$/, '');
+	return trimDirectiveWhitespace(
+		comment
+			.trim()
+			.replace(/^\/\*+\s*|^\/+[ \t]*/, '')
+			.replace(/\s*\*\/$/, '')
+	);
+}
+
+/**
+ * Trims the leading whitespace allowed by a directive prefix, even when the
+ * text that follows is ordinary prose.
+ */
+export function trimDirectiveWhitespace(text: string): string {
+	const directive = text.replace(/^\s+/, '');
+
+	if (
+		directive !== text &&
+		ECMASCRIPT_WHITESPACE_DIRECTIVE_PATTERN.test(directive)
+	) {
+		return directive;
+	}
+
+	const oxlintDirective = text.replace(/^\p{White_Space}+/u, '');
+
+	return OXLINT_DIRECTIVE_PATTERN.test(oxlintDirective)
+		? oxlintDirective
+		: text;
 }
 
 /**

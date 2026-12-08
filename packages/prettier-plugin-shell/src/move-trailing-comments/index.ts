@@ -18,6 +18,7 @@ import {
 	PRAGMA_VARIANT_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,
 	SCHEDULER_DIRECTIVE_PATTERN,
+	SHELLCHECK_WHITESPACE_PATTERN,
 } from '../constants/index.ts';
 import { isSchedulerDirectiveLine } from '../create-comment-syntax/index.ts';
 import findComments, {
@@ -79,7 +80,9 @@ export default async function moveTrailingComments(
 			comment.startsWith('#!') ||
 			PRESERVED_COMMENT_PREFIX_PATTERN.test(comment) ||
 			commentText.toLowerCase() === '@test' ||
-			DIRECTIVE_PATTERN.test(commentText) ||
+			DIRECTIVE_PATTERN.test(
+				commentText.replace(SHELLCHECK_WHITESPACE_PATTERN, '')
+			) ||
 			DIRECTIVE_VARIANT_PATTERN.test(commentText) ||
 			hasEditorModeline(line) ||
 			GITLEAKS_ALLOW_PATTERN.test(comment) ||

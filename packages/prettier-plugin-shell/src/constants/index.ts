@@ -38,4 +38,8 @@ export const PRESERVED_COMMENT_PREFIX_PATTERN = /^#[#:]/;
 export const SCHEDULER_DIRECTIVE_PATTERN =
 	/^[# \t]*(?:\$[ \t]*-[a-z]|(?:BSUB|MSUB|PBS|PJM|SBATCH)[ \t]*["']?-|(?-i:OAR[ \t]*["']?-|(?:flux|FLUX):)|SBATCH[ \t]+hetjob(?:[ \t]|$))/i;
 
+// ShellCheck skips spaces, tabs, and the Unicode spaces flagged by `SC1018`.
+export const SHELLCHECK_WHITESPACE_PATTERN =
+	/^[\t \u00A0\u2002-\u2009\u200B\u202F]+(?=shellcheck)/;
+
 export const ZSH_VARIANT = LangVariant.LangZsh;

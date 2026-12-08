@@ -1,6 +1,6 @@
 import formatCommentBlock from '@standard-config/utilities/format-comment-block';
 import { expect, test } from 'vite-plus/test';
-import createCommentSyntax from './index.ts';
+import createCommentSyntax, { trimDirectiveWhitespace } from './index.ts';
 
 function formatComment(input: string, { printWidth = 80 } = {}): string {
 	return formatCommentBlock(input.split('\n'), {
@@ -32,9 +32,11 @@ test('keeps configuration comments after more than two slashes that start a para
 test('keeps unfinished rule settings that start a paragraph as written', () => {
 	const input = '// eslint\n// foo: off';
 	const inputAfterDirective = '//#region foo\n// eslint\n// bar: off';
+	const inputAfterNoBreakSpace = '//\u00A0eslint\n// foo: off';
 
 	expect(formatComment(input)).toBe(input);
 	expect(formatComment(inputAfterDirective)).toBe(inputAfterDirective);
+	expect(formatComment(inputAfterNoBreakSpace)).toBe(inputAfterNoBreakSpace);
 });
 
 test('keeps directives that tools only read from line comments as written', () => {
@@ -108,4 +110,64 @@ test('keeps blocks with legal comments as written', () => {
 	expect(formatComment(input)).toBe(input);
 	expect(formatComment(inputWithLicense)).toBe(inputWithLicense);
 	expect(formatComment(inputWithPreserve)).toBe(inputWithPreserve);
+});
+
+test('removes the whitespace that a tool skips before its directive', () => {
+	expect(trimDirectiveWhitespace('\u00A0@ts-nocheck')).toBe('@ts-nocheck');
+	expect(trimDirectiveWhitespace('\u00A0<amd-dependency path="foo" />')).toBe(
+		'<amd-dependency path="foo" />'
+	);
+	expect(trimDirectiveWhitespace('\u00A0<amd-module name="foo" />')).toBe(
+		'<amd-module name="foo" />'
+	);
+	expect(trimDirectiveWhitespace('\u00A0<reference path="foo" />')).toBe(
+		'<reference path="foo" />'
+	);
+	expect(trimDirectiveWhitespace('\u00A0#region foo')).toBe('#region foo');
+	expect(trimDirectiveWhitespace('\u00A0#endregion')).toBe('#endregion');
+	expect(trimDirectiveWhitespace('\u00A0c8 ignore next')).toBe(
+		'c8 ignore next'
+	);
+	expect(trimDirectiveWhitespace('\u00A0istanbul ignore next')).toBe(
+		'istanbul ignore next'
+	);
+	expect(trimDirectiveWhitespace('\u00A0node:coverage ignore next')).toBe(
+		'node:coverage ignore next'
+	);
+	expect(trimDirectiveWhitespace('\u00A0v8 ignore next')).toBe(
+		'v8 ignore next'
+	);
+	expect(trimDirectiveWhitespace('\uFEFFeslint foo: off')).toBe(
+		'eslint foo: off'
+	);
+	expect(trimDirectiveWhitespace('\u00A0exported foo')).toBe('exported foo');
+	expect(trimDirectiveWhitespace('\u00A0globals foo')).toBe('globals foo');
+	expect(trimDirectiveWhitespace('\u00A0prettier-ignore')).toBe(
+		'prettier-ignore'
+	);
+	expect(trimDirectiveWhitespace('\u0085eslint-enable')).toBe(
+		'eslint-enable'
+	);
+	expect(trimDirectiveWhitespace('\u0085oxlint-disable')).toBe(
+		'oxlint-disable'
+	);
+});
+
+test('keeps leading whitespace before prose and unrecognized directive forms', () => {
+	expect(trimDirectiveWhitespace('\u00A0foo')).toBe('\u00A0foo');
+	expect(trimDirectiveWhitespace('\u0085@ts-nocheck')).toBe(
+		'\u0085@ts-nocheck'
+	);
+	expect(trimDirectiveWhitespace('\uFEFFoxlint-disable')).toBe(
+		'\uFEFFoxlint-disable'
+	);
+	expect(trimDirectiveWhitespace('\u00A0region foo')).toBe(
+		'\u00A0region foo'
+	);
+	expect(trimDirectiveWhitespace('\u00A0# sourceMappingURL=foo.js')).toBe(
+		'\u00A0# sourceMappingURL=foo.js'
+	);
+	expect(trimDirectiveWhitespace('\u00A0biome-ignore lint: foo')).toBe(
+		'\u00A0biome-ignore lint: foo'
+	);
 });

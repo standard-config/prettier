@@ -373,6 +373,45 @@ test('keeps wrapped comments from starting lines with directives that cover the 
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('preserves ShellCheck directives after `#` and Unicode spaces ShellCheck skips', async () => {
+	const input = `#\u00A0shellcheck disable=SC2086 foo bar baz qux quux
+# corge
+echo $1
+
+echo $1 #\u202Fshellcheck disable=SC2086
+
+# foo bar baz qux quux \u200Bshellcheck disable=SC2086
+echo $1
+
+#\u2000shellcheck disable=SC2086 foo bar baz qux quux
+# corge
+echo $1
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 30 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`#\u00A0shellcheck disable=SC2086 foo bar baz qux quux
+#
+# corge
+echo $1
+
+echo $1 #\u202Fshellcheck disable=SC2086
+
+# foo bar baz qux quux \u200Bshellcheck
+# disable=SC2086
+echo $1
+
+# \u2000shellcheck disable=SC2086
+# foo bar baz qux quux corge
+echo $1
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('leaves code formatting to `sh-syntax`', async () => {
 	const input = 'if [ -n "$foo" ]\nthen\n    # bar\n    baz    qux\nfi\n';
 

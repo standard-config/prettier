@@ -36,6 +36,7 @@ import createCommentSyntax, {
 	isLineDirectiveInAnyCase,
 	isNextLineDirective,
 	isNextNodeCoverageHint,
+	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
 
 type CommentIndex = {
@@ -90,7 +91,11 @@ export default function moveTrailingComments(
 		const code = text.slice(lineStart, comment.start);
 		const codeStart = lineStart + /^[ \t]*/.exec(code)![0].length;
 		const commentText = text.slice(comment.start, comment.end).trimEnd();
-		const directive = commentText.replace(/^\/+[ \t]*/, '');
+
+		// When converting `//` to a block comment, strip initial spaces and
+		// tabs but preserve the rest of the leading whitespace.
+		const body = commentText.replace(/^\/+[ \t]*/, '');
+		const directive = trimDirectiveWhitespace(body);
 
 		// CSpell can read trailing comment text as part of an earlier setting.
 		if (
@@ -135,7 +140,7 @@ export default function moveTrailingComments(
 			const [, nextLine] = nextCommentPattern.exec(text) ?? [];
 			const continuesBelow =
 				nextLine !== undefined && isContinuedList(directive, nextLine);
-			const block = `/* ${directive} */`;
+			const block = `/* ${body} */`;
 
 			// A block closer can supply a CSpell argument.
 			if (
@@ -143,7 +148,7 @@ export default function moveTrailingComments(
 				(!isFallThrough ||
 					EXACT_FALL_THROUGH_PATTERN.test(directive)) &&
 				!continuesBelow &&
-				!directive.includes('*/') &&
+				!body.includes('*/') &&
 				!hasCSpellDirective(code + block) &&
 				hasSameLineLintDirective(block) ===
 					hasSameLineLintDirective(commentText)
