@@ -17,8 +17,8 @@ import {
 	CONTINUED_DIRECTIVE_PATTERN,
 	EXACT_FALL_THROUGH_PATTERN,
 	INDENTED_LINE_PATTERN,
-	LINE_DIRECTIVE_PATTERN,
 	LIST_DIRECTIVE_PATTERN,
+	SUPPRESSION_CONVERSION_PATTERN,
 	TYPESCRIPT_DIRECTIVE_PATTERN,
 	UNFINISHED_SETTING_PATTERN,
 } from '../constants/index.ts';
@@ -31,7 +31,9 @@ import createCommentSyntax, {
 	hasReactRefreshReset,
 	hasSameLineLintDirective,
 	hasSonarMarker,
+	isBlockDirectiveInAnyCase,
 	isDefaultCaseComment,
+	isLineDirectiveInAnyCase,
 	isNextLineDirective,
 	isNextNodeCoverageHint,
 } from '../create-comment-syntax/index.ts';
@@ -124,7 +126,7 @@ export default function moveTrailingComments(
 		if (
 			BLOCK_DIRECTIVE_PATTERN.test(directive) ||
 			isFallThrough ||
-			SUPPRESSION_PATTERN.test(directive)
+			SUPPRESSION_CONVERSION_PATTERN.test(directive)
 		) {
 			// A list continues only if a `//` comment follows on the next line.
 			// Converting only this line would apply part of the setting.
@@ -168,8 +170,10 @@ export default function moveTrailingComments(
 			isDefaultCaseComment(commentText) ||
 			hasReactRefreshReset(commentText) ||
 			hasSameLineLintDirective(commentText) ||
-			LINE_DIRECTIVE_PATTERN.test(directive) ||
+			isBlockDirectiveInAnyCase(directive) ||
+			isLineDirectiveInAnyCase(directive) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(directive) ||
+			SUPPRESSION_PATTERN.test(directive) ||
 			TYPESCRIPT_DIRECTIVE_PATTERN.test(directive) ||
 			UNFINISHED_SETTING_PATTERN.test(directive)
 		) {
@@ -399,7 +403,7 @@ function findRange(
  */
 export function isContinuedList(text: string, nextLine: string): boolean {
 	return (
-		BLOCK_DIRECTIVE_PATTERN.test(text) &&
+		isBlockDirectiveInAnyCase(text) &&
 		LIST_DIRECTIVE_PATTERN.test(text) &&
 		// ESLint ends the list where a `--` description starts.
 		!/\s-{2,}\s/.test(text) &&

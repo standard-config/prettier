@@ -21,16 +21,14 @@ import {
 	hasPhysicalLineSuppression,
 	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
-import {
-	BLOCK_DIRECTIVE_PATTERN,
-	COVERAGE_RANGE_PATTERN,
-} from '../constants/index.ts';
+import { COVERAGE_RANGE_PATTERN } from '../constants/index.ts';
 import {
 	getLastCommentLine,
 	hasFlowPragma,
 	hasLineSensitiveMarker,
 	hasReactRefreshReset,
 	hasSonarMarker,
+	isBlockDirectiveInAnyCase,
 } from '../create-comment-syntax/index.ts';
 
 type BlockCommentOptions = {
@@ -57,7 +55,7 @@ type Section = {
 const COVERAGE_HINT_PATTERN =
 	/^\s*(?:c8|istanbul|v8)\s+ignore\s+(?:else|file|if|next)(?=\W|$)/i;
 
-const COVERAGE_HINT_PREFIX_PATTERN = /^(?:c8|istanbul|v8)[ \t]+ignore\b/;
+const COVERAGE_HINT_PREFIX_PATTERN = /^(?:c8|istanbul|v8)[ \t]+ignore\b/i;
 
 const DOC_SYNTAX = {
 	hasLineSensitiveMarker: hasBlockLineSensitiveMarker,
@@ -185,8 +183,8 @@ export default function formatBlockComment(
 		/^\s*deno-lint-ignore(?=\s|$)/i.test(rawContent) ||
 		COVERAGE_HINT_PATTERN.test(openerContent) ||
 		V8_NEXT_OPENER_PATTERN.test(comment) ||
-		(BLOCK_DIRECTIVE_PATTERN.test(firstContent) &&
-			firstContent !== 'prettier-ignore' &&
+		(isBlockDirectiveInAnyCase(firstContent) &&
+			firstContent.toLowerCase() !== 'prettier-ignore' &&
 			!COVERAGE_HINT_PREFIX_PATTERN.test(firstContent)) ||
 		RULE_SETTING_PATTERN.test(firstContent) ||
 		contents.some((content) => PRAGMA_PATTERN.test(content.trimStart()))

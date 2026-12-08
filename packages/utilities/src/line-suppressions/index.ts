@@ -6,9 +6,9 @@ import {
 // Codespell requires punctuation before its directive and reads the words that
 // follow on the same line.
 const CODESPELL_LINE_PATTERN =
-	/[^\p{L}\p{N}_\s]\s*codespell:ignore(?![-\p{L}\p{N}_])/u;
+	/[^\p{L}\p{N}_\s]\s*codespell:ignore(?![-\p{L}\p{N}_])/iu;
 const CODESPELL_NEXT_LINE_PATTERN =
-	/[^\p{L}\p{N}_\s]\s*codespell:ignore-next-line(?![\p{L}\p{N}_])/u;
+	/[^\p{L}\p{N}_\s]\s*codespell:ignore-next-line(?![\p{L}\p{N}_])/iu;
 
 const CSPELL_LINE_PATTERN = /\bc?spell(?:-?checker)?::?\s*disable-line\b/i;
 const CSPELL_NEXT_LINE_PATTERN = /\bc?spell(?:-?checker)?::?\s*disable-next\b/i;
@@ -20,11 +20,11 @@ const CSPELL_SETTING_PATTERN =
 
 // detect-secrets needs the real comment delimiters on the physical line.
 const DETECT_SECRETS_LINE_PATTERN =
-	/(?:[#']|\/\/|--) *pragma: ?(?:allow|white)list[ -]secret|\/\* *pragma: ?(?:allow|white)list[ -]secret.*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?(?:allow|white)list[ -]secret.*?-->[ \t]*$/;
+	/(?:[#']|\/\/|--) *pragma: ?(?:allow|white)list[ -]secret|\/\* *pragma: ?(?:allow|white)list[ -]secret.*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?(?:allow|white)list[ -]secret.*?-->[ \t]*$/i;
 const DETECT_SECRETS_NEXT_LINE_PATTERN =
-	/^[ \t]*(?:(?:[#']|\/\/|--) *pragma: ?allowlist[ -]nextline[ -]secret|\/\* *pragma: ?allowlist[ -]nextline[ -]secret.*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?allowlist[ -]nextline[ -]secret.*?-->[ \t]*$)/;
+	/^[ \t]*(?:(?:[#']|\/\/|--) *pragma: ?allowlist[ -]nextline[ -]secret|\/\* *pragma: ?allowlist[ -]nextline[ -]secret.*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?allowlist[ -]nextline[ -]secret.*?-->[ \t]*$)/i;
 
-const GITGUARDIAN_LINE_PATTERN = /(?:#|\/\/)[ \t]*ggignore\b/;
+const GITGUARDIAN_LINE_PATTERN = /(?:#|\/\/)[ \t]*ggignore\b/i;
 
 /**
  * Checks for a CSpell range marker or setting read from the rest of the line.
@@ -33,7 +33,7 @@ export function hasCSpellDirective(line: string): boolean {
 	return (
 		CSPELL_RANGE_PATTERN.test(line) ||
 		CSPELL_SETTING_PATTERN.test(line) ||
-		/\bLocalWords:/.test(line)
+		/\bLocalWords:/i.test(line)
 	);
 }
 
@@ -60,7 +60,7 @@ export function hasPhysicalLineSuppression(line: string): boolean {
 		hasCSpellLineSuppression(line) ||
 		DETECT_SECRETS_LINE_PATTERN.test(line) ||
 		GITGUARDIAN_LINE_PATTERN.test(line) ||
-		line.includes('trufflehog:ignore') ||
+		/trufflehog:ignore/i.test(line) ||
 		SEMGREP_MARKER_PATTERN.test(line) ||
 		hasPhysicalNextLineSuppression(line)
 	);

@@ -9,14 +9,14 @@ export const BLOCK_DIRECTIVE_PATTERN =
 
 // ESLint’s configuration comments start with these names.
 export const CONFIGURATION_COMMENT_PATTERN =
-	/^(?:eslint(?:-env)?|exported|globals?)(?=[ \t]|$)/;
+	/^(?:eslint(?:-env)?|exported|globals?)(?=[ \t]|$)/i;
 
 // A final `,`, `:`, `[`, or `{` can signal that a directive’s list continues.
 export const CONTINUED_DIRECTIVE_PATTERN = /[,:[{][ \t]*$/;
 
 // Vitest’s coverage converter reads the first range marker on a source line.
 export const COVERAGE_RANGE_PATTERN =
-	/(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:start|stop)(?=\W|$)/;
+	/(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:start|stop)(?=\W|$)/i;
 
 export const EXACT_FALL_THROUGH_PATTERN = /^falls?\s?through$/iu;
 
@@ -34,13 +34,17 @@ export const LINE_DIRECTIVE_PATTERN =
 // `//` line. This excludes their `-line` and `-next-line` forms because the
 // linters read those lists from a single `//` line.
 export const LIST_DIRECTIVE_PATTERN =
-	/^(?:(?:eslint|oxlint)-(?:disable|enable)|eslint(?:-env)?|exported|globals?)(?=[ \t]|$)/;
+	/^(?:(?:eslint|oxlint)-(?:disable|enable)|eslint(?:-env)?|exported|globals?)(?=[ \t]|$)/i;
+
+// Only the spellings used by Gitleaks and SonarQube qualify for conversion to
+// block comments. Case variants stay on their original lines.
+export const SUPPRESSION_CONVERSION_PATTERN = /\b(?:gitleaks:allow|NOSONAR)\b/;
 
 // TypeScript reads these case-insensitive directives only in `//` comments.
 export const TYPESCRIPT_DIRECTIVE_PATTERN =
 	/^(?:<(?:amd-dependency|amd-module|reference)\b|@ts-(?:check|nocheck)\b)/i;
 
-export const TYPESCRIPT_SUPPRESSION_PATTERN = /^@ts-(?:expect-error|ignore)/;
+export const TYPESCRIPT_SUPPRESSION_PATTERN = /^@ts-(?:expect-error|ignore)/i;
 
 // An `eslint` comment with at most a rule name and colon, or with a quoted rule
 // name it doesn’t close, doesn’t finish its rule setting.

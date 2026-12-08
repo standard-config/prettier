@@ -24,7 +24,7 @@ export default async function preservePrefixedComments(
 	printed: string,
 	options: ParserOptions
 ): Promise<string> {
-	if (original === printed || !/#(?:[#:]|PBS)/.test(original)) {
+	if (original === printed || !/#(?:[#:]|PBS)/i.test(original)) {
 		return printed;
 	}
 
@@ -101,7 +101,7 @@ async function getPrefixedComments(
 		const text = column === undefined ? '' : line.slice(column);
 		const startsPBS =
 			isFullLine &&
-			text.startsWith('#PBS') &&
+			/^#PBS/i.test(text) &&
 			PBS_DIRECTIVE_PATTERN.test(text);
 		const activePBS = startsPBS || pbsContinuation === 'active';
 		const endsInBackslash =

@@ -2092,6 +2092,334 @@ test('keeps `@TEST` comments on their Bats function lines', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('keeps directive case variants as written without adding empty lines', async () => {
+	const input = `# @Format
+# foo bar baz qux quux corge grault garply
+# Dotenv-Linter:disable LowercaseKey
+# foo bar baz qux quux corge grault garply
+# spdx-license-identifier: MIT
+# Bats File_Tags=slow
+# ENDREGION foo
+# foo bar baz qux quux corge grault garply
+foo
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 40,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# @Format
+# foo bar baz qux quux corge grault
+# garply
+# Dotenv-Linter:disable LowercaseKey
+# foo bar baz qux quux corge grault
+# garply
+# spdx-license-identifier: MIT
+# Bats File_Tags=slow
+# ENDREGION foo
+# foo bar baz qux quux corge grault
+# garply
+foo
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps marked comments trailing regardless of marker case', async () => {
+	const kept = `foo # Gitleaks:Allow
+
+bar # NoSonar
+
+baz # PRETTIER-IGNORE
+
+qux # Dotenv-Linter:disable LowercaseKey
+
+quux # @Format
+
+corge # #Sbatch --time=1
+
+grault # Codespell:Ignore teh
+
+garply # Pragma: Allowlist Secret
+
+waldo # GGIgnore
+
+fred # TruffleHog:Ignore
+
+plugh # LOCALWORDS: teh
+
+xyzzy # Biome-Ignore lint: foo
+`;
+	const input = `${kept}
+thud # a trailing prose comment to move
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 20,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`${kept}
+# a trailing prose
+# comment to move
+thud
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps lines with markers in another letter case as written', async () => {
+	const kept = `# foo bar Gitleaks:Allow baz qux quux corge grault
+# foo bar # Codespell:Ignore baz qux quux corge
+# Pragma: Allowlist Secret foo bar baz qux quux
+# GGIgnore foo bar baz qux quux corge grault
+# foo TruffleHog:Ignore bar baz qux quux corge
+# LOCALWORDS: foo bar baz qux quux corge grault
+# Biome-Ignore lint: foo bar baz qux quux corge
+# foo bar baz qux quux corge grault garply waldo
+`;
+	const input = `${kept}# foo bar baz qux quux corge grault garply waldo
+foo
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 30,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`${kept}# foo bar baz qux quux corge
+# grault garply waldo
+foo
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps comment blocks with `PRETTIER-IGNORE` as written', async () => {
+	const input =
+		'# PRETTIER-IGNORE\n# foo bar baz qux quux corge grault garply\nfoo   bar\n';
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 30,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(output);
+	expect(output).toBe(
+		'# PRETTIER-IGNORE\n# foo bar baz qux quux corge grault garply\nfoo bar\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('keeps scheduler directives in another letter case as written', async () => {
+	const input = `#sbatch --job-name=foo bar baz qux
+#Pbs -N foo bar baz qux quux
+# Bsub -q foo bar baz qux quux
+foo
+
+#pbs -v 'FOO=foo \\
+#bar baz qux quux corge'
+bar
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 20,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(input);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('avoids forming directive case variants during reflow', async () => {
+	const joined = `# C8
+# ignore next foo
+bar
+
+# Bats
+# file_tags=foo
+baz
+`;
+	const input = `# foo bar baz quxxx C8 ignore next
+# foo bar baz quxxx Istanbul ignore
+# foo bar baz quxxx V8 ignore next
+# foo bar baz quxx Pragma: allowlist
+# foo bar baz quxx Sbatch --time
+foo
+
+${joined}`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 20,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# foo bar baz quxxx C8
+# ignore next foo
+# bar baz quxxx Istanbul
+# ignore foo bar baz
+# quxxx V8 ignore
+# next foo bar baz
+# quxx Pragma:
+# allowlist foo bar
+# baz quxx Sbatch
+# --time
+foo
+
+${joined}`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('avoids inserting a line break before `bats` in any letter case', async () => {
+	const input = `# foo bar baz qux bats file_tags=x
+foo
+
+# foo bar baz qux Bats file_tags=x
+bar
+
+# foo bar baz qux Bats file_tags=x y z
+baz
+
+# foo bar baz quxx Bats hunt insects
+qux
+
+# Nocturnal Bats hunt insects at dusk
+quux
+
+# Bats hunt insects at dusk near rivers
+corge
+`;
+	const options = {
+		filepath: 'foo.bats',
+		plugins: [pluginShell],
+		printWidth: 20,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# foo bar baz qux bats
+# file_tags=x
+foo
+
+# foo bar baz qux Bats
+# file_tags=x
+bar
+
+# foo bar baz qux Bats
+# file_tags=x y z
+baz
+
+# foo bar baz quxx Bats
+# hunt insects
+qux
+
+# Nocturnal Bats
+# hunt insects at
+# dusk
+quux
+
+# Bats hunt insects
+# at dusk near
+# rivers
+corge
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('reflows prose starting with `ShellCheck`, `Region`, `Bats`, `Flux:`, or `Oar`', async () => {
+	const input = `# foo bar baz
+# ShellCheck misreads this foo bar baz qux
+# Region names foo bar baz qux quux
+# Bats runs foo bar baz qux quux corge
+# Flux: the rate of flow foo bar baz
+# Oar-powered boats foo bar baz qux
+foo
+
+bar # ShellCheck misreads this
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 30,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# foo bar baz ShellCheck
+# misreads this foo bar baz
+# qux Region names foo bar baz
+# qux quux Bats runs foo bar
+# baz qux quux corge Flux: the
+# rate of flow foo bar baz
+# Oar-powered boats foo bar
+# baz qux
+foo
+
+# ShellCheck misreads this
+bar
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('wraps uppercase text that resembles an editor modeline', async () => {
+	const input = `# foo bar baz
+# VIM: set foo bar baz qux quux corge grault
+# VI: foo bar baz qux quux corge grault
+foo
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 30,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# foo bar baz VIM: set foo bar
+# baz qux quux corge grault
+# VI: foo bar baz qux quux
+# corge grault
+foo
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('reflows full-line `@test` comments as text', async () => {
 	const options = {
 		filepath: 'foo.bats',

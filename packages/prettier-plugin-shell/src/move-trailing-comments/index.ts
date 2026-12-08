@@ -1,6 +1,6 @@
 import type { ParserOptions } from 'prettier';
 import {
-	GITLEAKS_ALLOW_MARKER,
+	GITLEAKS_ALLOW_PATTERN,
 	NEXT_LINE_DIRECTIVE_PATTERN,
 	SUPPRESSION_PATTERN,
 } from '@standard-config/utilities/constants';
@@ -12,9 +12,10 @@ import {
 } from '@standard-config/utilities/line-suppressions';
 import {
 	DIRECTIVE_PATTERN,
+	DIRECTIVE_VARIANT_PATTERN,
 	IGNORE_MARKER_PATTERN,
 	MARK_PREFIX,
-	PRAGMA_PATTERN,
+	PRAGMA_VARIANT_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,
 	SCHEDULER_DIRECTIVE_PATTERN,
 } from '../constants/index.ts';
@@ -78,11 +79,12 @@ export default async function moveTrailingComments(
 			PRESERVED_COMMENT_PREFIX_PATTERN.test(comment) ||
 			commentText.toLowerCase() === '@test' ||
 			DIRECTIVE_PATTERN.test(commentText) ||
+			DIRECTIVE_VARIANT_PATTERN.test(commentText) ||
 			hasEditorModeline(line) ||
-			comment.includes(GITLEAKS_ALLOW_MARKER) ||
+			GITLEAKS_ALLOW_PATTERN.test(comment) ||
 			IGNORE_MARKER_PATTERN.test(comment) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
-			PRAGMA_PATTERN.test(comment.slice(1).trim()) ||
+			PRAGMA_VARIANT_PATTERN.test(comment.slice(1).trim()) ||
 			SCHEDULER_DIRECTIVE_PATTERN.test(commentText) ||
 			hasCSpellDirective(line) ||
 			hasPhysicalLineSuppression(comment) ||

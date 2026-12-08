@@ -3815,6 +3815,260 @@ waldo();
 	}
 );
 
+test.each(OXC_PARSER_NAMES)(
+	'preserves the comment form of directive case variants with the `%s` parser',
+	async (parser) => {
+		const kept = `// C8 ignore stop
+// Node:Coverage disable
+// foo Gitleaks:Allow bar baz qux quux corge grault
+// Biome-Ignore lint: foo
+// foo bar baz qux quux corge grault garply
+// V8 ignore next
+// foo bar baz qux quux corge grault garply
+// ESLint-Disable-Next-Line no-console
+// foo bar baz qux quux corge grault garply
+// #Region foo
+// #EndRegion
+// Prettier-Ignore
+const foo = 1;
+
+// Copyright foo bar baz qux quux corge, @License MIT
+bar();
+
+/*
+ * ESLint-Disable no-console because foo bar baz qux quux corge
+ */
+baz();
+
+/// ESLint-Env node, browser foo bar baz qux quux`;
+		const input = `// foo bar baz qux quux corge grault garply
+// ESLint-Disable no-console
+// foo bar baz qux quux corge grault garply
+// Oxlint-Enable no-console
+// ESLint-Env node
+// @JSX h
+// C8 ignore start
+// foo bar baz qux quux corge grault garply
+${kept}
+/// foo bar baz
+qux();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// foo bar baz qux quux corge grault
+// garply
+// ESLint-Disable no-console
+// foo bar baz qux quux corge grault
+// garply
+// Oxlint-Enable no-console
+// ESLint-Env node
+// @JSX h
+// C8 ignore start
+// foo bar baz qux quux corge grault
+// garply
+${kept}
+// foo bar baz
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'keeps marked comments trailing regardless of marker case with the `%s` parser',
+	async (parser) => {
+		const kept = `foo(); // ESLint-Disable-Line no-console
+bar(); // Gitleaks:Allow
+baz(); // foo NoSonar
+qux(); // ESLINT-DISABLE no-console
+quux(); // @TS-Ignore
+corge(); // #Region foo
+grault(); // ESLint-Env node
+garply(); // @Flow
+`;
+		const input = `${kept}waldo(); // a trailing prose comment to move
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`${kept}// a trailing prose comment to move
+waldo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves comments below next-line directive case variants with the `%s` parser',
+	async (parser) => {
+		const kept = `// @TS-Ignore
+// eslint-disable no-console
+foo();
+
+// ESLint-Disable-Next-Line no-alert
+// eslint-disable no-console
+bar();
+
+// ESLint-Disable-Next-Line no-alert
+baz(); // a trailing prose comment
+`;
+		const input = `${kept}
+qux(); // a trailing prose comment
+`;
+		const options = { parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`${kept}
+// a trailing prose comment
+qux();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'preserves continued rule lists for directive case variants with the `%s` parser',
+	async (parser) => {
+		const input = `// ESLINT-DISABLE no-console,
+// no-alert foo bar baz qux quux corge grault garply
+foo();
+
+bar(); // ESLINT-DISABLE no-console,
+// no-alert foo bar baz qux quux corge grault garply
+baz();
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(input);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'avoids forming directive case variants during reflow with the `%s` parser',
+	async (parser) => {
+		const joined = `// C8
+// ignore next foo
+bar();
+
+// Istanbul
+// ignore else foo
+baz();
+`;
+		const input = `// foo bar baz quxxx C8 ignore next
+// foo bar baz quxxx Istanbul ignore
+// foo bar baz quxxx V8 ignore next
+// foo bar baz quxx Pragma: allowlist
+foo();
+
+${joined}`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 20 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// foo bar baz quxxx C8
+// ignore next foo
+// bar baz quxxx Istanbul
+// ignore foo bar
+// baz quxxx V8
+// ignore next foo
+// bar baz quxx Pragma:
+// allowlist
+foo();
+
+${joined}`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(OXC_PARSER_NAMES)(
+	'reflows prose starting with `Global`, `Exported`, `ESLint`, or `Region` (`%s`)',
+	async (parser) => {
+		const input = `// foo bar baz
+// Global counter foo bar baz qux quux
+// Exported names foo bar baz qux quux
+// ESLint can't see this foo bar baz qux
+// Region names foo bar baz qux quux
+foo(); // Global counter
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`// foo bar baz Global counter
+// foo bar baz qux quux
+// Exported names foo bar baz
+// qux quux ESLint can't see
+// this foo bar baz qux Region
+// names foo bar baz qux quux
+//
+// Global counter
+foo();
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'keeps multi-line lint arguments and their explanations together with the `%s` parser',
 	async (parser) => {
@@ -5521,8 +5775,7 @@ foo();
 // NOSONAR foo bar baz qux quux corge TODO
 // grault garply
 bar(); //* NoSoNaR
-/// NoSoNaR
-baz();
+baz(); /// NoSoNaR
 
 // foo bar baz qux NoSoNaR
 // examples quux corge

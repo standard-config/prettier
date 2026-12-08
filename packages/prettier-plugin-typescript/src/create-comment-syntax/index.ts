@@ -1,6 +1,6 @@
 import type { CommentSyntax } from '@standard-config/utilities/types';
 import {
-	GITLEAKS_ALLOW_MARKER,
+	GITLEAKS_ALLOW_PATTERN,
 	NEXT_LINE_DIRECTIVE_PATTERN,
 } from '@standard-config/utilities/constants';
 import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
@@ -20,23 +20,37 @@ import {
 	UNFINISHED_SETTING_PATTERN,
 } from '../constants/index.ts';
 
+const BLOCK_DIRECTIVE_VARIANT_PATTERN = new RegExp(
+	BLOCK_DIRECTIVE_PATTERN.source,
+	'i'
+);
 const COVERAGE_DIRECTIVE_PREFIX =
-	/^(?:(?:c8|istanbul|v8)\s+ignore\b|node:coverage\b)/;
+	/^(?:(?:c8|istanbul|v8)\s+ignore\b|node:coverage\b)/i;
 const COVERAGE_NEXT_LINE_PATTERN =
-	/^(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:else|if|next)\b/;
+	/^(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:else|if|next)\b/i;
 const DEFAULT_CASE_COMMENT_PATTERN = /^no default$/iu;
 const ESLINT_DIRECTIVE_PATTERN =
 	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
 // Flow accepts spaces, tabs, and line breaks around a pragma, as well as
 // slashes, backslashes, and asterisks.
 const FLOW_PRAGMA_PATTERN =
-	/(?:^|[ \t\r\n\\*/])@(?:no)?flow(?=$|[ \t\r\n\\*/])/;
+	/(?:^|[ \t\r\n\\*/])@(?:no)?flow(?=$|[ \t\r\n\\*/])/i;
+const LINE_DIRECTIVE_VARIANT_PATTERN = new RegExp(
+	LINE_DIRECTIVE_PATTERN.source,
+	'i'
+);
 const NEXT_LINE_LINT_PATTERN =
-	/^(?:\s*eslint-disable-next-line(?=\s|$)|\p{White_Space}*(?:eslint|oxlint)-disable-next-line(?=\p{White_Space}|$))/u;
-const SAME_LINE_LINT_PATTERN = /^\s*(?:eslint|oxlint)-disable-line\b/;
+	/^(?:\s*eslint-disable-next-line(?=\s|$)|\p{White_Space}*(?:eslint|oxlint)-disable-next-line(?=\p{White_Space}|$))/iu;
+// Exclude case variants such as “Global counter” from directive matching so
+// ordinary prose can wrap.
+const ORDINARY_WORD_DIRECTIVE_PATTERN =
+	/^(?:(?:eslint|exported|globals?)(?=[ \t]|$)|region\b)/i;
+const SAME_LINE_LINT_PATTERN = /^\s*(?:eslint|oxlint)-disable-line\b/i;
 const TYPESCRIPT_LINE_SUPPRESSION_PATTERN =
-	/^\/\/\/?\s*@ts-(?:expect-error|ignore)/;
-const UNSAFE_LINE_START_PATTERN = /^(?:[#@]|c8|eslint|istanbul|pragma:|v8)$/;
+	/^\/\/\/?\s*@ts-(?:expect-error|ignore)/i;
+// A wrapped line can start with the tool name “ESLint” in ordinary prose.
+const UNSAFE_LINE_START_PATTERN =
+	/^(?:[#@]|c8|(?-i:eslint)|istanbul|pragma:|v8)$/i;
 
 /**
  * Returns the syntax of `//` comments.
@@ -54,27 +68,25 @@ export default function createCommentSyntax(): CommentSyntax {
 		// Bundlers keep `//!` comments and those that mention `@license` or
 		// `@preserve` as legal comments.
 		isBlockKept: (line) =>
-			line.startsWith('//!') || /@(?:license|preserve)\b/.test(line),
+			line.startsWith('//!') || /@(?:license|preserve)\b/i.test(line),
 		// ESLint ignores its configuration comments in `//` comments, so a line
 		// starting with `global` can join the prose above. Below a TypeScript
 		// suppression, `wrapComments` keeps such a line as written instead.
-		isDirective: (text) =>
-			(BLOCK_DIRECTIVE_PATTERN.test(text) &&
-				!CONFIGURATION_COMMENT_PATTERN.test(text)) ||
-			LINE_DIRECTIVE_PATTERN.test(text) ||
-			NEXT_LINE_DIRECTIVE_PATTERN.test(text) ||
-			TYPESCRIPT_DIRECTIVE_PATTERN.test(text),
+		// Check case variants when reflow could create a directive.
+		// `isLineKept` preserves existing variants before spacing directives.
+		isDirective,
 		// A directive that covers the next line stays right above that line,
 		// and a comment there stays as written. Joining prose to `no default`
 		// would hide that marker from ESLint.
-		isLineKept: (_, index, lines) =>
+		isLineKept: (texts, index, lines) =>
 			isDefaultCaseComment(lines[index]!) ||
 			isNextLineDirective(lines[index]!) ||
 			isNextLineDirective(lines[index - 1] ?? '') ||
-			hasPhysicalNextLineSuppression(lines[index - 1] ?? ''),
+			hasPhysicalNextLineSuppression(lines[index - 1] ?? '') ||
+			isDirectiveVariant(texts[index]!),
 		isUnsafeLineStart: (word) =>
-			BLOCK_DIRECTIVE_PATTERN.test(word) ||
-			LINE_DIRECTIVE_PATTERN.test(word) ||
+			isBlockDirectiveInAnyCase(word) ||
+			isLineDirectiveInAnyCase(word) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(word) ||
 			hasPhysicalLineSuppression(`// ${word}`) ||
 			TYPESCRIPT_DIRECTIVE_PATTERN.test(word) ||
@@ -88,7 +100,7 @@ export default function createCommentSyntax(): CommentSyntax {
 
 			return (
 				(line.startsWith('///') &&
-					BLOCK_DIRECTIVE_PATTERN.test(text) &&
+					isBlockDirectiveInAnyCase(text) &&
 					CONFIGURATION_COMMENT_PATTERN.test(text)) ||
 				UNFINISHED_SETTING_PATTERN.test(text)
 			);
@@ -104,10 +116,58 @@ export default function createCommentSyntax(): CommentSyntax {
 					hasReactRefreshReset(line) ||
 					hasSameLineLintDirective(line) ||
 					hasTypeScriptLineSuppression(line) ||
-					LINE_DIRECTIVE_PATTERN.test(line.replace(/^\/+[ \t]*/, ''))
+					isLineDirectiveInAnyCase(line.replace(/^\/+[ \t]*/, ''))
 			),
 		marker: '//',
 	};
+}
+
+/**
+ * Identifies directives that must stay separate from neighboring prose.
+ */
+function isDirective(text: string): boolean {
+	return (
+		(isBlockDirectiveInAnyCase(text) &&
+			!CONFIGURATION_COMMENT_PATTERN.test(text)) ||
+		isLineDirectiveInAnyCase(text) ||
+		TYPESCRIPT_DIRECTIVE_PATTERN.test(text)
+	);
+}
+
+/**
+ * Checks for a case variant to keep without adding empty comment lines.
+ */
+function isDirectiveVariant(text: string): boolean {
+	return (
+		(isBlockDirectiveInAnyCase(text) &&
+			!BLOCK_DIRECTIVE_PATTERN.test(text) &&
+			!CONFIGURATION_COMMENT_PATTERN.test(text)) ||
+		(isLineDirectiveInAnyCase(text) && !LINE_DIRECTIVE_PATTERN.test(text))
+	);
+}
+
+/**
+ * Recognizes directives eligible for block conversion and the case variants
+ * that stay as written. Names used in ordinary prose match exactly.
+ */
+export function isBlockDirectiveInAnyCase(text: string): boolean {
+	return (
+		BLOCK_DIRECTIVE_PATTERN.test(text) ||
+		(BLOCK_DIRECTIVE_VARIANT_PATTERN.test(text) &&
+			!ORDINARY_WORD_DIRECTIVE_PATTERN.test(text))
+	);
+}
+
+/**
+ * Recognizes line directives and their case variants. Bare `region` matches
+ * only in lowercase so a line starting with “Region” can wrap.
+ */
+export function isLineDirectiveInAnyCase(text: string): boolean {
+	return (
+		LINE_DIRECTIVE_PATTERN.test(text) ||
+		(LINE_DIRECTIVE_VARIANT_PATTERN.test(text) &&
+			!ORDINARY_WORD_DIRECTIVE_PATTERN.test(text))
+	);
 }
 
 /**
@@ -195,7 +255,7 @@ export function isNextLineDirective(comment: string): boolean {
 		return COVERAGE_NEXT_LINE_PATTERN.test(commentText);
 	}
 
-	if (/^(?:eslint|oxlint)-/.test(commentText)) {
+	if (/^(?:eslint|oxlint)-/i.test(commentText)) {
 		return NEXT_LINE_LINT_PATTERN.test(body);
 	}
 
@@ -274,7 +334,6 @@ export function hasSonarMarker(body: string): boolean {
  */
 export function hasLineSensitiveMarker(text: string): boolean {
 	return (
-		text.includes(GITLEAKS_ALLOW_MARKER) ||
-		COVERAGE_RANGE_PATTERN.test(text)
+		GITLEAKS_ALLOW_PATTERN.test(text) || COVERAGE_RANGE_PATTERN.test(text)
 	);
 }

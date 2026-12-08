@@ -24,6 +24,8 @@ Prettier’s MDX parser reads an import or export block as a paragraph if a comm
 
 The [**Oxc parser parity**](../AGENTS.md#plugins) rule preserves the formatting users get from Prettier’s built-in parsers. For example, `babel` keeps the parentheses in `/** @type {T} */ (obj.key) = value`. Using `@prettier/plugin-oxc` as the reference would drop them.
 
+`oxc-ts` follows TypeScript’s case-sensitive rule for declaration file suffixes. Oxc accepts `export const a: string;` in `foo.d.ts` and reports a missing initializer in both `foo.D.TS` and `foo.ts`. Prettier’s built-in `typescript` parser prints it in all three. The two rejections fall outside the parity rule, which covers only code both parsers accept.
+
 Prettier uses node ranges to attach comments, copy source text for `prettier-ignore`, and select statements for range formatting. The range exception applies to Babel’s `import` identifier in `import /* c */ .meta.url`. Its range includes the comment and the space before the dot, and Prettier throws because the comment went unprinted. For JSDoc-style types such as `!string`, `?string`, `?`, and `*`, the `typescript` parser can likewise start the node range at a preceding comment. With default options, Prettier prints `let x: /* c */ !string;` as `let x: !/* c */ string;`.
 
 The parser names `oxc` and `oxc-ts` matter even when the syntax tree stays the same. Prettier recognizes a fixed set of parser names when it selects the statements to format in a range. Its `estree` printer also checks the parser name when deciding which property keys to quote. When the JavaScript adapter delegates a Flow file to Babel, it must pass `babel-flow` to the printer as well. Otherwise the file can parse correctly but print different property quotes.
@@ -92,9 +94,23 @@ Before the next `case` or `default`, an eligible `//` comment can convert when i
 
 ESLint’s `default-case` rule checks the last comment after the final `case`. Its default pattern, `/^no default$/iu`, applies to the trimmed comment body. The plugin keeps a matching `//` comment separate from neighboring prose and leaves it trailing when it follows code. If the last comment before a closing brace is a matching line or block comment and only whitespace separates it from the brace, moving the brace’s trailing comment inside would make a different comment last. The marker can trail code or span several lines in a block comment. These text checks also apply outside switches. The plugin preserves the text of matching block comments and keeps a switch exempt when ESLint already honors the marker on input. ESLint can also stop reporting a missing `default` if ordinary reflow forms a marker from neighboring text or removes a final empty `//` after an existing marker. Comments matched only by a custom `commentPattern` receive ordinary formatting. See the [ESLint matcher](https://github.com/eslint/eslint/blob/v10.14.0/lib/rules/default-case.js#L84-L92).
 
+### Directive Names in Prose
+
+The shell and TypeScript plugins match markers in any letter case when the match only keeps a comment as written. The exceptions are [editor modelines](#editor-modelines) and the following directive names, which can also start ordinary prose.
+
+- In ESLint configuration comments, the exceptions are `eslint` followed by a space or tab, `exported`, `global`, and `globals`.
+- Shell comments recognize bare `bats`, `region`, and `shellcheck`. Shell scheduler lines recognize `flux:`, `FLUX:`, and `OAR`.
+- In TypeScript `//` comments, the exception is `region` without a `#` prefix.
+
+With other spellings, comments such as `# Flux: the rate of flow` and `// Global counter` receive ordinary prose formatting. They can wrap, join neighboring lines, or move above code.
+
+When deciding whether a word can start a wrapped line, the plugins ignore case if any marker beginning with that word ignores case. For example, only lowercase `bats` counts as a directive on its own, but `bats file_tags=` and `bats test_tags=` match in any letter case. To avoid creating either tag directive, the shell plugin keeps `Bats` on the preceding line even when wrapping prose.
+
 ### Editor Modelines
 
-The shell and TypeScript plugins skip [recognized Emacs and Vim modelines](../packages/utilities/src/editor-directives/index.ts) when wrapping or moving comments. The underlying printer can still place a trailing comment on another line. The plugins accept two effects of line placement. Adding a blank line after a shebang moves an Emacs `-*-` modeline from the second line to the third, where Emacs ignores it. Changing the number of lines around Vim modelines can change which settings Vim reads or the order it applies them in. Emacs file-local variable blocks receive ordinary comment formatting.
+The shell and TypeScript plugins skip [recognized Emacs and Vim modelines](../packages/utilities/src/editor-directives/index.ts) when wrapping or moving comments. Their shared `EDITOR_MODELINE_PATTERN` follows the editors’ case-sensitive syntax. Capitalized `Vim` counts only when the first word after the colon begins with `set`, as in `Vim: set ts=4:`. The shell reflow guard also matches `-*-`, `vi:`, and `vim:` exactly. Text beginning with `Ex:` or `VI:` wraps as ordinary prose.
+
+The underlying printer can still place a trailing comment on another line. The plugins accept two effects of line placement. Adding a blank line after a shebang moves an Emacs `-*-` modeline from the second line to the third, where Emacs ignores it. Changing the number of lines around Vim modelines can change which settings Vim reads or the order it applies them in. Emacs file-local variable blocks receive ordinary comment formatting.
 
 ### Formatting Stability
 

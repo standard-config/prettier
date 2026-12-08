@@ -138,6 +138,7 @@ function getLanguages(
 	}
 
 	if (filepath !== undefined) {
+		// Match declaration file suffixes case-sensitively, as TypeScript does.
 		// Even `foo.d.css.ts` is a declaration file. Try regular TypeScript too
 		// because Prettier accepts implementations in these files.
 		if (

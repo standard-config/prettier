@@ -30,6 +30,7 @@ import createCommentSyntax, {
 	hasSameLineLintDirective,
 	hasSplitFallThroughPhrase,
 	hasTypeScriptLineSuppression,
+	isBlockDirectiveInAnyCase,
 	isDefaultCaseComment,
 	isNextLineDirective,
 } from '../create-comment-syntax/index.ts';
@@ -803,13 +804,15 @@ function formatGroup(
 			// Reflow can complete a partial configuration directive and trigger
 			// conversion on the next pass. Below a TypeScript suppression, the
 			// directive stays `//`, and joining prose into it would change the
-			// setting a later conversion applies.
+			// setting a later conversion applies. A case variant such as
+			// `// ESLint-Env node` stays as written.
 			if (
-				isBlockDirective &&
+				isBlockDirectiveInAnyCase(commentText) &&
 				CONFIGURATION_COMMENT_PATTERN.test(commentText) &&
 				(isAfterSuppression ||
 					keptStarts.has(group[index]!.start) ||
-					(/^\/\/(?!\/)/.test(line) && !canConvertLine(line)))
+					(/^\/\/(?!\/)/.test(line) &&
+						(!isBlockDirective || !canConvertLine(line))))
 			) {
 				keptConfigurations.add(block.length);
 			}
