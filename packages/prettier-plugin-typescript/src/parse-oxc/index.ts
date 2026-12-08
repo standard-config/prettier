@@ -19,10 +19,6 @@ const JSX_PATTERNS = [/^[^\n"'`]*<\//m, /^[^/][^/].*\/>/m];
 // carriage returns, which Prettier normally converts to line feeds.
 const LINE_BREAK_PATTERN = /\r\n?|[\n\u2028\u2029]/;
 
-// Prettier’s built-in parsers allow top-level `return`.
-const TOLERATED_ERROR_PATTERN =
-	/^A 'return' statement can only be used within a function body\.$/;
-
 /**
  * Returns the program and comments from the first Oxc attempt with no fatal
  * errors. If every attempt fails, reports the first fatal error.
@@ -92,20 +88,37 @@ export function createSyntaxError(
 }
 
 /**
- * Reports where Oxc read `<!--` or `-->` as a line comment in TypeScript.
+ * Reports a syntax error at the supplied range when Oxc accepts TypeScript that
+ * Prettier can’t format as written.
  */
-function createHTMLCommentError(comment: Comment, text: string): SyntaxError {
-	const label = { end: comment.end, message: null, start: comment.start };
+export function createTypeScriptError(
+	range: { end: number; start: number },
+	reason: string,
+	text: string
+): SyntaxError {
+	const label = { end: range.end, message: null, start: range.start };
 	const loc = getLocation(text, label);
-	const delimiter = text.startsWith('<!--', comment.start) ? '<!--' : '-->';
 	const diagnostic: Diagnostic = {
 		labels: [label],
-		message: `[standard-config] Failed to parse TypeScript (${loc.start.line}:${loc.start.column}). The Oxc parser read \`${delimiter}\` as a line comment where TypeScript expects operators`,
+		message: `[standard-config] Failed to parse TypeScript (${loc.start.line}:${loc.start.column}). ${reason}`,
 	};
 
 	return Object.assign(
 		new SyntaxError(diagnostic.message, { cause: diagnostic }),
 		{ loc }
+	);
+}
+
+/**
+ * Reports where Oxc read `<!--` or `-->` as a line comment in TypeScript.
+ */
+function createHTMLCommentError(comment: Comment, text: string): SyntaxError {
+	const delimiter = text.startsWith('<!--', comment.start) ? '<!--' : '-->';
+
+	return createTypeScriptError(
+		comment,
+		`The Oxc parser read \`${delimiter}\` as a line comment where TypeScript expects operators`,
+		text
 	);
 }
 
@@ -208,12 +221,13 @@ function getPosition(text: string, offset: number): Position {
 }
 
 /**
- * Checks for an Oxc error other than a top-level `return`.
+ * Treats diagnostics with `Error` severity as fatal except for `TS1108`.
+ * Prettier’s built-in parsers accept top-level `return`.
  */
-function isFatalError(error: OxcError): boolean {
+function isFatalError({ code, severity }: OxcError): boolean {
 	return (
-		(error.severity as string) === 'Error' &&
-		!TOLERATED_ERROR_PATTERN.test(error.message)
+		(severity as string) === 'Error' &&
+		!(code?.scope === 'TS' && code.name === '1108')
 	);
 }
 

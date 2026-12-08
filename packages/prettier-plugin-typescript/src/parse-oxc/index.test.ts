@@ -272,6 +272,7 @@ test.each([
 
 test('converts errors into syntax errors located at their first label', () => {
 	const error: OxcError = {
+		code: null,
 		codeframe: null,
 		helpMessage: null,
 		labels: [
@@ -305,6 +306,7 @@ test.each([
 	const text = `foo${separator}barbaz`;
 	const start = text.indexOf('baz');
 	const error: OxcError = {
+		code: null,
 		codeframe: null,
 		helpMessage: null,
 		labels: [{ end: start + 3, message: null, start }],
@@ -326,6 +328,7 @@ test.each([
 	const text = `foo${separator}barbaz`;
 	const start = text.indexOf('baz');
 	const error: OxcError = {
+		code: null,
 		codeframe: null,
 		helpMessage: null,
 		labels: [{ end: start + 3, message: null, start }],
@@ -341,6 +344,7 @@ test.each([
 
 test('converts errors without labels into syntax errors without a location', () => {
 	const error: OxcError = {
+		code: null,
 		codeframe: null,
 		helpMessage: null,
 		labels: [],

@@ -1,6 +1,7 @@
 import type { Comment } from 'oxc-parser';
 import type { OxcLanguage, OxcNode } from '../types/index.d.ts';
 import { visitorKeys } from 'oxc-parser';
+import { createTypeScriptError } from '../parse-oxc/index.ts';
 
 type Context = {
 	castCommentEnds: Set<number>;
@@ -184,6 +185,15 @@ function enter(node: OxcNode, context: Context): OxcNode {
 			return types.length === 1 ? types[0]! : node;
 		}
 
+		// Prettier’s `typescript` parser rejects these attributes, and its
+		// printer would drop them.
+		case 'TSModuleDeclaration':
+			if (node.attributes) {
+				throw createAttributesError(node, context);
+			}
+
+			return node;
+
 		case 'TSParenthesizedType':
 			return node.typeAnnotation as OxcNode;
 
@@ -194,6 +204,24 @@ function enter(node: OxcNode, context: Context): OxcNode {
 
 			return node;
 	}
+}
+
+/**
+ * Reports unsupported ambient module attributes at the `with` keyword.
+ */
+function createAttributesError(node: OxcNode, context: Context): SyntaxError {
+	// Search for `with` because Oxc accepts U+200B before the keyword and `\s`
+	// does not match it.
+	const start = getTextWithoutComments(context).indexOf(
+		'with',
+		(node.id as OxcNode).end
+	);
+
+	return createTypeScriptError(
+		{ end: start + 'with'.length, start },
+		'Prettier can’t print attributes on an ambient module declaration',
+		context.text
+	);
 }
 
 /**

@@ -376,6 +376,23 @@ test('records where statement content ends, with or without a semicolon', () => 
 	expect((classBody.body as OxcNode[])[0]!.__contentEnd).toBe(45);
 });
 
+test('rejects attributes on ambient module declarations', () => {
+	expect(() =>
+		normalize("declare module 'foo' with { type: 'json' } {}", 'ts')
+	).toThrowErrorMatchingInlineSnapshot(
+		`[SyntaxError: [standard-config] Failed to parse TypeScript (1:22). Prettier can’t print attributes on an ambient module declaration]`
+	);
+	expect(() =>
+		normalize(
+			"declare module 'foo' {\n\tmodule 'bar' /* baz */ with { type: 'json' } {}\n}",
+			'ts'
+		)
+	).toThrowErrorMatchingInlineSnapshot(
+		`[SyntaxError: [standard-config] Failed to parse TypeScript (2:25). Prettier can’t print attributes on an ambient module declaration]`
+	);
+	expect(() => normalize("declare module 'foo' {}", 'ts')).not.toThrow();
+});
+
 test('leaves nodes of types the parser doesn’t declare as they are', () => {
 	const child = { end: 1, start: 0, type: 'ParenthesizedExpression' };
 	const node = { child, end: 1, start: 0, type: 'Foo' };

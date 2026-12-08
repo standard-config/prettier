@@ -266,6 +266,35 @@ describe.each(PARSERS)('%s', (_, parserName, referenceParserName) => {
 			referenceErrors.map(getErrorStart)
 		);
 	});
+
+	if (parserName === 'oxc-ts') {
+		test.each([
+			"declare module 'foo' with { type: 'json' } {}",
+			"declare module 'foo'\u200Bwith { type: 'json' } {}",
+		])(
+			'reports ambient module attributes at the same position as the built-in parser',
+			async (input) => {
+				const getError = async (options: Options) =>
+					format(input, options).catch((error: unknown) => error);
+
+				const error = await getError({
+					parser: parserName,
+					plugins: [PLUGIN],
+				});
+				const referenceError = await getError({
+					parser: referenceParserName,
+				});
+
+				expect([error, referenceError]).toStrictEqual([
+					expect.any(SyntaxError),
+					expect.any(SyntaxError),
+				]);
+				expect(getErrorStart(error)).toStrictEqual(
+					getErrorStart(referenceError)
+				);
+			}
+		);
+	}
 });
 
 test('covers every node type that `oxc-parser` can produce', () => {
