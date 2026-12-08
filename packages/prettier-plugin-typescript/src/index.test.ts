@@ -3128,6 +3128,47 @@ test.each(JAVASCRIPT_PARSER_NAMES)(
 	}
 );
 
+test.each(
+	[
+		{ character: '\u2028', separator: 'a line separator' },
+		{ character: '\u2029', separator: 'a paragraph separator' },
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'wraps comments after a shebang with $separator on pragma insertion (`$parser`)',
+	async ({ character, parser }) => {
+		const input = `#!/usr/bin/env node${character}\n// alpha bravo charlie delta echo foxtrot golf hotel\nbar(); // Comment\n`;
+		const options = {
+			insertPragma: true,
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 30,
+		};
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+		const unwrapped =
+			'#!/usr/bin/env node\n\n/** @format */\n\n// alpha bravo charlie delta echo foxtrot golf hotel\nbar(); // Comment\n';
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(
+			'#!/usr/bin/env node\n\n/** @format */\n\n// alpha bravo charlie delta\n// echo foxtrot golf hotel\n//\n// Comment\nbar();\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
 test.each(JAVASCRIPT_PARSER_NAMES)(
 	'preserves syntax error messages, locations, and code frames with the `%s` parser',
 	async (parser) => {
@@ -3697,6 +3738,69 @@ const plugh = 1;
 	await expect(format(input, referenceOptions)).resolves.toBe(output);
 	await expect(format(output, referenceOptions)).resolves.toBe(output);
 });
+
+test.each(
+	[
+		{ character: '\u2028', separator: 'a line separator' },
+		{ character: '\u2029', separator: 'a paragraph separator' },
+	].flatMap((example) =>
+		OXC_PARSER_NAMES.map((parser) => ({ ...example, parser }))
+	)
+)(
+	'keeps comments covered by `@ts-expect-error` after $separator with `$parser`',
+	async ({ character, parser }) => {
+		// With a space before `@ts-expect-error`, the marker starts mid-line
+		// and the following comments can move or wrap.
+		const covered = `/* Explains${character}@ts-expect-error */
+const foo = "a"; // Comment
+
+/* Explains${character}@ts-expect-error */
+/*
+ * alpha bravo charlie delta echo foxtrot golf hotel
+ */
+const bar = "b";
+`;
+		const input = `${covered}
+/* Explains @ts-expect-error */
+const baz = "c"; // Comment
+
+/* Explains @ts-expect-error */
+/*
+ * alpha bravo charlie delta echo foxtrot golf hotel
+ */
+const qux = "d";
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`${covered}
+/* Explains @ts-expect-error */
+// Comment
+const baz = "c";
+
+/* Explains @ts-expect-error */
+/*
+ * alpha bravo charlie delta
+ * echo foxtrot golf hotel
+ */
+const qux = "d";
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
 
 test('preserves a block comment containing lowercase `@jsximportsource`', async () => {
 	const input = `/*
@@ -5506,6 +5610,200 @@ test.each(
 		await expect(
 			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
 		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+test.each(
+	[
+		{
+			behavior: 'moves a trailing comment',
+			input: ['foo(`bar', 'baz`, qux); // Comment\n'],
+			output: ['// Comment\nfoo(`bar', 'baz`, qux);\n'],
+			place: 'above an entire LF-delimited line',
+			unwrapped: ['foo(`bar', 'baz`, qux); // Comment\n'],
+		},
+		{
+			behavior: 'converts a trailing directive in place',
+			input: [
+				'foo(`bar',
+				'baz`, qux); // eslint-disable-line no-undef\n',
+			],
+			output: [
+				'foo(`bar',
+				'baz`, qux); /* eslint-disable-line no-undef */\n',
+			],
+			place: 'on an LF-delimited line',
+			unwrapped: [
+				'foo(`bar',
+				'baz`, qux); // eslint-disable-line no-undef\n',
+			],
+		},
+		{
+			behavior: 'keeps a covered comment trailing',
+			input: [
+				'// eslint-disable-next-line no-undef\nfoo(`bar',
+				'baz`, qux); // Comment\n',
+			],
+			output: [
+				'/* eslint-disable-next-line no-undef */\nfoo(`bar',
+				'baz`, qux); // Comment\n',
+			],
+			place: 'on an LF-delimited line',
+			unwrapped: [
+				'// eslint-disable-next-line no-undef\nfoo(`bar',
+				'baz`, qux); // Comment\n',
+			],
+		},
+		{
+			behavior: 'keeps a trailing directive as `//`',
+			input: [
+				'// prettier-ignore\nfoo(bar,',
+				'baz); // eslint-disable-line no-undef\nqux();\n',
+			],
+			output: [
+				'/* prettier-ignore */\nfoo(bar,',
+				'baz); // eslint-disable-line no-undef\nqux();\n',
+			],
+			place: 'on an ignored LF-delimited line',
+			unwrapped: [
+				'// prettier-ignore\nfoo(bar,',
+				'baz); // eslint-disable-line no-undef\nqux();\n',
+			],
+		},
+	].flatMap((example) =>
+		[
+			{ character: '\u2028', separator: 'a line separator' },
+			{ character: '\u2029', separator: 'a paragraph separator' },
+		].flatMap(({ character, separator }) =>
+			OXC_PARSER_NAMES.map((parser) => ({
+				...example,
+				input: example.input.join(character),
+				output: example.output.join(character),
+				parser,
+				separator,
+				unwrapped: example.unwrapped.join(character),
+			}))
+		)
+	)
+)(
+	'$behavior $place containing $separator with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser, unwrapped }) => {
+		const options = { parser, plugins: [pluginTypeScript] };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(unwrapped);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(format(input, referenceOptions)).resolves.toBe(output);
+		await expect(format(output, referenceOptions)).resolves.toBe(output);
+	}
+);
+
+// Each case formats as it would with a space in place of the separator.
+test.each(
+	[
+		{
+			input: [
+				'/* pragma: allowlist nextline secret',
+				'x */\nconst foo = "a"; // Comment\n\n// alpha bravo charlie delta echo foxtrot\nbar();\n',
+			],
+			output: [
+				'/* pragma: allowlist nextline secret',
+				'x */\nconst foo = "a"; // Comment\n\n// alpha bravo charlie delta\n// echo foxtrot\nbar();\n',
+			],
+			subject:
+				'keeps the trailing comment below a detect-secrets directive in place',
+		},
+		{
+			input: [
+				'/*\n * alpha bravo charlie delta echo foxtrot\n * /* pragma: allowlist secret',
+				'x */\nconst foo = "a";\n\n// alpha bravo charlie delta echo foxtrot\nbar();\n',
+			],
+			output: [
+				'/*\n * alpha bravo charlie delta echo foxtrot\n * /* pragma: allowlist secret',
+				'x */\nconst foo = "a";\n\n// alpha bravo charlie delta\n// echo foxtrot\nbar();\n',
+			],
+			subject:
+				'preserves the block comment containing a detect-secrets directive',
+		},
+		{
+			input: [
+				'/**\n * ```js',
+				'`x`\n * alpha   bravo charlie delta echo foxtrot\n * ```\n */\nfoo();\n',
+			],
+			output: [
+				'/**\n * ```js',
+				'`x` alpha bravo\n * charlie delta echo foxtrot\n * ```\n */\nfoo();\n',
+			],
+			subject: 'wraps prose below an invalid backtick fence',
+		},
+		{
+			input: [
+				'/**\n * [a\\',
+				'b]: https://example.com/c\n * alpha bravo charlie delta echo foxtrot\n */\nfoo();\n',
+			],
+			output: [
+				'/**\n * [a\\',
+				'b]: https://example.com/c\n * alpha bravo charlie delta\n * echo foxtrot\n */\nfoo();\n',
+			],
+			subject: 'keeps the link reference definition on one line',
+		},
+		{
+			input: [
+				'/**\n * > ```js',
+				'`x\n * delta` echo foxtrot golf hotel india juliet\n */\nfoo();\n\n// alpha bravo charlie delta echo foxtrot\nbar();\n',
+			],
+			output: [
+				'/**\n * > ```js',
+				'`x\n * delta` echo foxtrot golf hotel india juliet\n */\nfoo();\n\n// alpha bravo charlie delta\n// echo foxtrot\nbar();\n',
+			],
+			subject: 'preserves the continuation of a block quote',
+		},
+	].flatMap((example) =>
+		[
+			{ character: '\u2028', separator: 'a line separator' },
+			{ character: '\u2029', separator: 'a paragraph separator' },
+		].flatMap(({ character, separator }) =>
+			OXC_PARSER_NAMES.map((parser) => ({
+				...example,
+				input: example.input.join(character),
+				output: example.output.join(character),
+				parser,
+				separator,
+			}))
+		)
+	)
+)(
+	'$subject when the line contains $separator (`$parser`)',
+	async ({ input, output: expectedOutput, parser }) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const referenceOptions = {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(
+			format(input, { ...referenceOptions, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
 		expect(output).toBe(expectedOutput);
 		await expect(format(output, options)).resolves.toBe(output);
 		await expect(format(input, referenceOptions)).resolves.toBe(output);

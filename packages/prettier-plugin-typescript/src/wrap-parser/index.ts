@@ -185,8 +185,9 @@ function hasInsertedPragma(text: string, options: ParserOptions): boolean {
 		return false;
 	}
 
-	// Keep the shebang before the pragma when reconstructing the measured code.
-	const [shebang = ''] = /^#!.*\n/.exec(text) ?? [];
+	// Prettier inserts the pragma after the shebang. Include the whole shebang
+	// through its first LF when reconstructing the code Prettier measured.
+	const [shebang = ''] = /^#![^\n]*\n/.exec(text) ?? [];
 	const code =
 		shebang + text.slice(text.length - options.rangeEnd + shebang.length);
 

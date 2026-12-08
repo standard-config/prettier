@@ -18,11 +18,12 @@ const CSPELL_RANGE_PATTERN =
 const CSPELL_SETTING_PATTERN =
 	/\b(?:c?spell|spell-?checker)::?\s*(?:(?:dictionar(?:ies|y)|(?:disable|enable)(?:(?:allow)?compoundwords|casesensitive)|(?:flag|forbid|ignore)(?:-?words?)?|locale?|words?)\b(?!-)|(?:ignore|include)_?reg_?exp\s+\S|language\s\b)/i;
 
-// detect-secrets needs the real comment delimiters on the physical line.
+// detect-secrets needs the comment delimiters on the same physical line. The
+// plugin scans past U+2028 and U+2029 when looking for the closing delimiter.
 const DETECT_SECRETS_LINE_PATTERN =
-	/(?:[#']|\/\/|--) *pragma: ?(?:allow|white)list[ -]secret|\/\* *pragma: ?(?:allow|white)list[ -]secret.*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?(?:allow|white)list[ -]secret.*?-->[ \t]*$/i;
+	/(?:[#']|\/\/|--) *pragma: ?(?:allow|white)list[ -]secret|\/\* *pragma: ?(?:allow|white)list[ -]secret[^\n\r]*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?(?:allow|white)list[ -]secret[^\n\r]*?-->[ \t]*$/i;
 const DETECT_SECRETS_NEXT_LINE_PATTERN =
-	/^[ \t]*(?:(?:[#']|\/\/|--) *pragma: ?allowlist[ -]nextline[ -]secret|\/\* *pragma: ?allowlist[ -]nextline[ -]secret.*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?allowlist[ -]nextline[ -]secret.*?-->[ \t]*$)/i;
+	/^[ \t]*(?:(?:[#']|\/\/|--) *pragma: ?allowlist[ -]nextline[ -]secret|\/\* *pragma: ?allowlist[ -]nextline[ -]secret[^\n\r]*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?allowlist[ -]nextline[ -]secret[^\n\r]*?-->[ \t]*$)/i;
 
 const GITGUARDIAN_LINE_PATTERN = /(?:#|\/\/)[ \t]*ggignore\b/i;
 

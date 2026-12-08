@@ -91,7 +91,9 @@ const HANGING_INDENT = '    ';
 const MARKDOWN_BLOCK_PATTERN =
 	/^(?:#{1,6}(?:[ \t]|$)|(?:[*_-][ \t]*){3,}$|>|[-=]+[ \t]*$)/;
 
-const MARKDOWN_FENCE_START_PATTERN = /^(?:`{3,}(?!.*`)|~{3,})/;
+// The info string of a backtick fence can contain U+2028 or U+2029. A backtick
+// anywhere in that string rules out the fence.
+const MARKDOWN_FENCE_START_PATTERN = /^(?:`{3,}(?![^\n\r]*`)|~{3,})/;
 
 const MARKDOWN_QUOTE_PREFIX_PATTERN = /^(?: {0,3}>[ \t]?)+/;
 
@@ -258,7 +260,7 @@ export default function formatBlockComment(
 	].join('\n');
 
 	// Prettier trims the line ends when it prints the formatted comment.
-	return hasFlowPragma(formatted.replaceAll(/[^\S\n]+$/gm, ''))
+	return hasFlowPragma(formatted.replaceAll(/[^\S\n]+(?=\n|$)/g, ''))
 		? undefined
 		: formatted;
 }

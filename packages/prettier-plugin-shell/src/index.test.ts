@@ -574,6 +574,72 @@ test.each([
 	}
 );
 
+// Each case formats as it would with a space in place of the separator.
+test.each(
+	[
+		{
+			input: [
+				'if [ "$a" = x ]; then\n  foo\nelif [ "$a" = "y',
+				'z" ]; then # Comment\n  bar\nfi\n# alpha bravo charlie delta echo foxtrot\nbaz\n',
+			],
+			output: [
+				'if [ "$a" = x ]; then\n  foo\nelif [ "$a" = "y',
+				'z" ]; then\n  # Comment\n  bar\nfi\n# alpha bravo charlie delta\n# echo foxtrot\nbaz\n',
+			],
+			subject: 'moves the trailing `elif` comment into its branch',
+		},
+		{
+			input: [
+				'# ```sh',
+				'`x`\n# alpha   bravo charlie delta echo foxtrot\n# ```\nfoo\n',
+			],
+			output: [
+				'# ```sh',
+				'`x` alpha bravo\n# charlie delta echo foxtrot\n# ```\nfoo\n',
+			],
+			subject: 'wraps prose below an invalid backtick fence',
+		},
+		{
+			input: [
+				'# [a\\',
+				'b]: https://example.com/c\n# alpha bravo charlie delta echo foxtrot\nfoo\n',
+			],
+			output: [
+				'# [a\\',
+				'b]: https://example.com/c\n# alpha bravo charlie delta\n# echo foxtrot\nfoo\n',
+			],
+			subject: 'keeps the link reference definition on one line',
+		},
+	].flatMap((example) =>
+		[
+			{ character: '\u2028', separator: 'a line separator' },
+			{ character: '\u2029', separator: 'a paragraph separator' },
+		].map(({ character, separator }) => ({
+			...example,
+			input: example.input.join(character),
+			output: example.output.join(character),
+			separator,
+		}))
+	)
+)(
+	'$subject when the line contains $separator',
+	async ({ input, output: expectedOutput }) => {
+		const options = {
+			filepath: 'foo.sh',
+			plugins: [pluginShell],
+			printWidth: 30,
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
 test('keeps trailing comments on arithmetic continued with other operators', async () => {
 	const options = { filepath: 'foo.sh', plugins: [pluginShell] };
 

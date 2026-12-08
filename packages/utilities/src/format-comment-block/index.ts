@@ -21,8 +21,9 @@ type BlockNode =
 	| { type: 'empty' };
 
 const EMPTY_NODE: BlockNode = { type: 'empty' };
-// An opening backtick fence can’t hold a backtick after its marker.
-const FENCE_PATTERN = /^(?:`{3,}(?!.*`)|~{3,})/;
+// The info string of a backtick fence can contain U+2028 or U+2029. A backtick
+// anywhere in that string rules out the fence.
+const FENCE_PATTERN = /^(?:`{3,}(?![^\n\r]*`)|~{3,})/;
 
 const HARD_BREAK_PATTERN = /(?: {2,}|(?<!\\)(?:\\\\)*\\)$/;
 
@@ -42,7 +43,8 @@ const HTML_DELIMITERS: ReadonlyArray<readonly [RegExp, RegExp]> = [
 	[/^<!\[CDATA\[/, /\]\]>/],
 ];
 
-const LINK_DEFINITION_PATTERN = /^\[(?:\\.|[^[\]\\])+\]:[ \t]*/;
+// A backslash followed by U+2028 or U+2029 is still inside the link label.
+const LINK_DEFINITION_PATTERN = /^\[(?:\\[^\n\r]|[^[\]\\])+\]:[ \t]*/;
 
 export const LIST_MARKER_PATTERN = /^([*+-]|\d+[).])(?:[ \t]+|$)/;
 

@@ -35,7 +35,8 @@ type Move = {
 	target: number;
 };
 
-const BRANCH_LINE_PATTERN = /^(?:elif[ \t].*;[ \t]*then|else)$/;
+// On an `elif` line, U+2028 and U+2029 can appear before `then`.
+const BRANCH_LINE_PATTERN = /^(?:elif[ \t][^\n\r]*;[ \t]*then|else)$/;
 const CLOSING_LINE_PATTERN = /^(?:\)|(?:done|esac|fi|\})(?=$|[\t ;&|()<>]))/;
 const COMMENT_LINE_PATTERN = /^[ \t]*#/;
 const CONTINUED_LINE_PATTERN = /(?<!\\)(?:\\\\)*(?:&&|\\|\|\|?)$/;
