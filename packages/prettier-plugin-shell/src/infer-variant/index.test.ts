@@ -58,6 +58,9 @@ test('prefers the name of a Zsh startup file over a shebang', () => {
 
 test('falls back to Bash', () => {
 	expect(inferVariant('#!/bin/sh\n', 'foo.sh')).toBe(BASH_VARIANT);
+	expect(inferVariant('#!/usr/bin/env -S zsh -f\n', 'foo.sh')).toBe(
+		BASH_VARIANT
+	);
 	expect(inferVariant('foo\n', undefined)).toBe(BASH_VARIANT);
 });
 
