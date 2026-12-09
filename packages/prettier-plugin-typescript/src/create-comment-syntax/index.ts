@@ -51,6 +51,7 @@ const ORDINARY_WORD_DIRECTIVE_PATTERN =
 	/^(?:(?:eslint|exported|globals?)(?=[ \t]|$)|region\b)/i;
 // Unlike ESLint, Oxlint skips U+0085 and keeps U+FEFF before a directive.
 const OXLINT_DIRECTIVE_PATTERN = /^(?:eslint|oxlint)-(?:disable|enable)/i;
+const PRETTIER_IGNORE_PATTERN = /^prettier-ignore$/i;
 const SAME_LINE_LINT_PATTERN = /^\s*(?:eslint|oxlint)-disable-line\b/i;
 const TYPESCRIPT_LINE_SUPPRESSION_PATTERN =
 	/^\/\/\/?\s*@ts-(?:expect-error|ignore)/i;
@@ -90,11 +91,13 @@ export default function createCommentSyntax(): CommentSyntax {
 			isNextLineDirective(lines[index - 1] ?? '') ||
 			hasPhysicalNextLineSuppression(lines[index - 1] ?? '') ||
 			isDirectiveVariant(texts[index]!),
-		// Only spaces and tabs separate words during reflow. Some tools also
-		// skip other whitespace before a directive.
+		// Reflow splits words only at spaces and tabs. Some tools skip other
+		// whitespace before a directive. Keep `prettier-ignore` with adjacent
+		// prose because Prettier trims both ends before matching it.
 		isUnsafeLineStart: (word) =>
 			isUnsafeLineStart(word) ||
-			isUnsafeLineStart(trimDirectiveWhitespace(word)),
+			isUnsafeLineStart(trimDirectiveWhitespace(word)) ||
+			isPrettierIgnore(word),
 		// Reflow can complete an unfinished ESLint setting or strip extra
 		// slashes from a configuration comment. Keep the paragraph’s opening
 		// line as written so the next run can’t convert it to a block comment.
@@ -137,7 +140,8 @@ function isDirective(commentText: string): boolean {
 		(isBlockDirectiveInAnyCase(text) &&
 			!CONFIGURATION_COMMENT_PATTERN.test(text)) ||
 		isLineDirectiveInAnyCase(text) ||
-		TYPESCRIPT_DIRECTIVE_PATTERN.test(text)
+		TYPESCRIPT_DIRECTIVE_PATTERN.test(text) ||
+		isPrettierIgnore(commentText)
 	);
 }
 
@@ -154,6 +158,14 @@ function isUnsafeLineStart(word: string): boolean {
 		UNSAFE_LINE_START_PATTERN.test(word) ||
 		hasSonarMarker(word)
 	);
+}
+
+/**
+ * Checks for `prettier-ignore` after trimming ECMAScript whitespace from both
+ * ends, as Prettier does. The plugin also protects case variants.
+ */
+function isPrettierIgnore(text: string): boolean {
+	return PRETTIER_IGNORE_PATTERN.test(text.trim());
 }
 
 /**

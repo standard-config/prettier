@@ -3112,6 +3112,69 @@ let qux;
 			);
 		});
 
+		test.each(
+			[
+				{ character: '\u00A0', space: 'a no-break space' },
+				{ character: '\u3000', space: 'an ideographic space' },
+				{ character: '\uFEFF', space: 'a zero-width no-break space' },
+			].flatMap(({ character, space }) => [
+				{
+					input: `// prettier-ignore${character} foo bar\nlet foo  =  1;\n`,
+					output: `// prettier-ignore${character} foo\n// bar\nlet foo = 1;\n`,
+					placement: 'follows the opening marker',
+					space,
+					unwrapped: `// prettier-ignore${character} foo bar\nlet foo = 1;\n`,
+				},
+				{
+					input: `// foo bar baz qux prettier-ignore${character} quux corge\nlet foo  =  1;\n`,
+					output: '// foo bar baz qux prettier-ignore\n// quux corge\nlet foo = 1;\n',
+					placement: 'follows the marker mid-comment',
+					space,
+					unwrapped: `// foo bar baz qux prettier-ignore${character} quux corge\nlet foo = 1;\n`,
+				},
+				{
+					input: `// foo bar baz qux ${character}prettier-ignore${character} quux corge\nlet foo  =  1;\n`,
+					output: `// foo bar baz qux ${character}prettier-ignore\n// quux corge\nlet foo = 1;\n`,
+					placement: 'appears on both sides of the marker',
+					space,
+					unwrapped: `// foo bar baz qux ${character}prettier-ignore${character} quux corge\nlet foo = 1;\n`,
+				},
+			])
+		)(
+			'keeps `prettier-ignore` with adjacent prose when $space $placement',
+			async ({ input, output: expectedOutput, unwrapped }) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 20,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(unwrapped);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(unwrapped);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
 		test.each([
 			{ character: '\u2028', separator: 'a line separator' },
 			{ character: '\u2029', separator: 'a paragraph separator' },
