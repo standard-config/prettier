@@ -7063,6 +7063,9 @@ garply();
 
 // foo bar baz qux quux #\tsourceURL = foo.js
 waldo();
+
+// foo bar baz qux quux #\u00A0sourceURL=foo.js
+fred();
 `;
 			const options = {
 				parser,
@@ -7110,6 +7113,9 @@ garply();
 // foo bar baz qux quux #
 // sourceURL = foo.js
 waldo();
+
+// foo bar baz qux quux #\u00A0sourceURL=foo.js
+fred();
 `);
 			expect(output).toBe(referenceOutput);
 
@@ -7120,6 +7126,138 @@ waldo();
 				await format(referenceOutput, referenceOptions)
 			);
 		});
+
+		test.each([
+			{
+				input: `// foo bar baz qux quux corge grault
+//#\u00A0sourceMappingURL=foo.js.map
+foo();
+`,
+				name: 'sourceMappingURL',
+				output: `// foo bar baz qux quux corge
+// grault
+//
+//#\u00A0sourceMappingURL=foo.js.map
+foo();
+`,
+				space: 'a no-break space',
+			},
+			{
+				input: `// foo bar baz qux quux corge grault
+//@\uFEFFsourceURL=foo.js
+foo();
+`,
+				name: 'sourceURL',
+				output: `// foo bar baz qux quux corge
+// grault
+//
+//@\uFEFFsourceURL=foo.js
+foo();
+`,
+				space: 'a zero-width no-break space',
+			},
+			{
+				input: `// foo bar baz qux quux corge grault
+//#\u2003debugId=85314830-023f-4cf1-a267-535f4e37bb17
+foo();
+`,
+				name: 'debugId',
+				output: `// foo bar baz qux quux corge
+// grault
+//
+//#\u2003debugId=85314830-023f-4cf1-a267-535f4e37bb17
+foo();
+`,
+				space: 'an em space',
+			},
+			{
+				input: `// foo bar baz qux quux corge grault
+//#\u00A0SOURCEURL=foo.js
+foo();
+`,
+				name: 'SOURCEURL',
+				output: `// foo bar baz qux quux corge
+// grault
+//#\u00A0SOURCEURL=foo.js
+foo();
+`,
+				space: 'a no-break space',
+			},
+			{
+				input: `// foo bar baz qux quux corge grault
+//# debugId=85314830-023f-4cf1-a267-535f4e37bb17
+foo();
+`,
+				name: 'debugId',
+				output: `// foo bar baz qux quux corge
+// grault
+//# debugId=85314830-023f-4cf1-a267-535f4e37bb17
+foo();
+`,
+				space: 'a space',
+			},
+			{
+				input: `// foo bar baz qux quux corge grault
+//@\tsourceURL=foo.js
+foo();
+`,
+				name: 'sourceURL',
+				output: `// foo bar baz qux quux corge
+// grault
+//
+//@\tsourceURL=foo.js
+foo();
+`,
+				space: 'a tab',
+			},
+			{
+				input: `// foo bar baz qux quux corge grault
+//#sourceMappingURL=foo.js.map
+foo();
+`,
+				name: 'sourceMappingURL',
+				output: `// foo bar baz qux quux corge
+// grault
+//
+//#sourceMappingURL=foo.js.map
+foo();
+`,
+				space: 'no whitespace',
+			},
+		])(
+			'keeps a source map comment with $space before `$name`',
+			async ({ input, output: expectedOutput }) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 30,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
 	}
 
 	test('rewraps starred coverage prose at a different width', async () => {

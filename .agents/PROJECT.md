@@ -95,7 +95,11 @@ The shell and TypeScript plugins recognize a supported directive after any white
 
 For a recognized `//` directive, the [conversion rules](#directive-conversion) apply as they would with an ordinary space after `//`. Conversion removes any initial run of spaces and tabs after `//` and preserves all remaining whitespace before the directive. For example, ESLint accepts a no-break space before `global` and reads the declaration once the comment converts.
 
-c8 and the Node.js test runner require exactly one ASCII space between `/*` and a coverage hint. Replacing other whitespace with a space can activate the hint. For `sourceMappingURL` comments, the Node.js source map cache requires `#` immediately after `//` or `/*`. TypeScript’s source map reader requires `#` or `@` immediately after `//`.
+c8 and the Node.js test runner require exactly one ASCII space between `/*` and a coverage hint. Replacing other whitespace with a space can activate the hint.
+
+The TypeScript plugin keeps `//#` and `//@` source map comments as written, including any ECMAScript whitespace after the marker. Inserting a space between `//` and the marker would prevent readers from recognizing the directive. For `sourceMappingURL`, ECMA-426 allows zero or more whitespace characters after either marker. TypeScript requires exactly one ASCII space.
+
+Node.js uses V8 to read `sourceMappingURL` and `sourceURL` in modules. V8 accepts either marker followed by exactly one ECMAScript whitespace character, such as a no-break space. It also reads `debugId` after `#` with that same spacing. For evaluated code, the Node.js source map cache looks for `//#` or `/*#` followed by one or more whitespace characters before `sourceMappingURL` or `sourceURL`.
 
 ### Directive Conversion
 

@@ -74,6 +74,10 @@ test('matches directives that tools only read from line comments', () => {
 	expect('#region Validation').toMatch(LINE_DIRECTIVE_PATTERN);
 	expect('# sourceMappingURL=index.js.map').toMatch(LINE_DIRECTIVE_PATTERN);
 	expect('#\tsourceURL=index.js').toMatch(LINE_DIRECTIVE_PATTERN);
+	expect('#\u00A0sourceMappingURL=index.js.map').toMatch(
+		LINE_DIRECTIVE_PATTERN
+	);
+	expect('@\uFEFFsourceURL=index.js').toMatch(LINE_DIRECTIVE_PATTERN);
 	expect('# debugId=85314830-023f-4cf1-a267-535f4e37bb17').toMatch(
 		LINE_DIRECTIVE_PATTERN
 	);

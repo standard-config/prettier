@@ -19,9 +19,11 @@ export const EXACT_FALL_THROUGH_PATTERN = /^falls?\s?through$/iu;
 
 export const FALL_THROUGH_PATTERN = /falls?\s?through/iu;
 
-// Tools only read these directives from `//` comments.
+// Keep these directives in `//` form. Source map readers differ in which
+// whitespace they accept after `#` or `@`, so allow any amount of ECMAScript
+// whitespace there, including none.
 export const LINE_DIRECTIVE_PATTERN =
-	/^(?:#?(?:end)?region\b|[#@][ \t]*(?:debugId|source(?:Mapping)?URL)[ \t]*=)/;
+	/^(?:#?(?:end)?region\b|[#@]\s*(?:debugId|source(?:Mapping)?URL)[ \t]*=)/;
 
 // Only the spellings used by Gitleaks and SonarQube qualify for conversion to
 // block comments. Case variants stay on their original lines.
