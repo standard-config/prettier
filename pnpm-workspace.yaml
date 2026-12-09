@@ -7,8 +7,8 @@ catalog:
   '@types/node': ^26.6.11
   oxc-parser: ~0.162.0
   prettier: ^3.10.2
-  prettier-plugin-sort-json: ^4.3.0
-  sh-syntax: ^0.8.7
+  prettier-plugin-sort-json: ~4.3.0
+  sh-syntax: ~0.8.7
   typescript: ^6.0.3
   vite-plus: ^1.9.0
 
@@ -27,23 +27,14 @@ minimumReleaseAgeExclude:
   - prettier-plugin-yaml
 
 overrides:
+  eslint:peer: '-'
   vite-plus>oxfmt: '-'
-  vite-plus>oxlint: latest
+  vite-plus>oxlint: 1.96.0
   vite-plus>tsrs: latest
 
 packages:
   - packages/*
 
-peerDependencyRules:
-  allowAny:
-    - typescript
-  ignoreMissing:
-    - eslint
-    - vitest
-
 strictPeerDependencies: true
 
 trustPolicy: no-downgrade
-
-trustPolicyExclude:
-  - tsrs
