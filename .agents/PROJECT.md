@@ -111,12 +111,6 @@ The position of the continuation also determines whether the operator itself cha
 
 When a continuation splits `:-` or `:+`, all four `sh-syntax` variants read the split forms they accept as slices, even after a bare parameter name. The printer keeps the continuation and inserts a space before the offset. Bash and Zsh then read a slice where the input supplied a default or alternative value. The printed form is stable after the first pass. With a bare name, the other tested continuations preserve the operand when the parser accepts the input. In particular, splitting the Zsh modifier `:u` after a bare name leaves the modifier intact.
 
-## Compatibility
-
-### Node.js Engine Ranges
-
-The root `package.json` sets a newer Node.js minimum for development than `packages/prettier/package.json` sets for consumers. The consumer minimum also applies to code the published config bundles from `@standard-config/utilities`, `prettier-plugin-shell`, and `prettier-plugin-typescript`. The [**Node.js compatibility**](../AGENTS.md#compatibility) rule prevents the development runtime from becoming an accidental consumer requirement.
-
 ## Comment Formatting
 
 ### Whitespace Before Directives

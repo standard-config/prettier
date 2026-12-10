@@ -14,7 +14,7 @@
 
 ## Compatibility
 
-- **Node.js compatibility:** Keep the code each published package ships, including bundled code, compatible with the Node.js range in that package’s `package.json`. See the [engine range rationale](.agents/PROJECT.md#nodejs-engine-ranges).
+- **Node.js compatibility:** Keep the code each published package ships, including bundled code, compatible with the Node.js range in that package’s `package.json`.
 - **Dependency workarounds:** Do not work around upstream bugs locally. Defer upgrades that break a project requirement and preserve existing test expectations. Remove an existing workaround once every supported version includes the upstream fix.
 
 ## Plugins
