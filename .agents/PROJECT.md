@@ -9,15 +9,21 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - [Converting ESLint directives](#directive-conversion) that span several comments can broaden a suppression or leave a rule setting incomplete. Converting `eslint-env` triggers an error in ESLint 10.
 - Converting [`eslint-disable`, `eslint-enable`, their Oxlint equivalents, or an ESLint configuration comment](#directive-conversion) from `//` to block form can activate a previously ignored suppression or setting.
 - [`cspell:disable-next-line` followed by an empty line](#next-line-directives) can gain or lose coverage of text on the following line.
+- File names that Prettier recognizes can miss an [override pattern](#file-name-overrides) because of case and lose that override’s formatting options.
 - [Formatting some comments takes a second pass](#formatting-stability) when Prettier changes the indentation or line breaks on the first pass.
 - If an [`env` shebang](#shell-language-selection) puts an option or assignment before the interpreter, the `sh` parser falls back to Bash unless the file name selects a dialect.
+- JSON keeps its key order unless the file name selects the [JSON override](#json-sorting) and Prettier uses the `json` parser, or `package.json` uses its separate `json-stringify` sorter.
 - Moving a comment from a switch’s closing brace below a [`no default` marker](#default-case-comments) can end its exemption from ESLint’s `default-case` rule. Forming a final marker from neighboring text or removing an empty final `//` after a marker can make the switch exempt.
 - [Oxc output](#oxc-parser-parity) can differ from the built-in parser’s output when the built-in parser includes a neighboring comment in a node’s range.
 - [`oxc-ts` can split a declaration that `typescript` keeps together](#oxc-parser-parity) when `await` and `using x = foo();` occupy successive lines. The split occurs where `oxc-ts` accepts the input and parses `await` as an identifier, including at the top level of a `.ts` file. In module context, TypeScript reports a syntax error on the split output.
+- [Partial ranges in shell files](#range-formatting) leave the shell code as written while Prettier still applies `endOfLine`.
 - [Prettier’s code layout and line endings](#directive-targets) can change which code a line-based directive covers even with comment formatting disabled.
+- [Range formatting](#range-formatting) with either JSON sorter can reorder keys outside the selection. The recursive sorter can also sort an ignored property’s value when Prettier reprints that value separately.
+- Shell formatting can [move the cursor away from its original text](#shell-cursor-offsets) when the text before or around it changes.
 - [Shell language selection](#shell-language-selection) can classify a dotless, non-shell hook as a shell script.
 - Shell printers can [change a parameter expansion’s operand or operator](#shell-parameter-expansion-operands) when a backslash continues the line in or around an operator following a subscripted parameter or nested Zsh expansion. A split `@Q` can make the second pass fail. A continuation inside `:-` or `:+` can turn the expansion into a slice even after a bare name.
 - Shell scripts with [`# prettier-ignore`](#next-line-directives) still pass through `sh-syntax`, which formats the command beneath the marker. The shell plugin then skips the marker’s printed comment block during reflow.
+- Sorting JSON keys can [change the behavior of tools that use key order](#json-key-order) or [separate a group of properties from its heading or range directive](#comments-in-sorted-json).
 - The shell plugin honors only `requirePragma` among Prettier’s pragma options. Scheduler directives outside the [protected forms](#shell-directives) and Zsh completion headers receive ordinary comment formatting.
 - [TypeScript comment formatting](#typescript-limitations) can exceed the requested print width in indented embeds or change whether Flow sees a header pragma. A `|` interpreted as a table separator in a doc comment can leave prose unwrapped. JetBrains inspection and language injection comments, JSHint directives, and TSLint directives receive ordinary formatting. Merging `@format` into a docblock can defer reflow until the next pass.
 - When `//` or shell `#` prose contains non-ASCII whitespace beside a directive name, wrapping can [isolate an ESLint configuration keyword, coverage hint, region marker, or Bats tag](#directive-creation-with-unicode-whitespace). In shell, wrapping can also form `# prettier-ignore` and stop reflow of the surrounding comment block.
@@ -26,6 +32,32 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - Wrapping immediately after a word that ends in [whitespace the printer trims](#whitespace-at-the-ends-of-words) can change a comment’s layout after the second pass or turn prose into a list item, heading, or separator.
 
 ## Architecture
+
+### File Name Overrides
+
+The config uses [`getSupportedLanguagePatterns`](../packages/utilities/src/get-supported-language-patterns/index.ts) to build [language patterns](../packages/prettier/src/constants/index.ts) that mirror the file names and extensions Prettier lists. These patterns trigger formatting edits, so they follow Prettier’s case-sensitive override matching as the [**Case-insensitive patterns**](../AGENTS.md#plugins) rule requires. Prettier detects languages case-insensitively, so it can recognize a file even when a difference in case prevents an individual override pattern from matching.
+
+For example, `tsconfig.json` gets its curated key order. `TSCONFIG.json` still matches `*.json` and gets generic JSON sorting. With an uppercase extension, `tsconfig.JSON`, `TSCONFIG.JSON`, `data.JSON`, and `PACKAGE.JSON` keep their key order. The CSS, HTML, Markdown, and YAML overrides likewise skip uppercase extensions. The global shell and TypeScript plugins give `SCRIPT.SH` and `INDEX.TS` the same options as their lowercase names.
+
+### JSON Sorting
+
+The [base config](../packages/prettier/src/base-config/index.ts) enables `prettier-plugin-sort-json` for files matching the JSON override, which excludes `package.json` and the YAML patterns. Version 4.3.0 of the sorter registers only the `json` parser. With the default parser for each file, both `data.json` and `data.webmanifest` sort. Several other names match the override but keep their key order. Prettier uses `jsonc` for `data.jsonc` and `data.code-workspace`, and `json-stringify` for `composer.json`, `package-lock.json`, and `data.importmap`. A `.json5` file falls outside the override, as does JSON in a Markdown or MDX fence. Selecting the `json` parser for a file named `data.txt` also leaves its keys in written order.
+
+The sorter orders object keys recursively, including keys in objects inside arrays. Array elements keep their order. The base config puts `$schema` first and defines curated key orders for named files. Whole-file formatting preserves [nodes marked with `prettier-ignore`](#comments-in-sorted-json).
+
+The `package.json` override loads `prettier-plugin-pkg` for the `json-stringify` parser. Whole-file formatting sorts top-level keys and selected fields, including keys in `dependencies` and `scripts` and the entries in the `files` array. It preserves key order within `browser`, `exports` (including export conditions), `imports`, and `typesVersions`, as well as in tool settings such as `jest.moduleNameMapper` and `lint-staged`.
+
+#### Comments in Sorted JSON
+
+The [**Whole comments**](../AGENTS.md#plugins) protection applies only to the shell and TypeScript plugins’ comment edits. Comments in sorted JSON follow the sorter’s attachment rules. In a whole-file pass, the recursive sorter moves a leading comment with its property. It can sit on the opening-brace line before the first property, directly above a key, or immediately before a key as a block comment on the same line. A next-line directive above a property moves with it. A trailing comment after a property on the same line, or a comment after the last property inside an object, stays with the preceding property.
+
+A heading can move with the first property in its group while the other properties sort elsewhere. Likewise, `cspell:disable` and `cspell:enable` can end up around different properties or in reverse order. In the surveyed layouts, whole-file formatting kept every comment and the second pass reproduced the first.
+
+With the recursive sorter, whole-file formatting prints the node marked with `prettier-ignore` as written, including its internal key order. The marker can precede the root object, a property, a property value, or an array element. A marked property can move with its marker when its siblings sort. [Formatting a range](#range-formatting) can reprint that property’s value separately.
+
+#### JSON Key Order
+
+Sorting can change a tool’s behavior wherever it assigns meaning to the order of object keys. TypeScript 6.0.3 prefers the matching `paths` wildcard with the longest prefix before `*` and breaks a tie in written order. For example, a project uses `"module": "esnext"`, `"moduleResolution": "bundler"`, and `"paths": {"foo/*.js": ["./preferred/*"], "foo/*": ["./fallback/*"]}`. With both target files present, TypeScript resolves `foo/bar.js` to `preferred/bar.ts`. Sorting puts `foo/*` first, and the same import resolves to `fallback/bar.ts`. In `jest.config.json`, sorting can likewise reorder overlapping `moduleNameMapper` patterns. [Jest uses the first match](https://jestjs.io/docs/configuration#modulenamemapper-objectstring-string--arraystring).
 
 ### Override Plugin Lists
 
@@ -65,6 +97,14 @@ With reflow off, the parser parity tests require output to stay identical on a s
 
 The `~` range for `oxc-parser` admits patch fixes. A new minor release can change the syntax tree, so adopting it calls for checking parity again. For each new type in the parser’s `visitorKeys`, the [node-type coverage test](../packages/prettier-plugin-typescript/src/create-oxc-parser/index.test.ts) requires a parity case that produces it unless the test documents an exception. From the repository root, `pnpm test:oxc-parser` compares one formatting pass per parser on JavaScript and TypeScript files in installed dependencies, using the config’s formatting options with comment reflow off.
 
+### Range Formatting
+
+Prettier 3.10.2 selects nodes for range formatting by [parser name](#oxc-parser-parity) in JavaScript and TypeScript (including `oxc` and `oxc-ts`), JSON, GraphQL, and Vue. When `rangeStart` or `rangeEnd` selects only part of a shell file, Prettier leaves the shell code as written and still applies `endOfLine`. Prettier alone also leaves CSS, Markdown, and YAML syntax as written for a partial range.
+
+With either [JSON sorter](#json-sorting), sorting applies to the text Prettier reprints, which can extend beyond the requested range. For a `data.json` containing `{"z":{"y":1,"b":2},"a":{"d":1,"c":2}}`, selecting the whole `"a":{"d":1,"c":2}` property sorted the root and both nested objects. Selecting only `{"d":1,"c":2}` sorted that value alone. Selecting the final `2` left the input as written. Prettier alone reprinted the same enclosing object for the whole property and kept its key order. In a `package.json` with `"files": ["z", "a"]`, selecting the first string reordered top-level keys and entries in `dependencies`.
+
+For the tested ranges in JSON with and without comments, formatting preserved the original keys and values, allowing for reordering, and kept any comments. The recursive sorter can sort the object value of a property marked with `prettier-ignore` when Prettier reprints the value separately from the marker. When a tested range sorted a marked value, a later whole-file pass kept that sorted text. For every other range tested, formatting the result as a whole file produced the same text as whole-file formatting of the original input.
+
 ### Shared Constants Without Module Load Work
 
 The shell and TypeScript plugins import shared patterns from `@standard-config/utilities/constants`. The [**Shared constants**](../AGENTS.md#plugins) constraint prevents those imports from triggering unrelated initialization or introducing a dependency that one plugin can’t load.
@@ -76,6 +116,10 @@ The config builds `GLOB_SET_SHELL` from the languages exported by `prettier-plug
 ### Shell Code Simplification
 
 The shell plugin leaves `sh-syntax` simplification off in scripts and shell code fences because its rewrites can change Bash output. With `n='1 + 2'`, removing the `$` from `$(( $n * 2 ))` changes the result from `5` to `6`. Collapsing the nested subshell in `( (echo "$BASH_SUBSHELL") )` changes its output from `2` to `1`.
+
+### Shell Cursor Offsets
+
+The [shell printer](../packages/prettier-plugin-shell/src/index.ts) prints the entire file from its source text. Prettier 3.10.2 has no printed shell token to track, so `formatWithCursor` compares the original and formatted text to place the cursor. In `echo abcd # one two three four`, offset `7` is inside `abcd`. Moving the comment above the command sends the cursor to offset `0`, at the start of the comment. With `shCommentWrap: 'none'`, the comment stays on the command line and the cursor stays at `7`.
 
 ### Shell Indentation
 
