@@ -112,6 +112,13 @@ export default async function moveTrailingComments(
 			.map((commandLine) => commandLine.trim())
 			.join(' ');
 
+		// Moving the comment above the command would make it the directive’s
+		// target. Moving it below an `elif` or `else` line could put the
+		// comment outside the directive’s scope.
+		if (isBelowNextLineDirective(lines, target, found)) {
+			continue;
+		}
+
 		// A comment on an `elif` or `else` line describes the branch it opens.
 		if (BRANCH_LINE_PATTERN.test(command)) {
 			moves.push({
@@ -131,13 +138,9 @@ export default async function moveTrailingComments(
 			continue;
 		}
 
-		// A comment moved below a directive that covers the next line would
-		// take that line’s place, and one moved below a PBS directive that ends
-		// in a backslash would continue the directive.
-		if (
-			isBelowNextLineDirective(lines, target, found) ||
-			hasTrailingDirectiveMarker(lines, target - 1)
-		) {
+		// After a trailing backslash, the next line becomes part of the PBS
+		// directive, even if it’s a comment.
+		if (hasTrailingDirectiveMarker(lines, target - 1)) {
 			continue;
 		}
 

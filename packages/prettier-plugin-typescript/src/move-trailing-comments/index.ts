@@ -57,10 +57,10 @@ type MoveContext = {
 };
 
 /**
- * Moves eligible trailing `//` comments above the code they follow. Converts
- * supported suppressions and directives to block comments on the same line,
- * except those whose offsets are kept. Comments that move to another line use
- * the indentation measured for them, if any.
+ * Moves eligible trailing `//` comments above their code, using the measured
+ * indentation when available. Outside embedded code, converts supported
+ * suppressions and directives to block comments on the same line unless
+ * `keptStarts` protects them.
  */
 export default function moveTrailingComments(
 	text: string,
@@ -125,8 +125,11 @@ export default function moveTrailingComments(
 		) {
 			const block = `/* ${body} */`;
 
-			// A block closer can supply a CSpell argument.
+			// Checking embedded code in isolation misses the surrounding file’s
+			// layout, which can split a line and change which code the
+			// directive covers. CSpell can read `*/` as an argument.
 			if (
+				options.parentParser === undefined &&
 				/^\/\/(?!\/)/.test(commentText) &&
 				(!isFallThrough ||
 					EXACT_FALL_THROUGH_PATTERN.test(directive)) &&

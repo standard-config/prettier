@@ -13,6 +13,7 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - [Formatting some comments takes a second pass](#formatting-stability) when Prettier changes the indentation or line breaks on the first pass.
 - If an [`env` shebang](#shell-language-selection) puts an option or assignment before the interpreter, the `sh` parser falls back to Bash unless the file name selects a dialect.
 - If Prettier moves a directive off its target on the second pass with `tsCommentWrap: 'none'`, [the same move can happen on the first pass with `tsCommentWrap: 'all'`](#formatting-stability).
+- In an HTML attribute value, [a converted directive](#embedded-code) can move from its own line onto the line of code below it.
 - JSON keeps its key order unless the file name selects the [JSON override](#json-sorting) and Prettier uses the `json` parser, or `package.json` uses its separate `json-stringify` sorter.
 - Moving a comment from a switch’s closing brace below a [`no default` marker](#default-case-comments) can end its exemption from ESLint’s `default-case` rule. Forming a final marker from neighboring text or removing an empty final `//` after a marker can make the switch exempt.
 - [Oxc output](#oxc-parser-parity) can differ from the built-in parser’s output when the built-in parser includes a neighboring comment in a node’s range.
@@ -27,7 +28,7 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - Shell scripts with [`# prettier-ignore`](#next-line-directives) still pass through `sh-syntax`, which formats the command beneath the marker. The shell plugin then skips the marker’s printed comment block during reflow.
 - Sorting JSON keys can [change the behavior of tools that use key order](#json-key-order) or [separate a group of properties from its heading or range directive](#comments-in-sorted-json).
 - The shell plugin honors only `requirePragma` among Prettier’s pragma options. Scheduler directives outside the [protected forms](#shell-directives) and Zsh completion headers receive ordinary comment formatting.
-- [TypeScript comment formatting](#typescript-limitations) can exceed the requested print width in indented embeds or change whether Flow sees a header pragma. A `|` interpreted as a table separator in a doc comment can leave prose unwrapped. JetBrains inspection and language injection comments, JSHint directives, and TSLint directives receive ordinary formatting. Merging `@format` into a docblock can defer reflow until the next pass.
+- [TypeScript comment formatting](#typescript-limitations) can leave lines over the print width in indented embeds or split a statement around a moved comment in embedded code. It can also change whether Flow sees a header pragma. A `|` interpreted as a table separator in a doc comment can leave prose unwrapped. JetBrains inspection and language injection comments, JSHint directives, and TSLint directives receive ordinary formatting. Merging `@format` into a docblock can defer reflow until the next pass.
 - When `//` or shell `#` prose contains non-ASCII whitespace beside a directive name, wrapping can [isolate an ESLint configuration keyword, coverage hint, region marker, or Bats tag](#directive-creation-with-unicode-whitespace). In shell, wrapping can also form `# prettier-ignore` and stop reflow of the surrounding comment block.
 - When blank lines separate a [coverage hint](#coverage-hints) from its code, reflow can move the code’s trailing `//` comment into the gap. Joining, wrapping, or moving later comments can also change the lines a counted hint covers.
 - With a [literal U+0001 in its input](#typescript-limitations), the TypeScript plugin skips comment edits throughout that input.
@@ -195,6 +196,24 @@ The plugin recognizes an `eslint` rule setting when the first rule’s colon is 
 
 When a directive’s rule or name list spans several `//` comments, only the eligible directive line converts. The plugin formats the lines that continue the list as ordinary comments. This partial conversion is an accepted limitation. A bare `// eslint-disable` above rule names can become `/* eslint-disable */` and suppress every rule, whether the names are indented or not. If a rule setting is split inside an array, the converted line can contain an incomplete setting that ESLint cannot parse.
 
+#### Embedded Code
+
+Whenever Prettier calls the parser with `parentParser` set, the TypeScript plugin skips all trailing `//` conversions, including suppressions and fall-through comments. The [surrounding file’s layout](#typescript-limitations) can split a line that would stay intact in the plugin’s conversion check. A directive that covered the whole statement could then cover only its last line.
+
+For example, the rule applies inside a `<script>` element in an HTML template literal. Statements in the surrounding JavaScript file still follow the [standalone conversion check](#formatting-stability).
+
+Directives on their own lines remain eligible for conversion with `tsCommentWrap: 'all'` or `'full-line'`. In the embedded examples tested, these conversions preserved the code layout outside HTML attribute values.
+
+Inside an attribute, the parent printer can put the converted block comment on the same line as the code below it. This happened in short native `onclick` handlers in HTML, Vue templates, and raw HTML in Markdown. The Vue example kept the line comment with [`v-on:click` or `@click`](https://vuejs.org/guide/essentials/event-handling.html).
+
+For `prettier-ignore`, the target stays the same because [Prettier ignores the next syntax node](https://prettier.io/docs/ignore#javascript). In all three `onclick` examples, `/* prettier-ignore */ foo( a,b );` leaves the call untouched just as `// prettier-ignore` does on the line above it.
+
+Under [**Supported inputs**](../AGENTS.md#plugins), the project accepts this layout for the following comments because the cited guides don’t document their use inside native HTML handler values.
+
+- [Biome](https://biomejs.dev/guides/suppressions/) suppressions, [ESLint](https://eslint.org/docs/latest/use/configure/plugins#specify-a-processor) and [Oxlint](https://oxc.rs/docs/guide/usage/linter#what-oxlint-supports) directives, and [fall-through markers](#fall-through-comments). Biome and [Vue’s ESLint plugin](https://eslint.vuejs.org/rules/comment-directive.html) describe HTML comments. ESLint delegates code extraction to processors, and Oxlint lints only `<script>` blocks in Vue files.
+- Coverage hints in [c8](https://github.com/bcoe/c8#ignoring-uncovered-lines-functions-and-blocks), [Istanbul](https://github.com/istanbuljs/nyc#parsing-hints-ignoring-lines), [Node.js](https://nodejs.org/api/test.html#collecting-code-coverage), and [Vitest’s V8 provider](https://vitest.dev/guide/coverage.html#ignoring-code).
+- JSX pragmas in [Babel](https://babeljs.io/docs/babel-plugin-transform-react-jsx) and [TypeScript](https://www.typescriptlang.org/tsconfig/jsx.html), and [TypeScript suppressions](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-9.html#-ts-expect-error-comments).
+
 #### Fall-Through Comments
 
 For `no-fallthrough`, ESLint and Oxlint check the last comment before a later `case` or `default`, or just inside the closing brace of a block that forms the whole preceding clause. ESLint’s default pattern, `/falls?\s?through/iu`, is case-insensitive and allows at most one whitespace character between the words. ESLint looks for the phrase anywhere in the body and excludes its own directive comments. Oxlint’s default matcher trims the comment body, lowercases ASCII letters, and accepts only `fall through`, `falls through`, `fallthrough`, or `fallsthrough`. See the [ESLint matcher](https://github.com/eslint/eslint/blob/v10.14.0/lib/rules/no-fallthrough.js#L18-L77) and the [Oxlint matcher](https://github.com/oxc-project/oxc/blob/oxlint_v1.95.0/crates/oxc_linter/src/rules/eslint/no_fallthrough.rs#L409-L451).
@@ -247,7 +266,7 @@ The underlying printer can still place a trailing comment on another line. The p
 
 An empty `//` can be the line a suppression covers. Removing it while moving a trailing comment or converting a directive can put a different comment under that suppression. The [**Comment reflow tests**](../AGENTS.md#plugins) check placement on the first pass because formatting the result again can leave the suppression on the wrong target.
 
-The extra formatting passes in [`wrapComments`](../packages/prettier-plugin-typescript/src/wrap-comments/index.ts) are intentional. Formatting first makes every edit use the lines Prettier prints. Formatting the edited code again keeps a directive as `//` when converting it would move it off the code it covers, and leaves a moved comment in its original place when Prettier would print it after code again.
+The extra formatting passes in [`wrapComments`](../packages/prettier-plugin-typescript/src/wrap-comments/index.ts) are intentional. The plugin bases its edits on the lines Prettier prints for the parser’s input, before any [surrounding layout](#typescript-limitations) applies. It formats the edited code again to check the result. If a conversion would move a directive off the code it covers on that pass, the plugin keeps it as `//`. If Prettier prints a moved comment after code again, the plugin leaves it in its original place.
 
 With `tsCommentWrap: 'all'`, Prettier can print its own output again within one call to `format()`. If it moves a `prettier-ignore` off its target on that second print, it can format the formerly ignored code during the first call. This happens in the [postfix `?` interface member](#oxc-parser-parity) with `oxc-ts` and in the same member written as `(A  & B)[]` with the built-in `typescript` parser. In both examples, Prettier 3.10.2 moves the directive after the member’s semicolon and formats the intersection before the plugin edits any comment text. On the next call, the plugin converts the trailing directive to `/* prettier-ignore */`.
 
@@ -255,7 +274,7 @@ With `tsCommentWrap: 'full-line'` or `tsCommentWrap: 'none'`, both examples keep
 
 For a new case, the target loss falls within this limitation when two passes with `tsCommentWrap: 'none'` reproduce the first pass with `tsCommentWrap: 'all'`, apart from documented plugin edits. The comparison uses the same input, parser, and other formatting options. If the first pass with `'all'` loses a target that both passes with `'none'` preserve, that loss is a defect under the [directive target rule](#directive-targets).
 
-In each round, the plugin tries the remaining trailing directive conversions together. It compares the code Prettier prints on each candidate’s line with a version that keeps all candidates as `//` and includes the same other edits. If one conversion changes the code on another directive’s line, both can stay as `//` even when one could convert on its own without changing the code.
+In standalone code, the plugin tries the remaining trailing directive conversions together in each round. It compares the code Prettier prints on each candidate’s line with a version that keeps all candidates as `//` and includes the same other edits. If one conversion changes the code on another directive’s line, both can stay as `//` even when one could convert on its own without changing the code.
 
 On every pass, the TypeScript plugin formats JavaScript and TypeScript comments on lines delimited by line feeds (LF). When Prettier preserves U+2028 or U+2029, the separator stays inside the same line. For example, the plugin moves an eligible trailing comment above the entire line, including the code before the separator. A next-line directive protects even a trailing `//` comment after the separator. If Prettier prints a line break containing LF in its place, the plugin may take a second pass to convert a directive, move a trailing comment, or reflow nearby prose.
 
@@ -307,6 +326,8 @@ The shell and TypeScript plugins protect only the line directly below `cspell:di
 
 For detect-secrets to recognize a C-style `pragma: allowlist nextline secret`, the line must start with the `/*` opener after any indentation and include the closing `*/`. A bare `* pragma: allowlist nextline secret` continuation can reflow as prose. See the [detect-secrets allowlist matcher](https://github.com/Yelp/detect-secrets/blob/v1.5.0/detect_secrets/filters/allowlist.py#L72-L87).
 
+When `sh-syntax` prints a command, `else`, or `elif …; then` directly below a next-line directive such as `# prettier-ignore`, the shell plugin leaves any trailing comment on that line.
+
 ShellCheck directives are deliberately excluded from the [shared next-line pattern](../packages/utilities/src/constants/index.ts). `# shellcheck disable=…` continues to apply across intervening comment lines, so moving a comment between the directive and its command doesn’t change the suppression.
 
 Semgrep checks a finding’s own line and the line immediately above it for `nosem` or `nosemgrep`, ignoring case. Moving a block comment’s closing `*/` onto its own line can separate a suppression from the code it covers. See [Semgrep’s matcher](https://github.com/semgrep/semgrep/blob/v1.187.0/src/reporting/Nosemgrep.ml#L154-L177).
@@ -340,7 +361,12 @@ The TypeScript plugin accepts these limitations.
 
 - A comment containing a standalone `@flow` or `@noflow` token stays as written, wherever the comment appears. Reflow can change how many header comments precede the pragma, moving it into or out of the range [Flow scans for it](https://flow.org/en/docs/config/options/#toc-max-header-tokens).
 - A literal U+0001 anywhere in the source passed to a wrapped parser prevents the TypeScript plugin from locating comments, because it uses that character to mark their positions. The plugin skips comment reflow, trailing comment moves, and directive conversions throughout that input. Prettier still formats the code, and the plugin still adds a blank line after a shebang. The textual escape `\u0001` allows comment formatting as usual.
-- Comments in indented embeds, such as code blocks in Markdown list items, are measured from column 0 of the embedded code. The surrounding indentation can make the final lines exceed the requested print width.
+- Comments in [embedded code](#embedded-code) are measured and placed by formatting that code alone, starting at column 0 without the parent printer’s rules. Indentation added by the parent, as in a Markdown list item, can push a line past `printWidth`.
+
+    Prettier 3.10.2 omits the semicolon after a lone JSX element in a Markdown or MDX fence. In an unindented `jsx` or `tsx` fence at `printWidth: 80`, an 80-column self-closing element followed by `// note about it` stayed on one line with `tsCommentWrap: 'none'` or `'full-line'`. With `'all'`, the semicolon in the standalone print pushed the element over the limit. The plugin moved the comment just before `/>`, and the element stayed split in the fence.
+
+    A layout difference from `tsCommentWrap: 'none'` falls within these limitations if it occurs only in embedded code, involves no trailing conversion, loses or duplicates no comment text, and is stable by the second pass. These layout exceptions, including the [attribute case](#embedded-code), don’t allow changes to a [supported directive’s target](#directive-targets).
+
 - In the body of a doc comment, a line containing `|` outside code spans and inline tags counts as a Markdown table row. Prose on that line stays as written. A block tag’s opening line follows the tag’s own formatting rules, so the description after `@param {string | number}` can wrap.
 - JetBrains inspection and language injection comments, JSHint directives, and TSLint directives receive ordinary comment formatting.
 - When Prettier merges `@format` into an existing docblock with `insertPragma`, the plugin defers its comment edits for that run. On the next run, comments outside the docblock can wrap, move, or convert. The docblock’s prose stays as printed. The output is stable by the end of the second run after the merge.

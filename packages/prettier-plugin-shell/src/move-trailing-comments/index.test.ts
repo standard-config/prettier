@@ -210,10 +210,20 @@ test('keeps comments below directives that cover the next line in place', async 
 test('keeps comments on branch lines below directives that cover the next line', async () => {
 	const input =
 		'if foo; then\n  bar\n# cspell:disable-next-line\nelif baz; then # qux\n  quux\nfi\n';
+	const inputBelowIgnoreMarker =
+		'if foo; then\n  bar\n# prettier-ignore\nelse # baz\n  qux\nfi\n';
+	const inputBelowTrailingDirective =
+		'if foo; then\n  bar # eslint-disable-next-line\nelif baz; then # qux\n  quux\nfi\n';
 
 	await expect(moveTrailingComments(input, OPTIONS, reprint)).resolves.toBe(
 		input
 	);
+	await expect(
+		moveTrailingComments(inputBelowIgnoreMarker, OPTIONS, reprint)
+	).resolves.toBe(inputBelowIgnoreMarker);
+	await expect(
+		moveTrailingComments(inputBelowTrailingDirective, OPTIONS, reprint)
+	).resolves.toBe(inputBelowTrailingDirective);
 });
 
 test('doesn’t separate moved comments from scheduler directives next to them', async () => {

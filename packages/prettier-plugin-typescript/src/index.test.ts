@@ -9443,6 +9443,188 @@ test.each([
 	}
 );
 
+test.each<{
+	commentEdits?: ReadonlyArray<[string, string]>;
+	context: string;
+	input: string;
+	options?: Options;
+	output: string;
+	parser: string;
+}>([
+	{
+		context: 'a lone JSX element in a Markdown code block',
+		input: '```jsx\n<Comp a={console.log(1)} b={console.log(2)} c={console.log(3)} d={1234567890} /> // oxlint-disable-line no-console\n```\n',
+		output: '```jsx\n<Comp a={console.log(1)} b={console.log(2)} c={console.log(3)} d={1234567890} /> // oxlint-disable-line no-console\n```\n',
+		parser: 'markdown',
+	},
+	{
+		context: 'a lone JSX element in an MDX code block',
+		input: '```jsx\n<Comp a={console.log(1)} b={console.log(2)} c={console.log(3)} d={1234567890} /> // oxlint-disable-line no-console\n```\n',
+		output: '```jsx\n<Comp a={console.log(1)} b={console.log(2)} c={console.log(3)} d={1234567890} /> // oxlint-disable-line no-console\n```\n',
+		parser: 'mdx',
+	},
+	{
+		commentEdits: [['with the response\n', 'with the\n  // response\n']],
+		context: 'a code block in a Markdown list',
+		input: '- Item\n\n  ```ts\n  // Logs the arguments for the request so the next step can compare them with the response\n  console.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n  ```\n',
+		output: '- Item\n\n  ```ts\n  // Logs the arguments for the request so the next step can compare them with the\n  // response\n  console.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n  ```\n',
+		parser: 'markdown',
+	},
+	{
+		context: 'a code block indented four spaces in a Markdown list',
+		input: '- Item\n\n    ```ts\n    console.log(argOne, argTwo, argThreeFour); // oxlint-disable-line no-console\n    ```\n',
+		options: {
+			proseWrap: 'never',
+			quoteProps: 'consistent',
+			singleQuote: true,
+			tabWidth: 4,
+			trailingComma: 'es5',
+		},
+		output: '- Item\n\n    ```ts\n    console.log(argOne, argTwo, argThreeFour); // oxlint-disable-line no-console\n    ```\n',
+		parser: 'markdown',
+	},
+	{
+		commentEdits: [
+			['with the response\n', 'with the\n      // response\n'],
+		],
+		context: 'an HTML `script` element',
+		input: '<html>\n  <body>\n    <script>\n      // Logs the arguments for the request so the next step can compare them with the response\n      console.log(argOne, argTwo, xxxxxxxxxxx); // oxlint-disable-line no-console\n    </script>\n  </body>\n</html>\n',
+		output: '<html>\n  <body>\n    <script>\n      // Logs the arguments for the request so the next step can compare them with the\n      // response\n      console.log(argOne, argTwo, xxxxxxxxxxx); // oxlint-disable-line no-console\n    </script>\n  </body>\n</html>\n',
+		parser: 'html',
+	},
+	{
+		context: 'a tab-indented HTML `script` element',
+		input: '<html>\n\t<body>\n\t\t<script>\n\t\t\tconsole.log(argOne, argTwo, argThree, argFour, argFive); // oxlint-disable-line no-console\n\t\t</script>\n\t</body>\n</html>\n',
+		options: {
+			printWidth: 100,
+			quoteProps: 'consistent',
+			singleQuote: true,
+			tabWidth: 4,
+			trailingComma: 'es5',
+			useTabs: true,
+		},
+		output: '<html>\n\t<body>\n\t\t<script>\n\t\t\tconsole.log(argOne, argTwo, argThree, argFour, argFive); // oxlint-disable-line no-console\n\t\t</script>\n\t</body>\n</html>\n',
+		parser: 'html',
+	},
+	{
+		context: 'an HTML event handler',
+		input: '<div>\n  <button onclick="foo(argOne, argTwo, xxxxxxxxxxxxxxxxxxxxx) // eslint-disable-line no-undef"></button>\n</div>\n',
+		output: '<div>\n  <button\n    onclick="\n      foo(argOne, argTwo, xxxxxxxxxxxxxxxxxxxxx) // eslint-disable-line no-undef\n    "\n  ></button>\n</div>\n',
+		parser: 'html',
+	},
+	{
+		context: 'a tab-indented HTML event handler',
+		input: '<html>\n\t<body>\n\t\t<button onclick="foo(argumentOne, argumentTwo, argumentThree, argumentFour) // eslint-disable-line no-undef"></button>\n\t</body>\n</html>\n',
+		options: {
+			printWidth: 100,
+			quoteProps: 'consistent',
+			singleQuote: true,
+			tabWidth: 4,
+			trailingComma: 'es5',
+			useTabs: true,
+		},
+		output: '<html>\n\t<body>\n\t\t<button\n\t\t\tonclick="\n\t\t\t\tfoo(argumentOne, argumentTwo, argumentThree, argumentFour) // eslint-disable-line no-undef\n\t\t\t"\n\t\t></button>\n\t</body>\n</html>\n',
+		parser: 'html',
+	},
+	{
+		commentEdits: [['with the response\n', 'with the\n// response\n']],
+		context: 'a Vue `script` block',
+		input: '<script>\n// Logs the arguments for the request so the next step can compare them with the response\nconsole.log(argOne, argTwo); // oxlint-disable-line no-console\n</script>\n',
+		output: '<script>\n// Logs the arguments for the request so the next step can compare them with the\n// response\nconsole.log(argOne, argTwo); // oxlint-disable-line no-console\n</script>\n',
+		parser: 'vue',
+	},
+	{
+		context: 'a native `onclick` handler in a Vue template',
+		input: '<template>\n  <div>\n    <button onclick="foo(argumentOne, argumentTwo, argumentThree) // eslint-disable-line no-undef"></button>\n  </div>\n</template>\n',
+		output: '<template>\n  <div>\n    <button\n      onclick="\n        foo(argumentOne, argumentTwo, argumentThree) // eslint-disable-line no-undef\n      "\n    ></button>\n  </div>\n</template>\n',
+		parser: 'vue',
+	},
+	{
+		context: 'a Vue custom block',
+		input: '<docs lang="md">\n- Item\n\n  ```js\n  console.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n  ```\n</docs>\n',
+		output: '<docs lang="md">\n- Item\n\n  ```js\n  console.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n  ```\n</docs>\n',
+		parser: 'vue',
+	},
+	{
+		context: 'MDX exports',
+		input: 'export const foo = bar(argOne, argTwo); // oxlint-disable-line no-console\n\n# Baz\n',
+		output: 'export const foo = bar(argOne, argTwo); // oxlint-disable-line no-console\n\n# Baz\n',
+		parser: 'mdx',
+	},
+	{
+		commentEdits: [
+			[
+				'`;\nconsole.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n',
+				'`;\nconsole.log(argOne, argTwo, xxxxxxxxxxxx); /* oxlint-disable-line no-console */\n',
+			],
+		],
+		context: 'an HTML template in JavaScript',
+		input: 'const page = html`<div>\n  <script>\n    console.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n  </script>\n</div>`;\nconsole.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n',
+		output: 'const page = html`<div>\n  <script>\n    console.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n  </script>\n</div>`;\nconsole.log(argOne, argTwo, xxxxxxxxxxxx); /* oxlint-disable-line no-console */\n',
+		parser: 'oxc',
+	},
+	{
+		context: 'a Markdown template in TypeScript',
+		input: 'const doc = markdown`\n  - Item\n\n    \\`\\`\\`js\n    console.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n    \\`\\`\\`\n`;\n',
+		output: 'const doc = markdown`\n  - Item\n\n    ~~~js\n    console.log(argOne, argTwo, xxxxxxxxxxxx); // oxlint-disable-line no-console\n    ~~~\n`;\n',
+		parser: 'oxc-ts',
+	},
+	{
+		context: 'a TypeScript code block in Markdown',
+		input: "```ts\nfoo(); // eslint-disable-line no-undef\nconst key = 'abc'; // gitleaks:allow\nlet a: string = 1; // @ts-expect-error\nswitch (a) {\n  case 1:\n    foo(); // falls through\n  case 2:\n    bar();\n}\n```\n",
+		output: '```ts\nfoo(); // eslint-disable-line no-undef\nconst key = "abc"; // gitleaks:allow\nlet a: string = 1; // @ts-expect-error\nswitch (a) {\n  case 1:\n    foo(); // falls through\n  case 2:\n    bar();\n}\n```\n',
+		parser: 'markdown',
+	},
+])(
+	'keeps trailing directives as line comments in $context',
+	async ({
+		commentEdits = [],
+		input,
+		options: formatOptions,
+		output: expectedOutput,
+		parser,
+	}) => {
+		const options = {
+			...formatOptions,
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		const output = await format(input, options);
+		const outputWithoutWrapping = await format(input, {
+			...options,
+			tsCommentWrap: 'none',
+		});
+
+		let editedOutput = outputWithoutWrapping;
+
+		for (const [textWithoutWrapping, textWithWrapping] of commentEdits) {
+			editedOutput = editedOutput.replace(
+				textWithoutWrapping,
+				textWithWrapping
+			);
+		}
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(editedOutput).toBe(output);
+	}
+);
+
+test('converts trailing directives to block comments in standalone TypeScript', async () => {
+	const options = { parser: 'oxc-ts', plugins: [pluginTypeScript] };
+
+	const output = await format(
+		"foo(); // eslint-disable-line no-undef\nconst key = 'abc'; // gitleaks:allow\nlet a: string = 1; // @ts-expect-error\nswitch (a) {\n  case 1:\n    foo(); // falls through\n  case 2:\n    bar();\n}\n",
+		options
+	);
+
+	expect(output).toBe(
+		'foo(); /* eslint-disable-line no-undef */\nconst key = "abc"; /* gitleaks:allow */\nlet a: string = 1; /* @ts-expect-error */\nswitch (a) {\n  case 1:\n    foo(); /* falls through */\n  case 2:\n    bar();\n}\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('preserves invalid JavaScript class modifiers in Markdown code blocks', async () => {
 	const input = '```js\n@dec()\nabstract class Foo {}\n```\n';
 	const options = { parser: 'markdown', plugins: [pluginTypeScript] };

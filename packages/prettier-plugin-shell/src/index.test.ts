@@ -223,6 +223,74 @@ test('keeps directives that cover the next line next to their code', async () =>
 	await expect(format(input, options)).resolves.toBe(input);
 });
 
+test.each([
+	{
+		input: '# prettier-ignore\nfoo # bar\n',
+		output: '# prettier-ignore\nfoo # bar\n',
+	},
+	{
+		input: 'if foo; then\n  bar\n# prettier-ignore\nelse # baz\n  qux\nfi\n',
+		output: 'if foo; then\n  bar\n# prettier-ignore\nelse # baz\n  qux\nfi\n',
+	},
+	{
+		input: 'if foo; then\n  bar\n    # prettier-ignore\nelif baz; then # qux\n  quux\nfi\n',
+		output: 'if foo; then\n  bar\n  # prettier-ignore\nelif baz; then # qux\n  quux\nfi\n',
+	},
+	{
+		input: 'if foo; then\n  if bar; then\n    baz\n  # eslint-disable-next-line\n  else # qux\n    quux\n  fi\nfi\n',
+		output: 'if foo; then\n  if bar; then\n    baz\n  # eslint-disable-next-line\n  else # qux\n    quux\n  fi\nfi\n',
+	},
+	{
+		input: 'if foo; then\n  if bar; then\n    baz\n# biome-ignore lint: qux\n  elif quux; then # corge\n    grault\n  fi\nfi\n',
+		output: 'if foo; then\n  if bar; then\n    baz\n    # biome-ignore lint: qux\n  elif quux; then # corge\n    grault\n  fi\nfi\n',
+	},
+	{
+		input: 'if foo; then\n  bar # v8 ignore next\nelse # baz\n  qux\nfi\n',
+		output: 'if foo; then\n  bar # v8 ignore next\nelse # baz\n  qux\nfi\n',
+	},
+])(
+	'keeps trailing comments in place below next-line directives',
+	async ({ input, output: expectedOutput }) => {
+		const options = { filepath: 'foo.sh', plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(output);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each([
+	{
+		input: '# foo\nbar # baz\n',
+		output: '# foo\n#\n# baz\nbar\n',
+	},
+	{
+		input: 'if foo; then\n  bar\n# baz\nelse # qux\n  quux\nfi\n',
+		output: 'if foo; then\n  bar\n# baz\nelse\n  # qux\n  quux\nfi\n',
+	},
+	{
+		input: 'if foo; then\n  bar\n# baz\nelif qux; then # quux\n  corge\nfi\n',
+		output: 'if foo; then\n  bar\n# baz\nelif qux; then\n  # quux\n  corge\nfi\n',
+	},
+])(
+	'moves trailing comments onto their own lines below ordinary comments',
+	async ({ input, output: expectedOutput }) => {
+		const options = { filepath: 'foo.sh', plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
 test('keeps a Semgrep marker immediately before the code it covers', async () => {
 	const input =
 		'# foo   bar\n# baz\n# NoSeM: local.demo\nfoo    bar # qux\n\n# NOSEMGREP: local.foo\nbar    baz # quux\n';
