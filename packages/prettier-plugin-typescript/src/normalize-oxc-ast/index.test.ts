@@ -181,6 +181,49 @@ test('replaces intersections and unions of a single type with that type', () => 
 	expect(pair!.typeAnnotation).toMatchObject({ type: 'TSUnionType' });
 });
 
+test('wraps the operands of `?` and `!` types in type annotations', () => {
+	const [prefix, postfix, commented] = getStatements(
+		normalize(
+			'type A = ?(B | C);\ntype D = (E | F)!;\ntype G = /* c */ (H | I)?;\n',
+			'ts'
+		)
+	);
+
+	expect(prefix!.typeAnnotation).toMatchObject({
+		end: 17,
+		start: 9,
+		type: 'TSJSDocNullableType',
+		typeAnnotation: {
+			end: 17,
+			start: 9,
+			type: 'TSTypeAnnotation',
+			typeAnnotation: { end: 16, start: 11, type: 'TSUnionType' },
+		},
+	});
+	expect(postfix!.typeAnnotation).toMatchObject({
+		end: 36,
+		start: 28,
+		type: 'TSJSDocNonNullableType',
+		typeAnnotation: {
+			end: 35,
+			start: 28,
+			type: 'TSTypeAnnotation',
+			typeAnnotation: { end: 34, start: 29, type: 'TSUnionType' },
+		},
+	});
+	expect(commented!.typeAnnotation).toMatchObject({
+		end: 63,
+		start: 55,
+		type: 'TSJSDocNullableType',
+		typeAnnotation: {
+			end: 62,
+			start: 55,
+			type: 'TSTypeAnnotation',
+			typeAnnotation: { end: 61, start: 56, type: 'TSUnionType' },
+		},
+	});
+});
+
 test('restores parentheses around assignment targets after type cast comments', () => {
 	const program = normalize(
 		[

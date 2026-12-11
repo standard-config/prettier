@@ -379,15 +379,98 @@ export const OPTION_SETS: Record<string, Options> = {
 	},
 };
 
+// For `?` and `!` types, Prettier keeps the parentheses around the first eight
+// operands and drops them around the rest.
+const JSDOC_TYPE_OPERANDS = [
+	'B | C',
+	'B & C',
+	'() => void',
+	'new () => void',
+	'B extends C ? D : E',
+	'B extends (infer U)[] ? U : never',
+	'keyof X',
+	'readonly X[]',
+	'typeof x',
+	'(A | B)[]',
+	'[A, B]',
+	"'x'",
+	'B',
+	'?A',
+];
+
+const JSDOC_TYPE_POSITIONS = [
+	'function c(p: %) {}',
+	'function d(): % {}',
+	'let b: %;',
+	'type A = %;',
+	'type E = Array<%>;',
+	'type F = G | %;',
+	'type H = (%)[];',
+	'type I = keyof (%);',
+	"type J = (%)['k'];",
+];
+
+// Prettier drops the parentheses around a `?` or `!` type in these positions.
+const ELEMENT_POSITIONS = new Set(['type H = (%)[];', "type J = (%)['k'];"]);
+
+/**
+ * Generates cases for parenthesized operands of prefix and postfix `?` and `!`
+ * types that both parsers can reformat without further changes.
+ *
+ * Each case has one statement. With `semi: false`, Prettier can omit a required
+ * semicolon after a postfix `?`, leaving code that neither parser accepts.
+ */
+function getJSDocTypeCases(): string[] {
+	return ['?%', '!%', '%?', '%!'].flatMap((form) =>
+		JSDOC_TYPE_OPERANDS.filter(
+			// `oxc-ts` rejects the `??A` that Prettier prints for `?(?A)`.
+			(operand) => form !== '?%' || operand !== '?A'
+		).flatMap((operand) =>
+			JSDOC_TYPE_POSITIONS.filter((position) => {
+				switch (form) {
+					// Both parsers reject a postfix `?` before a function body
+					// or a `[` exposed when Prettier drops the parentheses.
+					case '%?':
+						return (
+							position !== 'function d(): % {}' &&
+							!ELEMENT_POSITIONS.has(position)
+						);
+
+					// Pass two restores the parentheses around `typeof x`.
+					case '?%':
+						return (
+							operand !== 'typeof x' ||
+							!ELEMENT_POSITIONS.has(position)
+						);
+
+					default:
+						return true;
+				}
+			}).map((position) =>
+				position.replace('%', () =>
+					form.replace('%', () => `(${operand})`)
+				)
+			)
+		)
+	);
+}
+
 /**
  * These cases compare `oxc-ts` with Prettier’s `typescript` parser.
  */
 export const TYPESCRIPT_CASES: Record<string, string[]> = {
 	comments: [
-		'interface A {\n // prettier-ignore\n a:   string;\n b:  number;\n}',
 		'// prettier-ignore\ntype A =   {a:1};',
+		'function f(p: ?(B | C) /* c */) {}',
+		'interface A {\n // prettier-ignore\n a:   string;\n b:  number;\n}',
+		'let x: !(// c\n() => void);',
+		'type A = (() => void /* c */)!;',
+		'type A = (/* c */ B | C)?;',
+		'type A = ?(/* c */ B | C);',
+		'type A = Array<(keyof X)! /* c */>;',
 		'type A = { /* a */ b: string /* c */; };',
 	],
+	jsdocTypes: getJSDocTypeCases(),
 	jsx: ['const C = <T,>(p: T) => <div />;'],
 	parentheses: [
 		'(x as any).foo;',
@@ -474,6 +557,7 @@ export const TYPESCRIPT_PATH_CASES: Array<{
 	{ filepath: 'foo.CJS', input: 'const a = <div />;' },
 	{ filepath: 'foo.cjsx', input: "'q'; x = <T>b</T>/g;" },
 	{ filepath: 'foo.cts', input: 'const a = <any>b;' },
+	{ filepath: 'foo.cts', input: 'type A = ?(B | C) | (() => void)!;' },
 	{ filepath: 'foo.d.css.ts', input: 'export const a: string;' },
 	{ filepath: 'foo.d.css.ts', input: 'function f() { return 1; }' },
 	{ filepath: 'foo.d.cts', input: 'export function f() { return 1; }' },
@@ -487,8 +571,10 @@ export const TYPESCRIPT_PATH_CASES: Array<{
 	{ filepath: 'foo.mjs', input: 'const a = <div />;' },
 	{ filepath: 'foo.mjsx', input: "'q'; x = <T>b</T>/g;" },
 	{ filepath: 'foo.mts', input: 'const a = <any>b;' },
+	{ filepath: 'foo.mts', input: 'type A = ?(B | C) | (() => void)!;' },
 	{ filepath: 'foo.ts', input: 'x = <T>b</T>/g;' },
 	{ filepath: 'foo.TSX', input: "'q'; x = <T>b</T>/g;" },
+	{ filepath: 'foo.tsx', input: 'type A = ?(B | C) | (() => void)!;' },
 	{ filepath: 'foo.vue', input: "'q'; x = <T>await</T>/g;" },
 	{ filepath: 'foo.vue', input: "'q'; x = <T>b</T>/g;" },
 	{ filepath: 'foo.vue', input: 'const a = <any>b;' },

@@ -12,11 +12,13 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - File names that Prettier recognizes can miss an [override pattern](#file-name-overrides) because of case and lose that override’s formatting options.
 - [Formatting some comments takes a second pass](#formatting-stability) when Prettier changes the indentation or line breaks on the first pass.
 - If an [`env` shebang](#shell-language-selection) puts an option or assignment before the interpreter, the `sh` parser falls back to Bash unless the file name selects a dialect.
+- If Prettier moves a directive off its target on the second pass with `tsCommentWrap: 'none'`, [the same move can happen on the first pass with `tsCommentWrap: 'all'`](#formatting-stability).
 - JSON keeps its key order unless the file name selects the [JSON override](#json-sorting) and Prettier uses the `json` parser, or `package.json` uses its separate `json-stringify` sorter.
 - Moving a comment from a switch’s closing brace below a [`no default` marker](#default-case-comments) can end its exemption from ESLint’s `default-case` rule. Forming a final marker from neighboring text or removing an empty final `//` after a marker can make the switch exempt.
 - [Oxc output](#oxc-parser-parity) can differ from the built-in parser’s output when the built-in parser includes a neighboring comment in a node’s range.
 - [`oxc-ts` can split a declaration that `typescript` keeps together](#oxc-parser-parity) when `await` and `using x = foo();` occupy successive lines. The split occurs where `oxc-ts` accepts the input and parses `await` as an identifier, including at the top level of a `.ts` file. In module context, TypeScript reports a syntax error on the split output.
 - [Partial ranges in shell files](#range-formatting) leave the shell code as written while Prettier still applies `endOfLine`.
+- Prettier can change the grouping of [JSDoc-style nullable and non-nullable types](#jsdoc-style-types) or move a comment. The output can change or fail to parse on the next pass, including when Prettier omits a required semicolon after a postfix `?` with `semi: false`.
 - [Prettier’s code layout and line endings](#directive-targets) can change which code a line-based directive covers even with comment formatting disabled.
 - [Range formatting](#range-formatting) with either JSON sorter can reorder keys outside the selection. The recursive sorter can also sort an ignored property’s value when Prettier reprints that value separately.
 - Shell formatting can [move the cursor away from its original text](#shell-cursor-offsets) when the text before or around it changes.
@@ -86,6 +88,18 @@ ECMAScript requires `await` and `using` on the same line in an `await using` dec
 `oxc-ts` follows TypeScript’s case-sensitive rule for declaration file suffixes. Oxc accepts `export const a: string;` in `foo.d.ts` and reports a missing initializer in both `foo.D.TS` and `foo.ts`. Prettier’s built-in `typescript` parser prints it in all three. The two rejections fall outside the parity rule, which covers only code both parsers accept.
 
 Prettier uses node ranges to attach comments, copy source text for `prettier-ignore`, and select statements for range formatting. The range exception applies to Babel’s `import` identifier in `import /* c */ .meta.url`. Its range includes the comment and the space before the dot, and Prettier throws because the comment went unprinted. For JSDoc-style types such as `!string`, `?string`, `?`, and `*`, the `typescript` parser can likewise start the node range at a preceding comment. With default options, Prettier prints `let x: /* c */ !string;` as `let x: !/* c */ string;`.
+
+When a comment printed directly before a `?` or `!` type falls inside its built-in range, Prettier 3.10.2 can keep the comment with the type. The accurate `oxc-ts` range lets the printer attach the comment as it would before an ordinary type. For example, when `// prettier-ignore` is on its own line just inside the opening parenthesis, directly above `A  & B`, both parsers print this interface on the first pass with `tsCommentWrap: 'none'`.
+
+```text
+interface I {
+  a: // prettier-ignore
+  (A  & B)?;
+  b: V;
+}
+```
+
+In this output the built-in type range starts at `// prettier-ignore`, and the Oxc range starts at `(`. On the next pass `typescript` keeps the directive with the type and preserves the spaces in `A  & B`. With `oxc-ts`, Prettier prints `a: (A & B)?; // prettier-ignore`. The intersection loses its ignore protection.
 
 The parser names `oxc` and `oxc-ts` matter even when the syntax tree stays the same. Prettier recognizes a fixed set of parser names when it selects the statements to format in a range. Its `estree` printer also checks the parser name when deciding which property keys to quote. When the JavaScript adapter delegates a Flow file to Babel, it must pass `babel-flow` to the printer as well. Otherwise the file can parse correctly but print different property quotes.
 
@@ -235,6 +249,12 @@ An empty `//` can be the line a suppression covers. Removing it while moving a t
 
 The extra formatting passes in [`wrapComments`](../packages/prettier-plugin-typescript/src/wrap-comments/index.ts) are intentional. Formatting first makes every edit use the lines Prettier prints. Formatting the edited code again keeps a directive as `//` when converting it would move it off the code it covers, and leaves a moved comment in its original place when Prettier would print it after code again.
 
+With `tsCommentWrap: 'all'`, Prettier can print its own output again within one call to `format()`. If it moves a `prettier-ignore` off its target on that second print, it can format the formerly ignored code during the first call. This happens in the [postfix `?` interface member](#oxc-parser-parity) with `oxc-ts` and in the same member written as `(A  & B)[]` with the built-in `typescript` parser. In both examples, Prettier 3.10.2 moves the directive after the member’s semicolon and formats the intersection before the plugin edits any comment text. On the next call, the plugin converts the trailing directive to `/* prettier-ignore */`.
+
+With `tsCommentWrap: 'full-line'` or `tsCommentWrap: 'none'`, both examples keep the target on the first pass. Prettier moves the directive after the semicolon and formats the intersection on the second pass. The directive stays a `//` comment through the third pass. In the same layout with just `(A  & B)`, both parsers keep the target and repeat the first-pass output in all three modes.
+
+For a new case, the target loss falls within this limitation when two passes with `tsCommentWrap: 'none'` reproduce the first pass with `tsCommentWrap: 'all'`, apart from documented plugin edits. The comparison uses the same input, parser, and other formatting options. If the first pass with `'all'` loses a target that both passes with `'none'` preserve, that loss is a defect under the [directive target rule](#directive-targets).
+
 In each round, the plugin tries the remaining trailing directive conversions together. It compares the code Prettier prints on each candidate’s line with a version that keeps all candidates as `//` and includes the same other edits. If one conversion changes the code on another directive’s line, both can stay as `//` even when one could convert on its own without changing the code.
 
 On every pass, the TypeScript plugin formats JavaScript and TypeScript comments on lines delimited by line feeds (LF). When Prettier preserves U+2028 or U+2029, the separator stays inside the same line. For example, the plugin moves an eligible trailing comment above the entire line, including the code before the separator. A next-line directive protects even a trailing `//` comment after the separator. If Prettier prints a line break containing LF in its place, the plugin may take a second pass to convert a directive, move a trailing comment, or reflow nearby prose.
@@ -243,9 +263,33 @@ Two checks follow another reader’s line boundaries. To find a TypeScript suppr
 
 Prettier counts only spaces and tabs as indentation when deciding whether a comment is on its own line. The plugin uses the same rule for comment reflow. If the indentation includes other ECMAScript whitespace, such as U+00A0, the first pass can leave a directive as `//`, adjacent prose lines separate, or a JSDoc comment unwrapped. When Prettier reindents the comment with spaces or tabs and keeps it on its own line, the plugin makes the deferred edit on the second pass. If Prettier prints the comment after the preceding code on the same line, the plugin formats it as that code’s trailing comment on the first pass.
 
-The [`@format` merge exception](#typescript-limitations) changes when stability is measured. For [shell parameter expansions with a backslash line continuation](#shell-parameter-expansion-operands), the second pass can join the lines or reject the `@Q` form printed on the first pass. The project also accepts the loss of [whitespace at the ends of words](#whitespace-at-the-ends-of-words), the later layout changes it causes, and the [documented cases where wrapping forms a directive from prose](#directive-creation-with-unicode-whitespace). The other criteria in [**General formatter defects**](../AGENTS.md#plugins) and the directive target rule in [**Whole comments**](../AGENTS.md#plugins) apply on every pass.
+The [`@format` merge exception](#typescript-limitations) changes when stability is measured. For [shell parameter expansions with a backslash line continuation](#shell-parameter-expansion-operands), the second pass can join the lines or reject the `@Q` form printed on the first pass. A second pass changes or rejects the output for [some JSDoc-style types](#jsdoc-style-types). The project also accepts the loss of [whitespace at the ends of words](#whitespace-at-the-ends-of-words), the later layout changes it causes, and the [documented cases where wrapping forms a directive from prose](#directive-creation-with-unicode-whitespace). The other criteria in [**General formatter defects**](../AGENTS.md#plugins) apply on every pass. The directive target rule in [**Whole comments**](../AGENTS.md#plugins) applies to the plugins’ comment edits on every pass.
 
 Before adding a line to a paragraph, [`parseNodes`](../packages/utilities/src/format-comment-block/index.ts) checks whether joining lines or collapsing spaces would create a directive. Some directives can start mid-sentence. For example, joining a line ending in `cspell:` to one beginning with `words` can turn prose into a word list. When the plugin recognizes a directive in the proposed text, the line stays as written on its own. Starting a new paragraph with that line could change where the next formatting pass splits the paragraph.
+
+#### JSDoc-Style Types
+
+The plugin follows Prettier’s printer for JSDoc-style `?` and `!` types. A second-pass change, a second-pass parse failure, or a change in comment placement falls within this limitation when Prettier alone reproduces it with its built-in `typescript` parser, the same input, and the same formatting options.
+
+The examples below use Prettier 3.10.2. Both `typescript` and `oxc-ts` accept these markers in `.ts` type aliases. The TypeScript 6.0.3 checker reports TS17020 on `?T` and `!T` and TS17019 on `T?` and `T!` in that position.
+
+If both parsers print the same text on the first pass but only one accepts it on the next, that text falls outside [the parity rule for code both parsers accept](#oxc-parser-parity). For example, both parsers print `type A = ?(?A);` as `type A = ??A;`. On the next pass `typescript` repeats that output and `oxc-ts` reports `Unexpected token`. The same difference occurs in variable, parameter, and return annotations and in a union member, array element, `keyof` operand, or indexed access.
+
+On any pass where both parsers accept the input, different output is a parity defect unless the [recorded node-range exception](#oxc-parser-parity) explains it.
+
+Both parsers print `!((A | B)[])` as `!(A | B)[]`. The input marks the array non-nullable. In the output, `!` applies to its elements. A prefix `?` can move in the other direction. Both parsers print `(?B)[]` as `?B[]` and `(?B)[K]` as `?B[K]`, making the whole array or indexed access nullable. In a type alias, `!(A?)` becomes `!A?` and `(?A)!` becomes `?A!`, reversing the order in which the markers apply. Both parsers repeat the first-pass text in these examples.
+
+Both parsers print `Array<?(?A)>` as `Array<??A>` and reject the result on the next pass. The `typescript` parser reports `'>' expected.` and `oxc-ts` reports `Unexpected token`.
+
+When the first pass puts a postfix `?` immediately before array brackets or an index, both parsers reject the result on the next pass. For example, `((B)?)[]` becomes `B?[]` and `((B)?)[K]` becomes `B?[K]`. The same failure occurs with `!(A?)` before brackets, as in `(!(A?))[]`. In a function return type, both parsers print `function f(): !(A?) {}` as `function f(): !A? {}` and reject it on the next pass.
+
+With a prefix `?` on a `typeof` operand, `(?(typeof x))[]` becomes `?typeof x[]` on the first pass and `?(typeof x)[]` on the second. For `(?(typeof x))[K]`, the passes produce `?typeof x[K]` and then `?(typeof x)[K]`. Both parsers repeat the second-pass output on the third pass.
+
+With `tsCommentWrap: 'none'`, both parsers print `(?(A | B) /* c */)[]` as `?(A | B) /* c */[]` on the first pass. On the second pass the comment moves inside the parentheses, giving `?(A | B /* c */)[]`. The third pass repeats the second.
+
+With `semi: false`, Prettier can omit the semicolon after a postfix `?` type even when the following code needs that separator. For example, both parsers print `type A = B?;` followed by `let b: C;` on the next line without either semicolon. In `class K { a: B?; b: C; }` and `interface I { a: B?; b: C }`, both print `a: B?` and `b: C` on separate lines without a semicolon between them. Both parsers reject all three outputs on the second pass.
+
+The alias alone stays `type A = B?` on later passes. It also stays printable when the next statement gets a leading semicolon, as in `;[a] = b`. With `?B`, `!B`, or `B!` in the alias, both parsers keep the first-pass output when `let b: C;` follows.
 
 #### Whitespace at the Ends of Words
 

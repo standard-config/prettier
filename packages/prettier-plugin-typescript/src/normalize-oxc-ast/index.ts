@@ -185,6 +185,24 @@ function enter(node: OxcNode, context: Context): OxcNode {
 			return types.length === 1 ? types[0]! : node;
 		}
 
+		// Prettier prints the operand’s parentheses only inside the type
+		// annotation its `typescript` parser adds. For postfix `?` and `!`, the
+		// built-in range starts one character before the operand’s leading
+		// whitespace or comments, so start the range at the operand instead.
+		case 'TSJSDocNonNullableType':
+
+		case 'TSJSDocNullableType': {
+			const typeAnnotation = node.typeAnnotation as OxcNode;
+			node.typeAnnotation = {
+				end: typeAnnotation.end,
+				start: node.postfix ? typeAnnotation.start : node.start,
+				type: 'TSTypeAnnotation',
+				typeAnnotation,
+			};
+
+			return node;
+		}
+
 		// Prettier’s `typescript` parser rejects these attributes, and its
 		// printer would drop them.
 		case 'TSModuleDeclaration':
