@@ -39,7 +39,7 @@
 		"prettier-plugin-markdown-html": "~2.0.0",
 		"prettier-plugin-pkg": "~0.22.1",
 		"prettier-plugin-sort-json": "catalog:",
-		"prettier-plugin-yaml": "~1.4.0",
+		"prettier-plugin-yaml": "~1.4.1",
 		"sh-syntax": "catalog:"
 	},
 	"peerDependencies": {
