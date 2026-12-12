@@ -15,7 +15,7 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - If Prettier moves a directive off its target on the second pass with `tsCommentWrap: 'none'`, [the same move can happen on the first pass with `tsCommentWrap: 'all'`](#formatting-stability).
 - In an HTML attribute value, [a converted directive](#embedded-code) can move from its own line onto the line of code below it.
 - JSON keeps its key order unless the file name selects the [JSON override](#json-sorting) and Prettier uses the `json` parser, or `package.json` uses its separate `json-stringify` sorter.
-- Moving a comment from a switch’s closing brace below a [`no default` marker](#default-case-comments) can end its exemption from ESLint’s `default-case` rule. Forming a final marker from neighboring text or removing an empty final `//` after a marker can make the switch exempt.
+- Moving a `//` comment from a switch’s closing brace below a [`no default` marker](#default-case-comments) can end the switch’s `default-case` exemption in ESLint or Oxlint. Forming a final marker from neighboring text or removing an empty final `//` after a marker can make the switch exempt.
 - [Oxc output](#oxc-parser-parity) can differ from the built-in parser’s output when the built-in parser includes a neighboring comment in a node’s range.
 - [`oxc-ts` can split a declaration that `typescript` keeps together](#oxc-parser-parity) when `await` and `using x = foo();` occupy successive lines. The split occurs where `oxc-ts` accepts the input and parses `await` as an identifier, including at the top level of a `.ts` file. In module context, TypeScript reports a syntax error on the split output.
 - [Partial ranges in shell files](#range-formatting) leave the shell code as written while Prettier still applies `endOfLine`.
@@ -224,7 +224,13 @@ Formatting a comment so that `no-fallthrough` recognizes a marker for the first 
 
 #### Default-Case Comments
 
-ESLint’s `default-case` rule checks the last comment after the final `case`. Its default pattern, `/^no default$/iu`, applies to the trimmed comment body. The plugin keeps a matching `//` comment separate from neighboring prose and leaves it trailing when it follows code. It preserves the text of matching block comments, including multiline markers. These text checks also apply outside switches. An ordinary `//` comment on a switch’s closing brace can move inside the switch, below a marker that ESLint honored on input. The rule then reports the missing `default` only if the new last comment fails to match the pattern. This loss of exemption is an accepted limitation. If reflow turns the moved comment into `no default`, the switch stays exempt. ESLint can also stop reporting a missing `default` if ordinary reflow forms a marker from neighboring text or removes a final empty `//` after an existing marker. Comments matched only by a custom `commentPattern` receive ordinary formatting. See the [ESLint matcher](https://github.com/eslint/eslint/blob/v10.14.0/lib/rules/default-case.js#L84-L92).
+With the default options for `default-case`, [ESLint](https://github.com/eslint/eslint/blob/v10.14.0/lib/rules/default-case.js#L84-L92) checks the last comment after the final `case` clause and tests its trimmed body against `/^no default$/iu`. [Oxlint](https://github.com/oxc-project/oxc/blob/oxlint_v1.96.0/crates/oxc_linter/src/rules/eslint/default_case.rs#L155-L171) checks the last comment between the start of the final `case` and the end of the switch. It compares the trimmed body with `no default`, ignoring ASCII case. Neither linter reads a comment after the switch’s closing brace, even on the same line.
+
+The plugin keeps a matching `//` comment separate from neighboring prose and leaves it trailing when it follows code. It preserves the text of matching block comments, including multi-line markers. These text checks also apply outside switches. Comments matched only by a custom `commentPattern` receive ordinary formatting.
+
+An ordinary `//` comment trailing the closing brace can move inside the switch, below a marker. This happens only with `tsCommentWrap: 'all'`. A linter that recognized the marker on input then reports a missing `default` only if the new last comment fails its check. This loss of exemption is an accepted limitation. If reflow turns the moved comment into `no default`, the switch stays exempt.
+
+With `tsCommentWrap: 'all'` or `'full-line'`, either linter can recognize a marker for the first time. Reflow can join neighboring lines such as `// no` and `// default` into a final marker or remove an empty final `//` after an existing marker.
 
 ### Directive Names in Prose
 

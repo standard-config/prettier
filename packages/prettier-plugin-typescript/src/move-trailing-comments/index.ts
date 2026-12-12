@@ -152,8 +152,10 @@ export default function moveTrailingComments(
 		}
 
 		// Keep line-sensitive comments here when the conversion rules above
-		// don’t handle them. An unfinished rule setting can continue below.
-		// ESLint’s `default-case` rule reads its comment after the last clause.
+		// don’t handle them. An unfinished rule setting can continue below. For
+		// `default-case`, ESLint checks the last comment after the final
+		// clause. Oxlint starts at the final `case` label, so the last comment
+		// can also trail the label or a statement.
 		if (
 			directive === '' ||
 			hasLineSensitiveMarker(commentText) ||

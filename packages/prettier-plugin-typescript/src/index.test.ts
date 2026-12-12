@@ -4672,6 +4672,62 @@ qux();
 
 		test.each([
 			{
+				input: 'switch (foo) {\n  case 1:\n    bar();\n    // Handled upstream.\n    // no default\n    break;\n}\n',
+				output: 'switch (foo) {\n  case 1:\n    bar();\n    // Handled\n    // upstream.\n    // no default\n    break;\n}\n',
+				subject: 'before `break`',
+			},
+			{
+				input: 'switch (foo) {\n  case 1: {\n    bar();\n    // Handled upstream.\n    // no default\n  }\n}\n',
+				output: 'switch (foo) {\n  case 1: {\n    bar();\n    // Handled\n    // upstream.\n    // no default\n  }\n}\n',
+				subject: 'inside a block that forms the case',
+			},
+			{
+				input: 'switch (foo) {\n  case 1:\n    // Handled upstream.\n    bar(); // no default\n    break;\n}\n',
+				output: 'switch (foo) {\n  case 1:\n    // Handled\n    // upstream.\n    bar(); // no default\n    break;\n}\n',
+				subject: 'after code that isn’t last in the case',
+			},
+			{
+				input: 'switch (foo) {\n  // Handled upstream.\n  case 1: // no default\n    bar();\n    break;\n}\n',
+				output: 'switch (foo) {\n  // Handled\n  // upstream.\n  case 1: // no default\n    bar();\n    break;\n}\n',
+				subject: 'after its `case` label',
+			},
+		])(
+			'keeps Oxlint’s `no default` comment $subject',
+			async ({ input, output: expectedOutput }) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 16,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
+		test.each([
+			{
 				input: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n} // baz\n',
 				output: 'switch (foo) {\n  case 1:\n    bar();\n  // no default\n  //\n  // baz\n}\n',
 				subject: 'line comment',
