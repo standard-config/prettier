@@ -5,7 +5,7 @@ import mergeConfig from '../merge-config/index.ts';
 import transformConfig from '../transform-config/index.ts';
 
 /**
- * Combines Standard Config with optional config overrides.
+ * Merges custom options into Standard Config.
  */
 export default function defineConfig(
 	config: StandardConfig = {}

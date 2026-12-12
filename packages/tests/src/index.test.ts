@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { format, formatWithCursor } from 'prettier';
 import { describe, expect, test } from 'vite-plus/test';
+import BASE_CONFIG from '../../prettier/src/base-config/index.ts';
 import { defineConfig } from '../../prettier/src/index.ts';
+import transformConfig from '../../prettier/src/transform-config/index.ts';
 
 const BASH_ARITHMETIC = {
 	behavior: 'arithmetic expansions',
@@ -37,6 +39,25 @@ const BASH_SUBSHELL = {
 const PRETTIER_BIN = fileURLToPath(
 	import.meta.resolve('prettier/bin/prettier.cjs')
 );
+const PRETTIER_ENTRY = import.meta.resolve('prettier');
+const RESOLVE_OPTIONS_SCRIPT = `
+const { resolveConfig } = await import(process.argv[1]);
+const results = [];
+for (const path of process.argv.slice(2)) {
+	const { plugins, ...options } = await resolveConfig(path);
+	results.push({
+		...options,
+		plugins: plugins?.map((plugin) =>
+			typeof plugin === 'string' ? plugin : (plugin.name ?? '[object]')
+		),
+	});
+}
+process.stdout.write(
+	JSON.stringify(results, (_, value) =>
+		value === Infinity ? 'Infinity' : value
+	)
+);
+`;
 const SHELL_FENCE_END = '```\n';
 const SHELL_FENCE_START = '```bash\n';
 const TEST_TYPESCRIPT = 'const foo: number = 1;\n';
@@ -58,6 +79,21 @@ async function runBash(script: string): Promise<string> {
 		{ env: { ...process.env, BASH_ENV: '' } }
 	);
 	return stdout;
+}
+
+async function resolveOptions(
+	directory: string,
+	...filepaths: string[]
+): Promise<Array<Record<string, unknown>>> {
+	const { stdout } = await execFileAsync(process.execPath, [
+		'--input-type=module',
+		'--eval',
+		RESOLVE_OPTIONS_SCRIPT,
+		PRETTIER_ENTRY,
+		...filepaths.map((filepath) => join(directory, filepath)),
+	]);
+
+	return JSON.parse(stdout) as Array<Record<string, unknown>>;
 }
 
 function writeConfig(directory: string, options: object = {}): void {
@@ -329,6 +365,429 @@ test.each([
 test.each([
 	{
 		filepath: 'foo.json',
+		input: '{"foo":{"qux":1,"baz":2}}',
+		option: 'jsonRecursiveSort',
+		options: { jsonRecursiveSort: false },
+		output: '{\n\t"foo": {\n\t\t"qux": 1,\n\t\t"baz": 2\n\t}\n}\n',
+	},
+	{
+		filepath: 'foo.json',
+		input: '{"$schema":"foo","bar":1,"baz":2}',
+		option: 'jsonSortOrder',
+		options: { jsonSortOrder: ['baz', '*'] },
+		output: '{\n\t"baz": 2,\n\t"$schema": "foo",\n\t"bar": 1\n}\n',
+	},
+	{
+		filepath: 'package.json',
+		input: '{"name":"foo","version":"1.0.0"}',
+		option: 'packageSortOrder',
+		options: { packageSortOrder: ['version', 'name'] },
+		output: '{\n\t"version": "1.0.0",\n\t"name": "foo"\n}\n',
+	},
+	{
+		filepath: 'foo.yaml',
+		input: 'foo: A paragraph of prose that is long enough to exceed the print width of eighty characters.\n',
+		option: 'proseWrap',
+		options: { proseWrap: 'always' },
+		output: 'foo:\n  A paragraph of prose that is long enough to exceed the print width of eighty\n  characters.\n',
+	},
+	{
+		filepath: 'foo.ts',
+		input: 'const foo = markdown`\n\tA paragraph of prose that is long enough to exceed the print width of eighty characters.\n`;\n',
+		option: 'proseWrap',
+		options: { proseWrap: 'always' },
+		output: 'const foo = markdown`\n\tA paragraph of prose that is long enough to exceed the print width of eighty\n\tcharacters.\n`;\n',
+	},
+	{
+		filepath: 'foo.md',
+		input: '---\nfoo: [bar, baz]\n---\n\nQux.\n',
+		option: 'yamlCollectionStyle',
+		options: { yamlCollectionStyle: 'block' },
+		output: '---\nfoo:\n    - bar\n    - baz\n---\n\nQux.\n',
+	},
+])(
+	'applies a top-level `$option` to `$filepath`',
+	{ timeout: 30_000 },
+	async ({ filepath, input, options, output: expectedOutput }) => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path, options);
+		const path = join(directory.path, filepath);
+
+		const { stdout: output } = await runPrettier(path, input);
+
+		expect(output).toBe(expectedOutput);
+		await expect(runPrettier(path, output)).resolves.toHaveProperty(
+			'stdout',
+			output
+		);
+	}
+);
+
+test.each([
+	{
+		filepath: 'foo.css',
+		option: 'printWidth',
+		reference: 'foo.ts',
+		value: 120,
+	},
+	{
+		filepath: 'foo.css',
+		option: 'singleQuote',
+		reference: 'foo.ts',
+		value: true,
+	},
+	{
+		filepath: 'foo.html',
+		option: 'printWidth',
+		reference: 'foo.ts',
+		value: 120,
+	},
+	{
+		filepath: 'foo.md',
+		option: 'htmlFragmentPrintWidth',
+		reference: 'foo.mdx',
+		value: 40,
+	},
+	{
+		filepath: 'foo.md',
+		option: 'htmlFragmentSingleAttributePerLine',
+		reference: 'foo.mdx',
+		value: false,
+	},
+	{
+		filepath: 'foo.md',
+		option: 'proseWrap',
+		reference: 'foo.yaml',
+		value: 'always',
+	},
+	{ filepath: 'foo.md', option: 'useTabs', reference: 'foo.ts', value: true },
+	{
+		filepath: 'foo.mdx',
+		option: 'proseWrap',
+		reference: 'foo.yaml',
+		value: 'always',
+	},
+	{
+		filepath: 'foo.mdx',
+		option: 'shUseTabs',
+		reference: 'foo.sh',
+		value: true,
+	},
+	{ filepath: 'foo.yaml', option: 'tabWidth', reference: 'foo.ts', value: 8 },
+	{
+		filepath: 'foo.yaml',
+		option: 'useTabs',
+		reference: 'foo.ts',
+		value: true,
+	},
+	{
+		filepath: 'foo.yaml',
+		option: 'yamlCollectionStyle',
+		reference: 'foo.md',
+		value: 'flow',
+	},
+	{
+		filepath: 'tsconfig.json',
+		option: 'jsonSortOrder',
+		reference: 'foo.json',
+		value: ['foo'],
+	},
+])(
+	'prefers the built-in `$option` override for `$filepath` to the top-level value',
+	{ timeout: 30_000 },
+	async ({ filepath, option, reference, value }) => {
+		using baseDirectory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(baseDirectory.path);
+		writeConfig(directory.path, { [option]: value });
+		const [expectedOptions = {}] = await resolveOptions(
+			baseDirectory.path,
+			filepath
+		);
+
+		const [options = {}, referenceOptions = {}] = await resolveOptions(
+			directory.path,
+			filepath,
+			reference
+		);
+
+		expect(referenceOptions[option]).not.toStrictEqual(
+			expectedOptions[option]
+		);
+		expect(options[option]).toStrictEqual(expectedOptions[option]);
+	}
+);
+
+test(
+	'formats raw HTML in `FOO.MD` without the built-in Markdown override',
+	{ timeout: 30_000 },
+	async () => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path);
+		const path = join(directory.path, 'FOO.MD');
+		const input = [
+			'# Title',
+			'',
+			'<div class="a" id="b" data-x="y">hello</div>',
+			'',
+			'<div class="a">A paragraph of prose inside an HTML fragment that runs past eighty columns.</div>',
+			'',
+		].join('\n');
+
+		const { stdout: output } = await runPrettier(path, input);
+
+		expect(output).toBe(
+			[
+				'# Title',
+				'',
+				'<div class="a" id="b" data-x="y">hello</div>',
+				'',
+				'<div class="a">',
+				'\tA paragraph of prose inside an HTML fragment that runs past eighty columns.',
+				'</div>',
+				'',
+			].join('\n')
+		);
+		await expect(runPrettier(path, output)).resolves.toHaveProperty(
+			'stdout',
+			output
+		);
+	}
+);
+
+test.each([
+	{ filepath: 'foo.css', option: 'printWidth', topLevel: 120, value: 60 },
+	{
+		filepath: 'foo.md',
+		option: 'proseWrap',
+		topLevel: 'always',
+		value: 'preserve',
+	},
+	{ filepath: 'foo.yaml', option: 'tabWidth', topLevel: 8, value: 6 },
+])(
+	'prefers the custom `$option` override for `$filepath` to the built-in value',
+	{ timeout: 30_000 },
+	async ({ filepath, option, topLevel, value }) => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path, {
+			[option]: topLevel,
+			overrides: [{ files: [filepath], options: { [option]: value } }],
+		});
+
+		const [options] = await resolveOptions(directory.path, filepath);
+
+		expect(options).toHaveProperty(option, value);
+	}
+);
+
+test.each([
+	{
+		filepath: 'foo.json',
+		input: '{"bar":1,"baz":1,"$schema":"foo"}',
+		output: '{\n\t"$schema": "foo",\n\t"bar": 1,\n\t"baz": 1\n}\n',
+	},
+	{ filepath: 'foo.sh', input: 'echo    foo\n', output: 'echo foo\n' },
+	{
+		filepath: 'package.json',
+		input: '{"version":"1.0.0","name":"foo"}',
+		output: '{\n\t"name": "foo",\n\t"version": "1.0.0"\n}\n',
+	},
+	{
+		filepath: 'tsconfig.json',
+		input: '{"include":["foo"],"compilerOptions":{}}',
+		output: '{\n\t"compilerOptions": {},\n\t"include": [\n\t\t"foo"\n\t]\n}\n',
+	},
+])(
+	'recognizes options from custom `plugins` when formatting `$filepath`',
+	{ timeout: 30_000 },
+	async ({ filepath, input, output: expectedOutput }) => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path, {
+			fooOption: true,
+			plugins: [
+				{
+					options: {
+						fooOption: { category: 'Foo', type: 'boolean' },
+					},
+				},
+			],
+		});
+		const path = join(directory.path, filepath);
+
+		const { stderr, stdout } = await runPrettier(path, input);
+
+		expect(stderr).toBe('');
+		expect(stdout).toBe(expectedOutput);
+		await expect(runPrettier(path, stdout)).resolves.toStrictEqual({
+			stderr: '',
+			stdout,
+		});
+	}
+);
+
+test(
+	'places custom `plugins` last in each built-in plugin list',
+	{ timeout: 30_000 },
+	async () => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		using referenceDirectory = mkdtempDisposableSync(
+			join(tmpdir(), 'foo-')
+		);
+		writeConfig(directory.path, {
+			plugins: [{ name: 'foo', options: {} }, './bar.mjs'],
+		});
+		writeFileSync(join(directory.path, 'bar.mjs'), 'export {};\n');
+		writeConfig(referenceDirectory.path);
+		const filepaths = [
+			'foo.json',
+			'foo.ts',
+			'package.json',
+			'tsconfig.json',
+		];
+
+		const referenceResults = await resolveOptions(
+			referenceDirectory.path,
+			...filepaths
+		);
+		const results = await resolveOptions(directory.path, ...filepaths);
+
+		expect(referenceResults[0]?.plugins).not.toStrictEqual(
+			referenceResults[1]?.plugins
+		);
+		expect(referenceResults[2]?.plugins).not.toStrictEqual(
+			referenceResults[1]?.plugins
+		);
+		expect(results.map(({ plugins }) => plugins)).toStrictEqual(
+			referenceResults.map(({ plugins }) => [
+				...(plugins as string[]),
+				'foo',
+				join(directory.path, 'bar.mjs'),
+			])
+		);
+	}
+);
+
+test.each(['foo.json', 'package.json'])(
+	'uses the custom plugin’s parser for `%s`',
+	{ timeout: 30_000 },
+	async (filepath) => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path, { plugins: ['./foo.mjs'] });
+		writeFileSync(
+			join(directory.path, 'foo.mjs'),
+			`
+const parser = {
+	astFormat: 'foo',
+	locEnd: () => 0,
+	locStart: () => 0,
+	parse: () => ({}),
+};
+export const parsers = { json: parser, 'json-stringify': parser };
+export const printers = { foo: { print: () => 'foo' } };
+`
+		);
+		const path = join(directory.path, filepath);
+
+		const { stderr, stdout } = await runPrettier(path, '{"name":"foo"}');
+
+		expect(stderr).toBe('');
+		expect(stdout).toBe('foo');
+	}
+);
+
+test('keeps the built-in overrides without custom `plugins`', () => {
+	const expectedOverrides = transformConfig(BASE_CONFIG).overrides;
+
+	expect(defineConfig({}).overrides).toStrictEqual(expectedOverrides);
+	expect(defineConfig({ plugins: null as never }).overrides).toStrictEqual(
+		expectedOverrides
+	);
+	expect(defineConfig({ plugins: [] }).overrides).toStrictEqual(
+		expectedOverrides
+	);
+});
+
+test(
+	'appends custom `overrides` to the built-in overrides',
+	{ timeout: 30_000 },
+	async () => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path, {
+			overrides: [{ files: ['foo.css'], options: { printWidth: 60 } }],
+		});
+
+		const [cssOptions, htmlOptions] = await resolveOptions(
+			directory.path,
+			'foo.css',
+			'foo.html'
+		);
+
+		expect(cssOptions).toHaveProperty('printWidth', 60);
+		expect(htmlOptions).toHaveProperty('printWidth', 100);
+	}
+);
+
+test(
+	'removes the top-level `printWidth` set to `null` but keeps the CSS override',
+	{ timeout: 30_000 },
+	async () => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path, { printWidth: null });
+
+		const [options, cssOptions] = await resolveOptions(
+			directory.path,
+			'foo.ts',
+			'foo.css'
+		);
+
+		expect(options).not.toHaveProperty('printWidth');
+		expect(cssOptions).toHaveProperty('printWidth', 100);
+	}
+);
+
+test(
+	'removes the CSS and Markdown overrides when `overrides` is `null`',
+	{ timeout: 30_000 },
+	async () => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path, { overrides: null });
+
+		const [cssOptions, markdownOptions] = await resolveOptions(
+			directory.path,
+			'foo.css',
+			'foo.md'
+		);
+
+		expect(cssOptions).toHaveProperty('printWidth', 80);
+		expect(markdownOptions).not.toHaveProperty('proseWrap');
+	}
+);
+
+test(
+	'keeps the option declarations when `plugins` is `null`',
+	{ timeout: 30_000 },
+	async () => {
+		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
+		writeConfig(directory.path, { plugins: null });
+		const path = join(directory.path, 'foo.ts');
+
+		const { stderr, stdout } = await runPrettier(
+			path,
+			'const foo:number=1'
+		);
+
+		expect(stderr).toBe('');
+		expect(stdout).toBe(TEST_TYPESCRIPT);
+		await expect(runPrettier(path, stdout)).resolves.toStrictEqual({
+			stderr: '',
+			stdout,
+		});
+	}
+);
+
+test.each([
+	{
+		filepath: 'foo.json',
 		input: '{"name":"foo"}',
 		output: '{\n\t"name": "foo"\n}\n',
 	},
@@ -390,6 +849,11 @@ test('warns only about unknown options when an override empties `plugins`', asyn
 
 test.each([
 	{
+		filepath: 'foo.json',
+		input: '{\n\t"name": "foo"\n}\n',
+		options: { plugins: ['./foo.mjs'], yamlCollectionStyle: 'foo' },
+	},
+	{
 		filepath: 'foo.ts',
 		input: TEST_TYPESCRIPT,
 		options: { plugins: ['./foo.mjs'], yamlCollectionStyle: 'foo' },
@@ -408,6 +872,11 @@ test.each([
 				},
 			],
 		},
+	},
+	{
+		filepath: 'package.json',
+		input: '{\n\t"name": "foo"\n}\n',
+		options: { plugins: ['./foo.mjs'], yamlCollectionStyle: 'foo' },
 	},
 ])(
 	'uses the option declaration from a consumer plugin for `$filepath`',

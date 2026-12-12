@@ -12,6 +12,9 @@ test('exposes valid types', () => {
 		.toHaveProperty('jsonSortOrder')
 		.toEqualTypeOf<string | string[] | undefined>();
 	expectTypeOf<StandardOptions>()
+		.toHaveProperty('packageSortOrder')
+		.toEqualTypeOf<string[] | undefined>();
+	expectTypeOf<StandardOptions>()
 		.toHaveProperty('shCommentWrap')
 		.toEqualTypeOf<'all' | 'full-line' | 'none' | undefined>();
 	expectTypeOf<StandardOptions>()

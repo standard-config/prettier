@@ -129,6 +129,143 @@ test('appends custom `plugins` to base `plugins`', () => {
 	});
 });
 
+test('appends custom `plugins` to base overrides that set `plugins`', () => {
+	const result = mergeConfig(
+		{
+			plugins: ['foo'],
+			overrides: [
+				{
+					files: ['*.json'],
+					options: {
+						plugins: ['bar'],
+					},
+				},
+				{
+					files: ['*.ts'],
+					options: {
+						singleQuote: false,
+					},
+				},
+			],
+		},
+		{
+			plugins: ['baz', 'qux'],
+			overrides: [
+				{
+					files: ['*.md'],
+					options: {
+						plugins: ['quux'],
+					},
+				},
+			],
+		}
+	);
+
+	expect(result).toStrictEqual({
+		plugins: ['foo', 'baz', 'qux'],
+		overrides: [
+			{
+				files: ['*.json'],
+				options: {
+					plugins: ['bar', 'baz', 'qux'],
+				},
+			},
+			{
+				files: ['*.ts'],
+				options: {
+					singleQuote: false,
+				},
+			},
+			{
+				files: ['*.md'],
+				options: {
+					plugins: ['quux'],
+				},
+			},
+		],
+	});
+});
+
+test('keeps duplicate `plugins` in base overrides', () => {
+	const result = mergeConfig(
+		{
+			overrides: [
+				{
+					files: ['*.json'],
+					options: {
+						plugins: ['foo'],
+					},
+				},
+			],
+		},
+		{
+			plugins: ['foo'],
+		}
+	);
+
+	expect(result.overrides).toStrictEqual([
+		{
+			files: ['*.json'],
+			options: {
+				plugins: ['foo', 'foo'],
+			},
+		},
+	]);
+});
+
+test('keeps base override `plugins` without custom `plugins`', () => {
+	const baseConfig = {
+		overrides: [
+			{
+				files: ['*.json'],
+				options: {
+					plugins: ['foo'],
+				},
+			},
+		],
+	};
+
+	const resultWithNull = mergeConfig(baseConfig, { plugins: null as never });
+	const resultWithUndefined = mergeConfig(baseConfig, { plugins: undefined });
+	const resultWithEmptyList = mergeConfig(baseConfig, { plugins: [] });
+
+	const expectedOverrides = [
+		{
+			files: ['*.json'],
+			options: {
+				plugins: ['foo'],
+			},
+		},
+	];
+
+	expect(resultWithNull.overrides).toStrictEqual(expectedOverrides);
+	expect(resultWithUndefined.overrides).toStrictEqual(expectedOverrides);
+	expect(resultWithEmptyList.overrides).toStrictEqual(expectedOverrides);
+});
+
+test('removes `overrides` when the custom config sets them to `null`', () => {
+	const result = mergeConfig(
+		{
+			overrides: [
+				{
+					files: ['*.json'],
+					options: {
+						plugins: ['foo'],
+					},
+				},
+			],
+		},
+		{
+			plugins: ['bar'],
+			overrides: null as never,
+		}
+	);
+
+	expect(result).toStrictEqual({
+		plugins: ['bar'],
+	});
+});
+
 test('removes `plugins` when the custom config sets them to `undefined`', () => {
 	const result = mergeConfig(
 		{
@@ -266,6 +403,24 @@ test('appends custom `overrides` to base `overrides`', () => {
 				},
 			},
 		],
+	});
+});
+
+test('replaces the base `jsonSortOrder` and `packageSortOrder` arrays', () => {
+	const result = mergeConfig(
+		{
+			jsonSortOrder: ['foo'],
+			packageSortOrder: ['bar'],
+		},
+		{
+			jsonSortOrder: ['baz'],
+			packageSortOrder: ['qux'],
+		}
+	);
+
+	expect(result).toStrictEqual({
+		jsonSortOrder: ['baz'],
+		packageSortOrder: ['qux'],
 	});
 });
 

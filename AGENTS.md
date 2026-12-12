@@ -9,6 +9,7 @@
 
 - **Disclosure:** The repository is public and open source.
 - **Layout:** `packages/prettier` publishes `@standard-config/prettier`. `packages/prettier-plugin-shell` and `packages/prettier-plugin-typescript` are private Prettier plugins. `packages/utilities` contains the private `@standard-config/utilities` package, and `packages/tests` holds integration tests and fixtures.
+- **Base config:** Put defaults at the top level when they apply wherever the option is read. Reserve built-in overrides for file-specific values. Moving a value must preserve default output byte for byte, including embedded code and files that Prettier recognizes but the override’s patterns miss. Audit changes against the [config contract](.agents/PROJECT.md#config-contract).
 - **Error messages:** Prefix package-authored error headlines with `[standard-config]`. Preserve the attribution and location of forwarded diagnostics. When adding a headline above a vendor diagnostic, keep the headline on one line and leave a blank line before the vendor text.
 
 ## Compatibility

@@ -14,6 +14,16 @@ type DefaultOptions = {
 	 */
 	bracketSpacing?: PrettierOptions['bracketSpacing'];
 	/**
+	 * Set the preferred line length for raw HTML fragments in Markdown. Use
+	 * `overrides` to change the Markdown default of `Infinity`.
+	 */
+	htmlFragmentPrintWidth?: PrettierOptions['htmlFragmentPrintWidth'];
+	/**
+	 * Use one attribute per line when formatting raw HTML fragments in
+	 * Markdown. Use `overrides` to change the Markdown default of `true`.
+	 */
+	htmlFragmentSingleAttributePerLine?: PrettierOptions['htmlFragmentSingleAttributePerLine'];
+	/**
 	 * Choose how non-empty arrays and objects wrap. `collapse` uses one line
 	 * when they fit. `expand` puts each item or property on its own line.
 	 * `inherit` follows the current parser’s wrapping rules.
@@ -22,12 +32,26 @@ type DefaultOptions = {
 	 */
 	jsonCollectionWrap?: PrettierOptions['jsonCollectionWrap'];
 	/**
-	 * Set the order of keys in JSON files. In an array, place `*` where
-	 * unmatched keys should sort. Omit it to put them last.
+	 * Sort keys in nested JSON objects.
+	 *
+	 * @default true
+	 */
+	jsonRecursiveSort?: PrettierOptions['jsonRecursiveSort'];
+	/**
+	 * Set the key order in JSON files. In an array, place `*` where unlisted
+	 * keys should sort. Omit it to put them last. Use `overrides` to change the
+	 * built-in order for files such as `tsconfig.json`.
+	 *
+	 * @default ['$schema']
 	 */
 	jsonSortOrder?: PrettierOptions['jsonSortOrder'] | string[];
 	/**
-	 * Specify the line length that the printer will wrap on.
+	 * Set the field order in `package.json`. The default order starts with
+	 * `$schema`, `name`, and `version`.
+	 */
+	packageSortOrder?: string[];
+	/**
+	 * Set the preferred line length. CSS and HTML files use `100`.
 	 *
 	 * @default 80
 	 */
@@ -39,14 +63,14 @@ type DefaultOptions = {
 	 */
 	quoteProps?: PrettierOptions['quoteProps'];
 	/**
-	 * Use single quotes instead of double quotes.
+	 * Prefer single quotes. CSS files use double quotes.
 	 *
 	 * @default true
 	 */
 	singleQuote?: PrettierOptions['singleQuote'];
 	/**
-	 * Specify the number of spaces per indentation level. The shell plugin uses
-	 * `shTabWidth` for the files it formats.
+	 * Set the number of spaces per indentation level. YAML files use `2`. The
+	 * shell plugin uses `shTabWidth` for the files it formats.
 	 *
 	 * @default 4
 	 */
@@ -58,8 +82,8 @@ type DefaultOptions = {
 	 */
 	trailingComma?: PrettierOptions['trailingComma'];
 	/**
-	 * Indent lines with tabs instead of spaces. The shell plugin uses
-	 * `shUseTabs` for the files it formats.
+	 * Indent with tabs. Markdown, MDX, and YAML files use spaces. The shell
+	 * plugin uses `shUseTabs` for the files it formats.
 	 *
 	 * @default true
 	 */
@@ -80,9 +104,16 @@ type StandardConfigOverride = {
 	options: StandardOptions;
 };
 
-export type StandardConfig = StandardOptions & {
+export type StandardConfig = {
 	/**
-	 * Each override supplies options for the files it matches.
+	 * Change settings for matching files. Prettier applies your overrides after
+	 * the top-level defaults and Standard Config’s file-specific settings.
+	 * Setting `plugins` in an override replaces both Standard Config’s plugins
+	 * and your top-level `plugins` for those files.
+	 *
+	 * Use an override to change `htmlFragmentPrintWidth` and
+	 * `htmlFragmentSingleAttributePerLine` for Markdown files, `proseWrap` for
+	 * Markdown and MDX files, or `yamlCollectionStyle` for YAML files.
 	 */
 	overrides?: StandardConfigOverride[];
-};
+} & StandardOptions;

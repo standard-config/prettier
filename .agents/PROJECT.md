@@ -14,7 +14,7 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - If an [`env` shebang](#shell-language-selection) puts an option or assignment before the interpreter, the `sh` parser falls back to Bash unless the file name selects a dialect.
 - If Prettier moves a directive off its target on the second pass with `tsCommentWrap: 'none'`, [the same move can happen on the first pass with `tsCommentWrap: 'all'`](#formatting-stability).
 - In an HTML attribute value, [a converted directive](#embedded-code) can move from its own line onto the line of code below it.
-- JSON keeps its key order unless the file name selects the [JSON override](#json-sorting) and Prettier uses the `json` parser, or `package.json` uses its separate `json-stringify` sorter.
+- JSON keeps its key order with the [default plugin lists](#config-contract) unless the file name selects the [JSON override](#json-sorting) and Prettier uses the `json` parser, or `package.json` uses its separate `json-stringify` sorter.
 - Moving a `//` comment from a switch’s closing brace below a [`no default` marker](#default-case-comments) can end the switch’s `default-case` exemption in ESLint or Oxlint. Forming a final marker from neighboring text or removing an empty final `//` after a marker can make the switch exempt.
 - [Oxc output](#oxc-parser-parity) can differ from the built-in parser’s output when the built-in parser includes a neighboring comment in a node’s range.
 - [`oxc-ts` can split a declaration that `typescript` keeps together](#oxc-parser-parity) when `await` and `using x = foo();` occupy successive lines. The split occurs where `oxc-ts` accepts the input and parses `await` as an identifier, including at the top level of a `.ts` file. In module context, TypeScript reports a syntax error on the split output.
@@ -36,6 +36,30 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 
 ## Architecture
 
+### Config Contract
+
+In the [base config](../packages/prettier/src/base-config/index.ts), a top-level value is the default wherever Prettier or a plugin reads the option. A built-in override sets a value only for the files it matches.
+
+A value can move to the top level only if the override matches every file in which Prettier or a plugin can read the option. The [JSON sorters](#json-sorting) are the only plugins that read `jsonRecursiveSort`, `jsonSortOrder`, or `packageSortOrder`, and each runs only where its override enables it. YAML formatting also runs inside other files, so moving `yamlCollectionStyle: 'block'` to the top level would reformat YAML front matter in Markdown.
+
+`defineConfig` appends the caller’s `plugins` and `overrides` to the corresponding top-level arrays. It also appends the caller’s top-level `plugins` to every built-in override that sets `plugins`. Each list preserves the caller’s order and any duplicates. For every other top-level key, the caller’s value replaces the base value, even when both are arrays.
+
+At the top level, `null` and `undefined` both remove the base value for that key. Removing a formatting option or `plugins` leaves the built-in overrides intact. `plugins: null` leaves only the [option declarations](#override-plugin-lists) in the top-level plugin list. `overrides: null` removes all built-in overrides.
+
+Prettier applies the top-level options first, then each matching override in order. The last value for each option wins. The caller’s overrides follow the built-in ones, so a matching entry in `overrides` can change a file-specific setting.
+
+| Caller’s Top-Level Setting | Examples That Use It | Settings in Matching Overrides |
+| --- | --- | --- |
+| `htmlFragmentPrintWidth: 40` | `unmatched.txt` with `--parser markdown` | Markdown files keep `Infinity`. |
+| `htmlFragmentSingleAttributePerLine: false` | [`DOC.MD`](#file-name-overrides) | Markdown files keep `true`. |
+| `printWidth: 120` | TypeScript files | CSS and HTML files keep `100`. |
+| `proseWrap: 'always'` | YAML files and Markdown embedded in other files | Markdown and MDX files keep `'never'`. |
+| `yamlCollectionStyle: 'flow'` | Embedded YAML, such as front matter in Markdown | YAML files keep `'block'`. |
+
+`prettier-plugin-markdown-html` reads the two HTML fragment options only when `markdown` or `remark` parses the whole file. The caller’s top-level values apply only to Markdown files outside the override’s patterns. Prettier resolves both values for MDX files, but the `mdx` parser doesn’t use them.
+
+The JSON and `package.json` overrides each set `plugins`. For matching files, as elsewhere, the caller’s plugins take precedence over Standard Config’s plugins when both define the same parser, language, or option. A caller’s `json` parser can replace the [JSON sorter](#json-sorting), and a `json-stringify` parser can replace the `package.json` sorter. If a caller’s plugin redeclares an option, Prettier validates its value against the caller’s declaration.
+
 ### File Name Overrides
 
 The config uses [`getSupportedLanguagePatterns`](../packages/utilities/src/get-supported-language-patterns/index.ts) to build [language patterns](../packages/prettier/src/constants/index.ts) that mirror the file names and extensions Prettier lists. These patterns trigger formatting edits, so they follow Prettier’s case-sensitive override matching as the [**Case-insensitive patterns**](../AGENTS.md#plugins) rule requires. Prettier detects languages case-insensitively, so it can recognize a file even when a difference in case prevents an individual override pattern from matching.
@@ -44,7 +68,7 @@ For example, `tsconfig.json` gets its curated key order. `TSCONFIG.json` still m
 
 ### JSON Sorting
 
-The [base config](../packages/prettier/src/base-config/index.ts) enables `prettier-plugin-sort-json` for files matching the JSON override, which excludes `package.json` and the YAML patterns. Version 4.3.0 of the sorter registers only the `json` parser. With the default parser for each file, both `data.json` and `data.webmanifest` sort. Several other names match the override but keep their key order. Prettier uses `jsonc` for `data.jsonc` and `data.code-workspace`, and `json-stringify` for `composer.json`, `package-lock.json`, and `data.importmap`. A `.json5` file falls outside the override, as does JSON in a Markdown or MDX fence. Selecting the `json` parser for a file named `data.txt` also leaves its keys in written order.
+The [base config](../packages/prettier/src/base-config/index.ts) enables `prettier-plugin-sort-json` for files matching the JSON override, which excludes `package.json` and the YAML patterns. Version 4.3.0 of the sorter registers only the `json` parser. With the default parser for each file and no [caller plugins](#config-contract), both `data.json` and `data.webmanifest` sort. Several other names match the override but keep their key order. Prettier uses `jsonc` for `data.jsonc` and `data.code-workspace`, and `json-stringify` for `composer.json`, `package-lock.json`, and `data.importmap`. A `.json5` file falls outside the override, as does JSON in a Markdown or MDX fence. Selecting the `json` parser for a file named `data.txt` also leaves its keys in written order.
 
 The sorter orders object keys recursively, including keys in objects inside arrays. Array elements keep their order. The base config puts `$schema` first and defines curated key orders for named files. Whole-file formatting preserves [nodes marked with `prettier-ignore`](#comments-in-sorted-json).
 
@@ -64,9 +88,11 @@ Sorting can change a tool’s behavior wherever it assigns meaning to the order 
 
 ### Override Plugin Lists
 
-The JSON and `package.json` overrides deliberately omit the shell and TypeScript plugins. Prettier checks every option in effect for a file against its active plugins. That includes options from earlier matching overrides, such as the Markdown override’s `shUseTabs` setting.
+When a matching override sets `plugins`, Prettier replaces the entire list. The base config deliberately omits the shell and TypeScript plugins from the JSON and `package.json` overrides. Both overrides include the [caller’s top-level plugins](#config-contract). Files with a curated `jsonSortOrder`, such as `tsconfig.json`, inherit the JSON override’s list. `defineConfig` never appends top-level plugins to the caller’s own overrides.
 
-The global `plugins` list and any replacement list in an override, even an empty one, start with a plugin that declares every shipped plugin’s options. This lets Prettier recognize options such as `jsonSortOrder` when formatting a TypeScript file. Prettier uses the last declaration of each option, so active plugins take precedence. See [`transformConfig`](../packages/prettier/src/transform-config/index.ts).
+Prettier checks every option in effect for a file against its active plugins. That includes options from earlier matching overrides, such as the Markdown override’s `shUseTabs` setting.
+
+[`transformConfig`](../packages/prettier/src/transform-config/index.ts) prepends a plugin to every `plugins` list, even an empty one. It declares every shipped plugin’s options so Prettier recognizes options such as `jsonSortOrder` when formatting a TypeScript file. Prettier uses the last declaration of each plugin option, so active plugins take precedence over these fallback declarations.
 
 ### Oxc Parser Inference
 
