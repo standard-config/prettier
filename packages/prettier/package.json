@@ -35,7 +35,7 @@
 	},
 	"dependencies": {
 		"oxc-parser": "catalog:",
-		"prettier-plugin-json-jsonc": "~2.0.1",
+		"prettier-plugin-json-jsonc": "~2.0.2",
 		"prettier-plugin-markdown-html": "~2.0.1",
 		"prettier-plugin-pkg": "~0.22.1",
 		"prettier-plugin-sort-json": "catalog:",
