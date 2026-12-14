@@ -98,10 +98,16 @@ async function resolveOptions(
 
 function writeConfig(directory: string, options: object = {}): void {
 	const entry = new URL('../../prettier/src/index.ts', import.meta.url).href;
+
+	// `JSON.stringify(options)` would omit properties set to `undefined`.
+	const properties = Object.entries(options).map(
+		([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`
+	);
+
 	writeFileSync(
 		join(directory, 'prettier.config.mjs'),
 		`import { defineConfig } from ${JSON.stringify(entry)};
-export default defineConfig(${JSON.stringify(options)});
+export default defineConfig({ ${properties.join(', ')} });
 `
 	);
 }
@@ -699,7 +705,7 @@ test('keeps the built-in overrides without custom `plugins`', () => {
 	const expectedOverrides = transformConfig(BASE_CONFIG).overrides;
 
 	expect(defineConfig({}).overrides).toStrictEqual(expectedOverrides);
-	expect(defineConfig({ plugins: null as never }).overrides).toStrictEqual(
+	expect(defineConfig({ plugins: undefined }).overrides).toStrictEqual(
 		expectedOverrides
 	);
 	expect(defineConfig({ plugins: [] }).overrides).toStrictEqual(
@@ -728,11 +734,11 @@ test(
 );
 
 test(
-	'removes the top-level `printWidth` set to `null` but keeps the CSS override',
+	'removes `printWidth` when set to `undefined` and keeps the CSS override',
 	{ timeout: 30_000 },
 	async () => {
 		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
-		writeConfig(directory.path, { printWidth: null });
+		writeConfig(directory.path, { printWidth: undefined });
 
 		const [options, cssOptions] = await resolveOptions(
 			directory.path,
@@ -746,11 +752,11 @@ test(
 );
 
 test(
-	'removes the CSS and Markdown overrides when `overrides` is `null`',
+	'removes the CSS and Markdown overrides when `overrides` is `undefined`',
 	{ timeout: 30_000 },
 	async () => {
 		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
-		writeConfig(directory.path, { overrides: null });
+		writeConfig(directory.path, { overrides: undefined });
 
 		const [cssOptions, markdownOptions] = await resolveOptions(
 			directory.path,
@@ -764,11 +770,11 @@ test(
 );
 
 test(
-	'keeps the option declarations when `plugins` is `null`',
+	'keeps the option declarations when `plugins` is `undefined`',
 	{ timeout: 30_000 },
 	async () => {
 		using directory = mkdtempDisposableSync(join(tmpdir(), 'foo-'));
-		writeConfig(directory.path, { plugins: null });
+		writeConfig(directory.path, { plugins: undefined });
 		const path = join(directory.path, 'foo.ts');
 
 		const { stderr, stdout } = await runPrettier(

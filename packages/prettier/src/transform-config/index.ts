@@ -3,7 +3,10 @@ import type {
 	Config as PrettierConfig,
 	Options as PrettierOptions,
 } from 'prettier';
-import type { StandardConfig, StandardOptions } from '../types/index.d.ts';
+import type {
+	StandardConfigDefaults,
+	StandardOptions,
+} from '../types/index.d.ts';
 import prioritizeKeys from '@standard-config/utilities/prioritize-keys';
 import { fileURLToPath } from 'node:url';
 import * as pluginJSON from 'prettier-plugin-json-jsonc';
@@ -40,7 +43,7 @@ for (const { options } of PLUGINS.values()) {
  * Converts Standard Config to an exportable, Prettier-compatible format.
  */
 export default function transformConfig(
-	config: StandardConfig
+	config: StandardConfigDefaults
 ): PrettierConfig {
 	const { plugins = [], overrides } = config;
 

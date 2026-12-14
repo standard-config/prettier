@@ -44,7 +44,7 @@ A value can move to the top level only if the override matches every file in whi
 
 `defineConfig` appends the caller’s `plugins` and `overrides` to the corresponding top-level arrays. It also appends the caller’s top-level `plugins` to every built-in override that sets `plugins`. Each list preserves the caller’s order and any duplicates. For every other top-level key, the caller’s value replaces the base value, even when both are arrays.
 
-At the top level, `null` and `undefined` both remove the base value for that key. Removing a formatting option or `plugins` leaves the built-in overrides intact. `plugins: null` leaves only the [option declarations](#override-plugin-lists) in the top-level plugin list. `overrides: null` removes all built-in overrides.
+At the top level, `undefined` removes the base value for that key. `defineConfig` rejects `null` with a `TypeError`. Removing a formatting option or `plugins` leaves the built-in overrides intact. `plugins: undefined` leaves only the [option declarations](#override-plugin-lists) in the top-level plugin list. `overrides: undefined` removes all built-in overrides.
 
 Prettier applies the top-level options first, then each matching override in order. The last value for each option wins. The caller’s overrides follow the built-in ones, so a matching entry in `overrides` can change a file-specific setting.
 

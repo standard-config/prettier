@@ -12,6 +12,27 @@ test('returns a Prettier config', () => {
 	expectTypeOf(defineConfig).returns.toEqualTypeOf<PrettierConfig>();
 });
 
+test('removes top-level defaults set to `undefined`', () => {
+	const config = defineConfig({
+		overrides: undefined,
+		plugins: undefined,
+		printWidth: undefined,
+	});
+
+	expect(config).not.toHaveProperty('overrides');
+	expect(config).not.toHaveProperty('printWidth');
+	expect(config.plugins).toHaveLength(1);
+	expect(config.plugins?.[0]).toHaveProperty('options.tsCommentWrap');
+});
+
+test('rejects `null` for top-level options', () => {
+	expect(() =>
+		defineConfig({ printWidth: null as never })
+	).toThrowErrorMatchingInlineSnapshot(
+		`[TypeError: [standard-config] Use \`undefined\` instead of \`null\` to unset \`printWidth\`]`
+	);
+});
+
 test('merges custom config with the base config', () => {
 	const config = {
 		singleQuote: false,

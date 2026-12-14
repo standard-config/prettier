@@ -1,9 +1,12 @@
-import type { StandardConfig } from '../types/index.d.ts';
+import type {
+	StandardConfig,
+	StandardConfigDefaults,
+} from '../types/index.d.ts';
 import { expect, expectTypeOf, test } from 'vite-plus/test';
 import mergeConfig from './index.ts';
 
 test('returns Standard Config', () => {
-	expectTypeOf(mergeConfig).returns.toEqualTypeOf<StandardConfig>();
+	expectTypeOf(mergeConfig).returns.toEqualTypeOf<StandardConfigDefaults>();
 });
 
 test('merges two empty configs', () => {
@@ -225,7 +228,6 @@ test('keeps base override `plugins` without custom `plugins`', () => {
 		],
 	};
 
-	const resultWithNull = mergeConfig(baseConfig, { plugins: null as never });
 	const resultWithUndefined = mergeConfig(baseConfig, { plugins: undefined });
 	const resultWithEmptyList = mergeConfig(baseConfig, { plugins: [] });
 
@@ -238,32 +240,8 @@ test('keeps base override `plugins` without custom `plugins`', () => {
 		},
 	];
 
-	expect(resultWithNull.overrides).toStrictEqual(expectedOverrides);
 	expect(resultWithUndefined.overrides).toStrictEqual(expectedOverrides);
 	expect(resultWithEmptyList.overrides).toStrictEqual(expectedOverrides);
-});
-
-test('removes `overrides` when the custom config sets them to `null`', () => {
-	const result = mergeConfig(
-		{
-			overrides: [
-				{
-					files: ['*.json'],
-					options: {
-						plugins: ['foo'],
-					},
-				},
-			],
-		},
-		{
-			plugins: ['bar'],
-			overrides: null as never,
-		}
-	);
-
-	expect(result).toStrictEqual({
-		plugins: ['bar'],
-	});
 });
 
 test('removes `plugins` when the custom config sets them to `undefined`', () => {
@@ -465,7 +443,7 @@ test('doesn’t mutate any of the input configs', () => {
 				},
 			},
 		],
-	} as const satisfies StandardConfig;
+	} as const satisfies StandardConfigDefaults;
 
 	const customConfig = {
 		plugins: ['bar', 'baz'],

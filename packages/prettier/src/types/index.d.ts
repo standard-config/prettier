@@ -104,16 +104,13 @@ type StandardConfigOverride = {
 	options: StandardOptions;
 };
 
-export type StandardConfig = {
+export type StandardConfigDefaults = StandardOptions & {
 	/**
-	 * Change settings for matching files. Prettier applies your overrides after
-	 * the top-level defaults and Standard Config’s file-specific settings.
-	 * Setting `plugins` in an override replaces both Standard Config’s plugins
-	 * and your top-level `plugins` for those files.
-	 *
-	 * Use an override to change `htmlFragmentPrintWidth` and
-	 * `htmlFragmentSingleAttributePerLine` for Markdown files, `proseWrap` for
-	 * Markdown and MDX files, or `yamlCollectionStyle` for YAML files.
+	 * Change settings for matching files.
 	 */
 	overrides?: StandardConfigOverride[];
-} & StandardOptions;
+};
+
+export type StandardConfig = {
+	[K in keyof StandardConfigDefaults]: StandardConfigDefaults[K] | undefined;
+};

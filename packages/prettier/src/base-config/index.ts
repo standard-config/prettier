@@ -1,4 +1,4 @@
-import type { StandardConfig } from '../types/index.d.ts';
+import type { StandardConfigDefaults } from '../types/index.d.ts';
 import createGlobSet from '@standard-config/utilities/create-glob-set';
 import {
 	GLOB_SET_CSS,
@@ -12,7 +12,7 @@ import {
 /**
  * This config sets the default options, plugins, and file-specific overrides.
  */
-const BASE_CONFIG: StandardConfig = {
+const BASE_CONFIG: StandardConfigDefaults = {
 	plugins: [
 		'prettier-plugin-json-jsonc',
 		'prettier-plugin-markdown-html',

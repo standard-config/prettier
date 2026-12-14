@@ -1,5 +1,5 @@
 import type { Plugin, Config as PrettierConfig } from 'prettier';
-import type { StandardConfig } from '../types/index.d.ts';
+import type { StandardConfigDefaults } from '../types/index.d.ts';
 import prioritizeKeys from '@standard-config/utilities/prioritize-keys';
 import * as pluginShell from 'prettier-plugin-shell';
 import { expect, expectTypeOf, test } from 'vite-plus/test';
@@ -41,7 +41,7 @@ test('doesn’t mutate the input config', () => {
 				},
 			},
 		],
-	} as const satisfies StandardConfig;
+	} as const satisfies StandardConfigDefaults;
 
 	const input = structuredClone(config);
 	const result = transformConfig(config);
@@ -88,7 +88,7 @@ test('resolves `jsonSortOrder` to a Prettier-compatible format', () => {
 				},
 			},
 		],
-	} as const satisfies StandardConfig;
+	} as const satisfies StandardConfigDefaults;
 
 	const result = transformConfig(config);
 
@@ -133,7 +133,7 @@ test('resolves `plugins` to a Prettier-compatible format', () => {
 				},
 			},
 		],
-	} as const satisfies StandardConfig;
+	} as const satisfies StandardConfigDefaults;
 
 	expect(transformConfig(config)).toStrictEqual({
 		plugins: [
@@ -194,7 +194,7 @@ test('prepends only option definitions in overrides that set `plugins`', () => {
 				},
 			},
 		],
-	} as const satisfies StandardConfig;
+	} as const satisfies StandardConfigDefaults;
 
 	expect(transformConfig(config)).toStrictEqual({
 		plugins: [OPTIONS_PLUGIN, 'prettier-plugin-foo'],
@@ -238,7 +238,7 @@ test('normalizes `jsonSortOrder` arrays on config and overrides', () => {
 				},
 			},
 		],
-	} as const satisfies StandardConfig;
+	} as const satisfies StandardConfigDefaults;
 
 	expect(transformConfig(config)).toStrictEqual({
 		jsonSortOrder: prioritizeKeys('name', 'version'),

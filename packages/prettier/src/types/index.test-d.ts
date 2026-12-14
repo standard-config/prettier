@@ -1,3 +1,4 @@
+import type defineConfig from '../define-config/index.ts';
 import type { StandardConfig, StandardOptions } from './index.d.ts';
 import { expectTypeOf, test } from 'vite-plus/test';
 
@@ -26,4 +27,19 @@ test('exposes valid types', () => {
 	expectTypeOf<StandardOptions>()
 		.toHaveProperty('tsCommentWrap')
 		.toEqualTypeOf<'all' | 'full-line' | 'none' | undefined>();
+});
+
+test('accepts `undefined` and rejects `null` for top-level options', () => {
+	type Input = NonNullable<Parameters<typeof defineConfig>[0]>;
+
+	expectTypeOf<Input>().toEqualTypeOf<StandardConfig>();
+	expectTypeOf<Input['printWidth']>().toEqualTypeOf<number | undefined>();
+	expectTypeOf<Input['tsCommentWrap']>().toEqualTypeOf<
+		'all' | 'full-line' | 'none' | undefined
+	>();
+	expectTypeOf<null>().not.toExtend<Input['plugins']>();
+	expectTypeOf<null>().not.toExtend<Input['overrides']>();
+	expectTypeOf<
+		NonNullable<Input['overrides']>[number]['options']['printWidth']
+	>().toEqualTypeOf<number | undefined>();
 });

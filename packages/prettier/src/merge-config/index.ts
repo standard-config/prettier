@@ -1,4 +1,7 @@
-import type { StandardConfig } from '../types/index.d.ts';
+import type {
+	StandardConfig,
+	StandardConfigDefaults,
+} from '../types/index.d.ts';
 import clone from '@standard-config/utilities/clone';
 
 /**
@@ -10,13 +13,13 @@ const APPENDED_KEYS = new Set(['overrides', 'plugins']);
  * Appends custom `overrides` to the built-in overrides and top-level `plugins`
  * to each built-in plugin list, including those for JSON and `package.json`.
  *
- * Other top-level values, including arrays, replace the defaults. Passing
- * `null` or `undefined` for a top-level key removes it.
+ * Other top-level values, including arrays, replace the defaults. Set a
+ * top-level option to `undefined` to remove it.
  */
 export default function mergeConfig(
-	baseConfig: StandardConfig,
+	baseConfig: StandardConfigDefaults,
 	extensionConfig: StandardConfig
-): StandardConfig {
+): StandardConfigDefaults {
 	if (!(isObject(baseConfig) && isObject(extensionConfig))) {
 		throw new TypeError(
 			'[standard-config] Expected the config to be an object'
@@ -39,7 +42,13 @@ export default function mergeConfig(
 	}
 
 	for (const [key, value] of Object.entries(extensionConfig)) {
-		if (value === undefined || value === null) {
+		if (value === null) {
+			throw new TypeError(
+				`[standard-config] Use \`undefined\` instead of \`null\` to unset \`${key}\``
+			);
+		}
+
+		if (value === undefined) {
 			/* oxlint-disable-next-line typescript/no-dynamic-delete */
 			delete result[key];
 			continue;
