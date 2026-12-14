@@ -12,9 +12,11 @@ import {
 import wrapComments from '../wrap-comments/index.ts';
 
 /**
- * Wraps a base parser and gives a compatible prior parser precedence. It
- * reflows comments and separates the shebang after earlier preprocessing. For
- * invalid input, it preserves the syntax error from the prior or base parser.
+ * Delegates `preprocess` and `parse` independently to compatible prior parsers.
+ * Prettier checks pragmas with the selected parser.
+ *
+ * Reflows comments and separates the shebang after any earlier preprocessing.
+ * For invalid input, the wrapper preserves the parser’s original syntax error.
  */
 export default function wrapParser(
 	name: ParserName,

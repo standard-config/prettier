@@ -203,9 +203,8 @@ async function findPriorParser(
 		const origin = Reflect.get(parser, PARSER_ORIGIN) as
 			ParserOrigin | undefined;
 
-		// When this plugin’s hook first runs, skip the selected wrapper copy
-		// because it is already running, even if it was loaded lazily. This
-		// assumes the plugin list still matches the one Prettier used.
+		// If the last matching parser is a copy, assume it’s the wrapper
+		// Prettier selected and skip it to avoid running its hook twice.
 		if (
 			(isSelectedParser && origin !== undefined) ||
 			parserHook === currentParser[hook] ||
@@ -260,39 +259,25 @@ async function findPriorParser(
 }
 
 /**
- * Shares a cached parser promise across hook lookups at the same plugin index.
+ * Reuses the same parser for `preprocess` and `parse` at each plugin index.
  */
 async function resolveParser(
 	state: ResolverState,
 	index: number,
-	parserOrInitializer: PluginWithParsers['parsers'][string]
+	registration: PluginWithParsers['parsers'][string]
 ): Promise<Parser> {
-	const cachedParser = state.parserByPluginIndex.get(index);
+	let parser = state.parserByPluginIndex.get(index);
 
-	if (cachedParser) {
-		const resolvedParser = await cachedParser;
-		return resolvedParser;
+	if (!parser) {
+		parser =
+			typeof registration === 'function'
+				? Promise.try(registration)
+				: Promise.resolve(registration);
+		state.parserByPluginIndex.set(index, parser);
 	}
 
-	const parser = initializeParser(parserOrInitializer);
-	state.parserByPluginIndex.set(index, parser);
-
-	const resolvedParser = await parser;
-	return resolvedParser;
-}
-
-/**
- * Returns a direct parser or initializes a lazy parser.
- */
-async function initializeParser(
-	parserOrInitializer: PluginWithParsers['parsers'][string]
-): Promise<Parser> {
-	if (typeof parserOrInitializer === 'function') {
-		const parser = await parserOrInitializer();
-		return parser;
-	}
-
-	return parserOrInitializer;
+	const resolved = await parser;
+	return resolved;
 }
 
 /**
