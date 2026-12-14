@@ -72,8 +72,7 @@ export default function createCommentSyntax(): CommentSyntax {
 			hasReactRefreshReset(line) ||
 			hasSameLineLintDirective(line) ||
 			hasTypeScriptLineSuppression(line),
-		// Bundlers keep `//!` comments and those that mention `@license` or
-		// `@preserve` as legal comments.
+		// Keep legal comments intact so bundlers recognize them.
 		isBlockKept: (line) =>
 			line.startsWith('//!') || /@(?:license|preserve)\b/i.test(line),
 		// ESLint ignores its configuration comments in `//` comments, so a line
