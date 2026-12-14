@@ -11,7 +11,7 @@ type Context = {
 	textWithoutComments?: string;
 };
 
-// Prettier’s built-in parsers set `__contentEnd` on these node types.
+// Prettier’s built-in parsers can set `__contentEnd` on these node types.
 const CONTENT_END_TYPES = new Set([
 	'AccessorProperty',
 	'DoWhileStatement',
@@ -25,6 +25,15 @@ const CONTENT_END_TYPES = new Set([
 	'TSAbstractAccessorProperty',
 	'TSAbstractPropertyDefinition',
 	'ThrowStatement',
+]);
+
+// For these exports, Prettier’s `locEnd` returns the node’s original end.
+const EXPORTED_DECLARATIONS_WITHOUT_CONTENT_END = new Set([
+	'ClassDeclaration',
+	'FunctionDeclaration',
+	'TSEnumDeclaration',
+	'TSInterfaceDeclaration',
+	'TSModuleDeclaration',
 ]);
 
 const OPTIONAL_CHAIN_VISITOR_KEYS: Record<string, ReadonlyArray<string>> = {
@@ -266,12 +275,17 @@ function normalizeOptionalChain(node: OxcNode): boolean {
 }
 
 /**
- * Records the end of the last token before a node’s trailing semicolon, or the
- * node’s end when it has none.
+ * Sets the end offset for Prettier’s `locEnd`. This affects comment placement
+ * and lets Prettier apply `semi` even under `prettier-ignore`.
  */
 function setContentEnd(node: OxcNode, context: Context): void {
-	// With `semi: true`, this field tells Prettier to add the missing semicolon
-	// to a statement kept by `prettier-ignore`.
+	if (
+		isNode(node.declaration) &&
+		EXPORTED_DECLARATIONS_WITHOUT_CONTENT_END.has(node.declaration.type)
+	) {
+		return;
+	}
+
 	if (context.text[node.end - 1] !== ';') {
 		node.__contentEnd = node.end;
 

@@ -419,6 +419,28 @@ test('records where statement content ends, with or without a semicolon', () => 
 	expect((classBody.body as OxcNode[])[0]!.__contentEnd).toBe(45);
 });
 
+test('omits `__contentEnd` when Prettier uses the full export range', () => {
+	const [classExport] = getStatements(
+		normalize('export default class Foo {}')
+	);
+	const [enumExport] = getStatements(normalize('export enum Foo {}', 'ts'));
+	const [functionExport] = getStatements(
+		normalize('export function foo() {}')
+	);
+	const [interfaceExport] = getStatements(
+		normalize('export interface Foo {}', 'ts')
+	);
+	const [moduleExport] = getStatements(
+		normalize('export declare module "foo";', 'ts')
+	);
+
+	expect(classExport).not.toHaveProperty('__contentEnd');
+	expect(enumExport).not.toHaveProperty('__contentEnd');
+	expect(functionExport).not.toHaveProperty('__contentEnd');
+	expect(interfaceExport).not.toHaveProperty('__contentEnd');
+	expect(moduleExport).not.toHaveProperty('__contentEnd');
+});
+
 test('rejects attributes on ambient module declarations', () => {
 	expect(() =>
 		normalize("declare module 'foo' with { type: 'json' } {}", 'ts')
