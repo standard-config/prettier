@@ -1,4 +1,11 @@
-import type { Options, Parser, ParserOptions, Plugin } from 'prettier';
+import type {
+	Options,
+	Parser,
+	ParserOptions,
+	Plugin,
+	SupportLanguage,
+	SupportOption,
+} from 'prettier';
 import type { PluginOptions } from './index.ts';
 import { format, formatWithCursor } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
@@ -240,9 +247,18 @@ async function getMDXNodeTypes(text: string): Promise<string[]> {
 
 test('exposes correct public API', () => {
 	expectTypeOf(pluginTypeScript).toExtend<Plugin>();
+	expectTypeOf(pluginTypeScript.languages).toExtend<SupportLanguage[]>();
+	expectTypeOf(
+		pluginTypeScript.options.tsCommentWrap
+	).toExtend<SupportOption>();
+	expectTypeOf(pluginTypeScript.parsers.babel).toExtend<Parser>();
+	expectTypeOf(pluginTypeScript.parsers.oxc).toExtend<Parser>();
+	expectTypeOf(pluginTypeScript.parsers['oxc-ts']).toExtend<Parser>();
+	expectTypeOf(pluginTypeScript.parsers.typescript).toExtend<Parser>();
 
 	expect(pluginTypeScript).toHaveProperty('languages');
 	expect(pluginTypeScript).toHaveProperty('options');
+	expect(pluginTypeScript.options).toHaveProperty('tsCommentWrap');
 	expect(pluginTypeScript).toHaveProperty('parsers');
 
 	expect(pluginTypeScript.parsers).toHaveProperty('babel');
@@ -9327,8 +9343,7 @@ test('supports `tsCommentWrap`', async () => {
 });
 
 test('formats output from other plugins’ parser hooks', async () => {
-	const { astFormat, locEnd, locStart } =
-		pluginTypeScript.parsers!['oxc-ts']!;
+	const { astFormat, locEnd, locStart } = pluginTypeScript.parsers['oxc-ts'];
 	const testPlugin: Plugin = {
 		parsers: {
 			'oxc-ts': {

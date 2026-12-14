@@ -1,4 +1,12 @@
-import type { Options, ParserOptions, Plugin } from 'prettier';
+import type {
+	Options,
+	Parser,
+	ParserOptions,
+	Plugin,
+	Printer,
+	SupportLanguage,
+	SupportOption,
+} from 'prettier';
 import type { PluginOptions } from './index.ts';
 import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -74,6 +82,15 @@ const TORQUE_SCRIPT_OUTPUT = TORQUE_SCRIPT.replace(
 
 test('exposes correct public API', () => {
 	expectTypeOf(pluginShell).toExtend<Plugin>();
+	expectTypeOf(pluginShell.languages).toExtend<SupportLanguage[]>();
+	expectTypeOf(
+		(key: keyof PluginOptions) => pluginShell.options[key]
+	).returns.toExtend<SupportOption>();
+	expectTypeOf(pluginShell.parsers.bats).toExtend<Parser>();
+	expectTypeOf(pluginShell.parsers.mksh).toExtend<Parser>();
+	expectTypeOf(pluginShell.parsers.sh).toExtend<Parser>();
+	expectTypeOf(pluginShell.parsers.zsh).toExtend<Parser>();
+	expectTypeOf(pluginShell.printers.sh).toExtend<Printer>();
 
 	expect(pluginShell).toHaveProperty('languages');
 	expect(pluginShell.languages).toMatchInlineSnapshot(`
@@ -2900,7 +2917,7 @@ test.each([
 });
 
 test('locates syntax tree nodes', async () => {
-	const parser = pluginShell.parsers!.sh!;
+	const parser = pluginShell.parsers.sh;
 
 	const ast = await parser.parse('foo\nbar\n', {
 		filepath: 'foo.sh',

@@ -1,4 +1,4 @@
-import type { Plugin } from 'prettier';
+import type { Plugin, SupportLanguage } from 'prettier';
 import type { ParserName, PluginOptions } from './types/index.d.ts';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginEstree from 'prettier/plugins/estree';
@@ -17,7 +17,7 @@ const OXC_PARSER_NAMES: Partial<Record<string, ParserName>> = {
  * Selects Oxc for Prettier’s built-in JavaScript and TypeScript languages. The
  * `estree` declarations omit the `languages` export.
  */
-export const languages: Plugin['languages'] = (
+export const languages: SupportLanguage[] = (
 	pluginEstree as Plugin
 ).languages!.flatMap((language) => {
 	const parserName = OXC_PARSER_NAMES[language.name];
@@ -25,7 +25,7 @@ export const languages: Plugin['languages'] = (
 	return parserName ? [{ ...language, parsers: [parserName] }] : [];
 });
 
-export const options: Plugin['options'] = {
+export const options = {
 	tsCommentWrap: {
 		category: 'JavaScript',
 		description: 'Wrap comments to the preferred line length.',
@@ -47,13 +47,13 @@ export const options: Plugin['options'] = {
 			},
 		],
 	},
-};
+} satisfies NonNullable<Plugin['options']>;
 
-export const parsers: Plugin['parsers'] = {
+export const parsers = {
 	'babel': wrapParser('babel', babelParsers.babel),
 	'oxc': wrapParser('oxc', createOxcParser('js')),
 	'oxc-ts': wrapParser('oxc-ts', createOxcParser('ts')),
 	'typescript': wrapParser('typescript', typescriptParsers.typescript),
-};
+} satisfies NonNullable<Plugin['parsers']>;
 
 export type { PluginOptions };

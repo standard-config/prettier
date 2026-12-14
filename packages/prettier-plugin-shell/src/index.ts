@@ -1,4 +1,10 @@
-import type { Parser, ParserOptions, Plugin, Printer } from 'prettier';
+import type {
+	Parser,
+	ParserOptions,
+	Plugin,
+	Printer,
+	SupportLanguage,
+} from 'prettier';
 import type { File } from 'sh-syntax';
 import type { PluginOptions } from './types/index.d.ts';
 import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
@@ -108,7 +114,7 @@ async function printShell(
 
 // Shell file names, extensions, and interpreters are curated for `sh-syntax`.
 // Fence aliases include tool names such as `abuild` and `husky`.
-export const languages: Plugin['languages'] = [
+export const languages: SupportLanguage[] = [
 	{
 		name: 'Shell',
 		aliases: [
@@ -205,7 +211,7 @@ export const languages: Plugin['languages'] = [
 	},
 ];
 
-export const options: Plugin['options'] = {
+export const options = {
 	shCommentWrap: {
 		category: 'Shell',
 		description: 'Wrap comments to the preferred line length.',
@@ -238,7 +244,7 @@ export const options: Plugin['options'] = {
 		type: 'boolean',
 		default: false,
 	},
-};
+} satisfies NonNullable<Plugin['options']>;
 
 const SHELL_PARSER = {
 	astFormat: 'sh',
@@ -274,18 +280,18 @@ const SHELL_PARSER = {
 } satisfies Parser<File>;
 
 // Register each parser name here so Prettier uses this plugin’s shell printer.
-export const parsers: Plugin['parsers'] = {
+export const parsers = {
 	bats: SHELL_PARSER,
 	mksh: SHELL_PARSER,
 	sh: SHELL_PARSER,
 	zsh: SHELL_PARSER,
-};
+} satisfies NonNullable<Plugin['parsers']>;
 
-export const printers: Plugin['printers'] = {
+export const printers = {
 	sh: {
 		// Prettier awaits the root print.
 		print: printShell as unknown as Printer<File>['print'],
 	},
-};
+} satisfies NonNullable<Plugin['printers']>;
 
 export type { PluginOptions };

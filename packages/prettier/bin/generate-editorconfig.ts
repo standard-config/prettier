@@ -5,7 +5,7 @@ import type {
 import createGlobSet from '@standard-config/utilities/create-glob-set';
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
-import * as pluginShell from 'prettier-plugin-shell';
+import { options as shellOptions } from 'prettier-plugin-shell';
 import BASE_CONFIG from '../src/base-config/index.ts';
 import {
 	GLOB_SET_MARKDOWN,
@@ -16,7 +16,6 @@ import {
 } from '../src/constants/index.ts';
 
 const { shTabWidth, shUseTabs, tabWidth, useTabs } = BASE_CONFIG;
-const shellOptions = pluginShell.options!;
 
 /**
  * The `[*]` section mirrors Prettier’s global indentation options.
@@ -35,9 +34,9 @@ const defaults: EditorConfigProperties = {
  * The shell plugin indents every file it formats with its own options.
  */
 const shellIndentation: EditorConfigProperties = {
-	indent_size: Number(shTabWidth ?? shellOptions.shTabWidth!.default),
+	indent_size: shTabWidth ?? shellOptions.shTabWidth.default,
 	indent_style:
-		(shUseTabs ?? shellOptions.shUseTabs!.default) ? 'tab' : 'space',
+		(shUseTabs ?? shellOptions.shUseTabs.default) ? 'tab' : 'space',
 };
 
 /**

@@ -1,7 +1,6 @@
 import type { Parser, ParserOptions, Plugin } from 'prettier';
 import type {
 	ParserDelegation,
-	ParserName,
 	ResolvedPriorParser,
 } from '../types/index.d.ts';
 import { format, formatWithCursor } from 'prettier';
@@ -24,19 +23,6 @@ const JAVASCRIPT_PARSER_NAMES = [
 
 const TEST_JAVASCRIPT = 'foo(  bar  )\n';
 
-function getDirectParser(
-	plugin: typeof pluginTypeScript,
-	parserName: ParserName
-): Parser {
-	const parser = plugin.parsers?.[parserName];
-
-	if (!parser || typeof parser === 'function') {
-		throw new TypeError(`Expected a direct \`${parserName}\` parser`);
-	}
-
-	return parser;
-}
-
 function createBabelWrapperPlugin(parser: Parser): Plugin {
 	return {
 		parsers: { babel: parser },
@@ -51,7 +37,7 @@ function createLocationFunctions(): Pick<Parser, 'locEnd' | 'locStart'> {
 }
 
 function createRejectionFixture() {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 	const delegationKey = Symbol.for(
 		'prettier-plugin-typescript.parser-delegation'
 	);
@@ -147,7 +133,7 @@ test('returns `undefined` without a prior parser', async () => {
 	const resolvePriorParser = createPriorParserResolver(
 		'babel',
 		babelParsers.babel.astFormat,
-		getDirectParser(pluginTypeScript, 'babel')
+		pluginTypeScript.parsers.babel
 	);
 
 	const options = {
@@ -164,7 +150,7 @@ test('returns `undefined` without a prior parser', async () => {
 });
 
 test('doesn’t resolve canonical parsers for aliased exports', async () => {
-	const currentParser = getDirectParser(pluginTypeScript, 'typescript');
+	const currentParser = pluginTypeScript.parsers.typescript;
 	const initializeCanonicalParser = vi.fn(async (): Promise<Parser> => {
 		await Promise.resolve();
 		return typescriptParsers.typescript;
@@ -195,7 +181,7 @@ test('doesn’t resolve canonical parsers for aliased exports', async () => {
 });
 
 test('preserves the selected parser name between hooks', async () => {
-	const currentParser = getDirectParser(pluginTypeScript, 'babel');
+	const currentParser = pluginTypeScript.parsers.babel;
 	const priorParser: Parser = {
 		...babelParsers.babel,
 		preprocess: (text) => text,
@@ -226,7 +212,7 @@ test('preserves the selected parser name between hooks', async () => {
 });
 
 test('sets and restores prior parser location functions', async () => {
-	const currentParser = getDirectParser(pluginTypeScript, 'babel');
+	const currentParser = pluginTypeScript.parsers.babel;
 	const { locEnd, locStart } = createLocationFunctions();
 
 	const priorParser: Parser = {
@@ -266,7 +252,7 @@ test('sets and restores prior parser location functions', async () => {
 });
 
 test('doesn’t treat delegated options as entry changes for another hook', async () => {
-	const currentParser = getDirectParser(pluginTypeScript, 'babel');
+	const currentParser = pluginTypeScript.parsers.babel;
 	const priorParser: Parser = {
 		...babelParsers.babel,
 		locEnd: (node) => babelParsers.babel.locEnd(node),
@@ -359,7 +345,7 @@ test('returns the active delegation only for its hook and parser', async () => {
 test.each(['parse', 'preprocess'] as const)(
 	'retains prior parser locations only after `%s` succeeds',
 	async (hook) => {
-		const currentParser = getDirectParser(pluginTypeScript, 'babel');
+		const currentParser = pluginTypeScript.parsers.babel;
 		const { locEnd, locStart } = createLocationFunctions();
 
 		const priorParser: Parser = { ...babelParsers.babel, locEnd, locStart };
@@ -416,7 +402,7 @@ test.each(['parse', 'preprocess'] as const)(
 test.each(['parse', 'preprocess'] as const)(
 	'restores prior parser options when `%s` rejects',
 	async (hook) => {
-		const currentParser = getDirectParser(pluginTypeScript, 'babel');
+		const currentParser = pluginTypeScript.parsers.babel;
 		const { locEnd, locStart } = createLocationFunctions();
 
 		const priorParser: Parser = { ...babelParsers.babel, locEnd, locStart };
@@ -471,7 +457,7 @@ test.each(['parse', 'preprocess'] as const)(
 test.each(['parse', 'preprocess'] as const)(
 	'preserves hook-written lifecycle changes when `%s` rejects',
 	async (hook) => {
-		const currentParser = getDirectParser(pluginTypeScript, 'babel');
+		const currentParser = pluginTypeScript.parsers.babel;
 		const { locEnd, locStart } = createLocationFunctions();
 
 		const replacementPlugins: ParserOptions['plugins'] = [];
@@ -522,7 +508,7 @@ test.each(['parse', 'preprocess'] as const)(
 );
 
 test('distinguishes adopted entry locations from explicit resets', async () => {
-	const currentParser = getDirectParser(pluginTypeScript, 'babel');
+	const currentParser = pluginTypeScript.parsers.babel;
 	const { locEnd, locStart } = createLocationFunctions();
 
 	const priorPlugin: Plugin = {
@@ -591,7 +577,7 @@ test('distinguishes adopted entry locations from explicit resets', async () => {
 test.each(['parse', 'preprocess'] as const)(
 	'tracks entry option resets after `%s` rejects',
 	async (hook) => {
-		const currentParser = getDirectParser(pluginTypeScript, 'babel');
+		const currentParser = pluginTypeScript.parsers.babel;
 		const { locEnd, locStart } = createLocationFunctions();
 
 		const priorPlugin: Plugin = {
@@ -729,7 +715,7 @@ test('respects `cursorOffset` with prior parser locations', async () => {
 });
 
 test('preserves plugin lists reassigned by prior parsers', async () => {
-	const currentParser = getDirectParser(pluginTypeScript, 'babel');
+	const currentParser = pluginTypeScript.parsers.babel;
 	const reassignedPlugins: ParserOptions['plugins'] = [];
 
 	const options = {
@@ -765,8 +751,8 @@ test.each(JAVASCRIPT_PARSER_NAMES)(
 		vi.resetModules();
 
 		const secondPlugin = await import('../index.ts');
-		const firstParser = getDirectParser(firstPlugin, parserName);
-		const secondParser = getDirectParser(secondPlugin, parserName);
+		const firstParser = firstPlugin.parsers[parserName];
+		const secondParser = secondPlugin.parsers[parserName];
 
 		expect(firstParser.parse).not.toBe(secondParser.parse);
 
@@ -905,7 +891,7 @@ test.each([
 ] as const)(
 	'runs lazy copied hooks once when placed %s with the `%s` parser',
 	async (placement, parserName) => {
-		const parser = getDirectParser(pluginTypeScript, parserName);
+		const parser = pluginTypeScript.parsers[parserName];
 		const parse = vi.fn(function (
 			this: Parser,
 			text: string,
@@ -1012,7 +998,7 @@ test.each([
 ] as const)(
 	'runs %s after plugin list replacement with the `%s` parser',
 	async (_, parserName, hook, preserveReceiver) => {
-		const parser = getDirectParser(pluginTypeScript, parserName);
+		const parser = pluginTypeScript.parsers[parserName];
 		const priorHook = vi.fn((text: string, options: ParserOptions) =>
 			parser[hook]!(text.replace('(', '(baz, '), options)
 		);
@@ -1242,7 +1228,7 @@ test('preserves reassigned plugins without omitted plugins', async () => {
 });
 
 test('omits resolved lazy plugin copies from prior parser options', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 
 	let observedPlugins: ParserOptions['plugins'] | undefined;
 
@@ -1333,7 +1319,7 @@ test('passes the compatibility options argument to prior parsers', async () => {
 });
 
 test('matches its own output after wrappers that copy the current parser hooks', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 	const wrapperPlugin = createBabelWrapperPlugin({ ...parser });
 
 	const expectedOutput = await format(TEST_JAVASCRIPT, {
@@ -1350,7 +1336,7 @@ test('matches its own output after wrappers that copy the current parser hooks',
 });
 
 test('continues to prior parsers through copied wrappers', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 
 	const priorPlugin: Plugin = {
 		parsers: {
@@ -1377,7 +1363,7 @@ test('continues to prior parsers through copied wrappers', async () => {
 });
 
 test('avoids recursion through wrappers that inherit from the current parser', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 	let parseCallCount = 0;
 
 	const wrapperParser = {
@@ -1411,7 +1397,7 @@ test('avoids recursion through wrappers that inherit from the current parser', a
 });
 
 test('matches the wrapper’s output when it reuses the current `parse` function', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 	const wrapperPlugin = createBabelWrapperPlugin({
 		...parser,
 		preprocess: () => 'foo(  baz  )\n',
@@ -1431,7 +1417,7 @@ test('matches the wrapper’s output when it reuses the current `parse` function
 });
 
 test('rejects incompatible wrappers before skipping shared hooks', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 
 	const wrapperPlugin = createBabelWrapperPlugin({
 		...parser,
@@ -1450,7 +1436,7 @@ test('rejects incompatible wrappers before skipping shared hooks', async () => {
 });
 
 test('avoids recursion through wrappers that copy `preprocess`', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 	const wrapperPlugin = createBabelWrapperPlugin({
 		...parser,
 		parse: (text, options) => babelParsers.babel.parse(text, options),
@@ -1472,7 +1458,7 @@ test('avoids recursion through wrappers that copy `preprocess`', async () => {
 test.each(['after this plugin', 'alone', 'before this plugin'] as const)(
 	'uses location fields of a copied wrapper placed %s only when it’s selected',
 	async (placement) => {
-		const parser = getDirectParser(pluginTypeScript, 'babel');
+		const parser = pluginTypeScript.parsers.babel;
 
 		const locEnd = vi.fn(babelParsers.babel.locEnd);
 		const locStart = vi.fn(babelParsers.babel.locStart);
@@ -1543,7 +1529,7 @@ test.each([
 ] as const)(
 	'preserves wrapper location overrides from %s when placed %s',
 	async (source, placement) => {
-		const parser = getDirectParser(pluginTypeScript, 'babel');
+		const parser = pluginTypeScript.parsers.babel;
 		const { locEnd, locStart } = createLocationFunctions();
 
 		let observedLocEnd: Parser['locEnd'] | undefined;
@@ -1616,7 +1602,7 @@ test.each([
 ] as const)(
 	'passes location overrides from `%s` wrappers to the prior parser when placed %s',
 	async (hook, placement) => {
-		const parser = getDirectParser(pluginTypeScript, 'babel');
+		const parser = pluginTypeScript.parsers.babel;
 		const { locEnd, locStart } = createLocationFunctions();
 
 		let observedLocEnd: Parser['locEnd'] | undefined;
@@ -1700,7 +1686,7 @@ test.each([
 ] as const)(
 	'passes plugin lists from `%s` wrappers to the prior parser when placed %s',
 	async (hook, placement) => {
-		const parser = getDirectParser(pluginTypeScript, 'babel');
+		const parser = pluginTypeScript.parsers.babel;
 
 		let observedOptions: ParserOptions | undefined;
 		let observedPlugins: ParserOptions['plugins'] | undefined;
@@ -1783,7 +1769,7 @@ test.each([
 		vi.resetModules();
 
 		const firstPlugin = await import('../index.ts');
-		const parser = getDirectParser(firstPlugin, 'babel');
+		const parser = firstPlugin.parsers.babel;
 
 		if (placement === 'before an independent plugin instance') {
 			vi.resetModules();
@@ -1863,7 +1849,7 @@ test.each([
 		vi.resetModules();
 
 		const firstPlugin = await import('../index.ts');
-		const parser = getDirectParser(firstPlugin, 'babel');
+		const parser = firstPlugin.parsers.babel;
 
 		if (placement === 'before an independent plugin instance') {
 			vi.resetModules();
@@ -1936,7 +1922,7 @@ test.each([
 test.each(['alone', 'before this plugin'] as const)(
 	'runs wrapped hooks once when placed %s without a prior parser',
 	async (placement) => {
-		const parser = getDirectParser(pluginTypeScript, 'babel');
+		const parser = pluginTypeScript.parsers.babel;
 		let parseCallCount = 0;
 		let preprocessCallCount = 0;
 
@@ -1985,7 +1971,7 @@ test.each(['alone', 'before this plugin'] as const)(
 );
 
 test('adds an empty line after a shebang only after delegated preprocessing', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 	const input = '#!/usr/bin/env node\nfoo(  bar  )\n';
 	let preprocessCallCount = 0;
 
@@ -2016,7 +2002,7 @@ test('adds an empty line after a shebang only after delegated preprocessing', as
 });
 
 test('restores parser locations when a wrapper rejects after delegated parsing', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 	const { locEnd, locStart } = createLocationFunctions();
 
 	const priorPlugin: Plugin = {
@@ -2074,7 +2060,7 @@ test('restores parser locations when a wrapper rejects after delegated parsing',
 });
 
 test('preserves locations reset by a wrapper before parsing again', async () => {
-	const parser = getDirectParser(pluginTypeScript, 'babel');
+	const parser = pluginTypeScript.parsers.babel;
 	const { locEnd, locStart } = createLocationFunctions();
 
 	let observedParsedLocEnd: Parser['locEnd'] | undefined;
@@ -2208,7 +2194,7 @@ test('skips unchanged copied hooks from an independent instance', async () => {
 	vi.resetModules();
 
 	const secondPlugin = await import('../index.ts');
-	const parser = getDirectParser(secondPlugin, 'babel');
+	const parser = secondPlugin.parsers.babel;
 
 	const priorParser: Parser = {
 		...babelParsers.babel,
@@ -2216,7 +2202,7 @@ test('skips unchanged copied hooks from an independent instance', async () => {
 	};
 
 	const wrapperPlugin = createBabelWrapperPlugin({
-		...getDirectParser(firstPlugin, 'babel'),
+		...firstPlugin.parsers.babel,
 	});
 
 	const resolvePriorParser = createPriorParserResolver(

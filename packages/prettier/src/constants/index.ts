@@ -28,7 +28,7 @@ export const GLOB_SET_MDX = getSupportedLanguagePatterns('MDX');
 
 // Include every extension and file name that the shell plugin recognizes.
 export const GLOB_SET_SHELL = createGlobSet(
-	...pluginShell.languages!.flatMap(({ extensions = [], filenames = [] }) => [
+	...pluginShell.languages.flatMap(({ extensions = [], filenames = [] }) => [
 		extensions.map((extension) => `*${extension}`),
 		filenames,
 	])
