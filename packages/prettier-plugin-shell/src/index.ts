@@ -5,12 +5,12 @@ import type {
 	Printer,
 	SupportLanguage,
 } from 'prettier';
-import type { File } from 'sh-syntax';
+import type { File, Node } from 'sh-syntax';
 import type { PluginOptions } from './types/index.d.ts';
 import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { basename, dirname } from 'node:path';
-import { createSourceIndex, ParseError, processor } from 'sh-syntax';
+import { createSourceIndex, ParseError, processor, walk } from 'sh-syntax';
 import {
 	BATS_VARIANT,
 	LEADING_TRIVIA_LINE_PATTERN,
@@ -254,10 +254,23 @@ const SHELL_PARSER = {
 	// The printer uses the original text, so report syntax errors here.
 	parse: async (text, options) => {
 		try {
-			return await processor(text, {
+			const file = await processor(text, {
 				filepath: options.filepath,
 				variant: getVariant(text, options),
 			});
+
+			// For ASCII input, the UTF-8 byte offsets from `sh-syntax` already
+			// match the UTF-16 offsets Prettier expects.
+			if (/\P{ASCII}/u.test(text)) {
+				const sourceIndex = createSourceIndex(text);
+
+				walk(file, (node) => {
+					node.start = sourceIndex(node.start);
+					node.end = sourceIndex(node.end);
+				});
+			}
+
+			return file;
 		} catch (error) {
 			if (error instanceof ParseError && error.pos) {
 				const { column, line, offset } = error.pos;
@@ -277,7 +290,7 @@ const SHELL_PARSER = {
 			throw error;
 		}
 	},
-} satisfies Parser<File>;
+} satisfies Parser<Node>;
 
 // Register each parser name here so Prettier uses this plugin’s shell printer.
 export const parsers = {

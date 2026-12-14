@@ -5,7 +5,7 @@ export const BASH_VARIANT = LangVariant.LangBash;
 export const BATS_VARIANT = LangVariant.LangBats;
 
 export const DIRECTIVE_PATTERN =
-	/^(?:-\*-|bats$|bats[ \t]+file_tags=|bats[ \t]+test_tags=|dotenv-linter:|endregion(?:[ \t]|$)|region(?:[ \t]|$)|shellcheck(?:[ \t]|$)|SPDX-[A-Za-z-]+:|vi:|vim:)/;
+	/^(?:-\*-|bats$|bats[ \t]+file_tags=|bats[ \t]+test_tags=|dotenv-linter:|endregion(?:[ \t]|$)|region(?:[ \t]|$)|shellcheck(?:[\t \u00A0\u2002-\u2009\u200B\u202F]|$)|SPDX-[A-Za-z-]+:|vi:|vim:)/;
 
 // Keep these case variants as written without adding empty comment lines.
 // Modelines and names that also occur in prose still match exactly.

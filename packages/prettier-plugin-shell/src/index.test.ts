@@ -517,12 +517,13 @@ test('doesn’t start wrapped lines with directives that cover the next line', a
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('preserves ShellCheck directives after `#` and Unicode spaces ShellCheck skips', async () => {
+test('preserves ShellCheck directives with Unicode spaces', async () => {
 	const input = `#\u00A0shellcheck disable=SC2086 foo bar baz qux quux
 # corge
 echo $1
 
 echo $1 #\u202Fshellcheck disable=SC2086
+echo $2 # shellcheck\u00A0disable=SC2086
 
 # foo bar baz qux quux \u200Bshellcheck disable=SC2086
 echo $1
@@ -544,6 +545,7 @@ echo $1
 echo $1
 
 echo $1 #\u202Fshellcheck disable=SC2086
+echo $2 # shellcheck\u00A0disable=SC2086
 
 # foo bar baz qux quux \u200Bshellcheck
 # disable=SC2086
@@ -555,6 +557,44 @@ echo $1
 `);
 	await expect(format(output, options)).resolves.toBe(output);
 });
+
+test.each([
+	{
+		shCommentWrap: 'all',
+		code: '#\n# ordinary trailing words\n# to wrap over lines\necho $1\n',
+	},
+	{
+		shCommentWrap: 'full-line',
+		code: 'echo $1 # ordinary trailing words to wrap over lines\n',
+	},
+] as const)(
+	'preserves the nonbreaking space after `shellcheck` in `$shCommentWrap` mode',
+	async ({ code, shCommentWrap }) => {
+		const input = `# one two three four five six seven eight nine ten
+# shellcheck\u00A0disable=SC2086
+echo $1 # ordinary trailing words to wrap over lines
+`;
+		const options = {
+			parser: 'sh',
+			plugins: [pluginShell],
+			printWidth: 25,
+			shCommentWrap,
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`# one two three four five
+# six seven eight nine
+# ten
+#
+# shellcheck\u00A0disable=SC2086
+${code}`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
 
 test('leaves code formatting to `sh-syntax`', async () => {
 	const input = 'if [ -n "$foo" ]\nthen\n    # bar\n    baz    qux\nfi\n';
@@ -2916,13 +2956,18 @@ test.each([
 	expect(error).not.toHaveProperty('loc');
 });
 
-test('locates syntax tree nodes', async () => {
+test.each([
+	['ASCII text', 'echo foo'],
+	['an emoji', 'echo 😀'],
+])('reports UTF-16 offsets for statements after %s', async (_, first) => {
 	const parser = pluginShell.parsers.sh;
-
-	const ast = await parser.parse('foo\nbar\n', {
+	const input = `${first}\nbar\n`;
+	const ast = await parser.parse(input, {
 		filepath: 'foo.sh',
 	} as unknown as ParserOptions);
 
 	expect(parser.locStart(ast)).toBe(0);
-	expect(parser.locEnd(ast)).toBe(7);
+	expect(parser.locEnd(ast)).toBe(input.length - 1);
+	expect(parser.locEnd(ast.stmts[0]!)).toBe(first.length);
+	expect(parser.locStart(ast.stmts[1]!)).toBe(input.indexOf('bar'));
 });
