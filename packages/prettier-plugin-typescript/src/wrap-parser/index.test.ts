@@ -1,7 +1,7 @@
 import type { Parser, ParserOptions } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import { printers as estreePrinters } from 'prettier/plugins/estree';
-import { expect, test } from 'vite-plus/test';
+import { expect, test, vi } from 'vite-plus/test';
 import wrapParser from './index.ts';
 
 const TEST_JAVASCRIPT = '#!/usr/bin/env node\nfoo(  bar  )';
@@ -65,6 +65,123 @@ test('keeps the syntax error message and location after separating a shebang', a
 	expect((result as SyntaxError).message).toBe(
 		(expectedResult as SyntaxError).message
 	);
+});
+
+test.each(['parse', 'preprocess'] as const)(
+	'reads the prior `%s` hook for each call with the same options',
+	async (hook) => {
+		const parser = wrapParser('babel', babelParsers.babel);
+		const readHook = vi
+			.fn<() => () => string>(() => () => 'bar')
+			.mockReturnValueOnce(() => 'foo');
+		const prior = { ...babelParsers.babel };
+		Object.defineProperty(prior, hook, { get: readHook });
+		const options = createOptions('foo', {
+			plugins: [{ parsers: { babel: prior } }],
+		});
+
+		await expect(parser[hook]!('foo', options)).resolves.toBe('foo');
+		await expect(parser[hook]!('foo', options)).resolves.toBe('bar');
+		expect(readHook).toHaveBeenCalledTimes(2);
+	}
+);
+
+test('retries with the base parser when the prior `parse` getter returns `undefined`', async () => {
+	const input = '#!/usr/bin/env node\nfoo(';
+	const parser = wrapParser('babel', babelParsers.babel);
+	const readParse = vi.fn(() => undefined);
+	const prior = { ...babelParsers.babel };
+	Object.defineProperty(prior, 'parse', { get: readParse });
+	const options = createOptions(input, {
+		plugins: [{ parsers: { babel: prior } }],
+	});
+	let result: unknown;
+
+	const text = await parser.preprocess!(input, options);
+
+	try {
+		await parser.parse(text, options);
+	} catch (error) {
+		result = error;
+	}
+
+	expect(result).toBeInstanceOf(SyntaxError);
+	expect(result).toHaveProperty('loc.start.line', 2);
+	expect(readParse).toHaveBeenCalledTimes(1);
+});
+
+test('propagates a prior `parse` getter’s error without retrying', async () => {
+	const parser = wrapParser('babel', babelParsers.babel);
+	const error = new Error();
+	const readParse = vi.fn(() => {
+		throw error;
+	});
+	const prior = { ...babelParsers.babel };
+	Object.defineProperty(prior, 'parse', { get: readParse });
+	const options = createOptions(TEST_JAVASCRIPT, {
+		plugins: [{ parsers: { babel: prior } }],
+	});
+	const text = await parser.preprocess!(TEST_JAVASCRIPT, options);
+
+	await expect(parser.parse(text, options)).rejects.toBe(error);
+	expect(readParse).toHaveBeenCalledTimes(1);
+});
+
+test('retries the original source with the same `parse` hook and parser settings', async () => {
+	const parser = wrapParser('babel', babelParsers.babel);
+	const originalError = new SyntaxError();
+	const locStart: Parser['locStart'] = () => 0;
+	const selected = { parsers: { babel: parser } };
+	const attempts: unknown[] = [];
+	const parse = vi.fn(async (text: string, settings: ParserOptions) => {
+		attempts.push([
+			settings.astFormat,
+			settings.locStart,
+			settings.plugins.includes(selected),
+		]);
+
+		if (text === TEST_JAVASCRIPT) {
+			throw originalError;
+		}
+
+		await parser.parse(text, settings);
+		settings.astFormat = 'foo';
+		settings.plugins = [...settings.plugins, selected];
+		throw new SyntaxError();
+	});
+	const readParse = vi.fn(() => parse);
+	const options = createOptions(TEST_JAVASCRIPT, {
+		locEnd: parser.locEnd,
+		locStart: parser.locStart,
+		plugins: [
+			{ parsers: babelParsers },
+			{
+				parsers: {
+					babel: {
+						...babelParsers.babel,
+						locStart,
+						get parse() {
+							return readParse();
+						},
+					},
+				},
+			},
+			selected,
+		],
+	});
+
+	const text = await parser.preprocess!(TEST_JAVASCRIPT, options);
+
+	await expect(parser.parse(text, options)).rejects.toBe(originalError);
+	expect(readParse).toHaveBeenCalledTimes(1);
+	expect(attempts).toStrictEqual([
+		['estree', locStart, false],
+		['estree', locStart, false],
+	]);
+	expect(parse.mock.calls.map(([source]) => source)).toStrictEqual([
+		'#!/usr/bin/env node\n\nfoo(  bar  )',
+		TEST_JAVASCRIPT,
+	]);
 });
 
 test.each([

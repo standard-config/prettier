@@ -1,9 +1,14 @@
 import type { Parser, ParserOptions, Printer } from 'prettier';
-import type { ParserName, PluginOptions } from '../types/index.d.ts';
+import type {
+	ParserHookName,
+	ParserName,
+	ParseWithCompatibility,
+	PluginOptions,
+	ResolvedPriorParser,
+} from '../types/index.d.ts';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { isFindingComments } from '../find-comments/index.ts';
 import {
-	callParserWithCompatibility,
 	createPriorParserResolver,
 	getParserDelegation,
 	markParserAsOwn,
@@ -29,18 +34,47 @@ export default function wrapParser(
 		text: string,
 		options: ParserOptions
 	): Promise<unknown> {
-		try {
-			return await parseText(text, options);
-		} catch (error) {
-			const unchangedText = unchangedTexts.get(options);
+		const prior = await resolvePriorParser(options, 'parse');
+		const unchangedText = unchangedTexts.get(options);
+		const retryText = unchangedText === text ? undefined : unchangedText;
+		const retryHooks =
+			prior && retryText !== undefined
+				? new Map<ResolvedPriorParser, Parser[ParserHookName]>()
+				: undefined;
+		let calledParser = false;
 
-			if (unchangedText === undefined || unchangedText === text) {
+		async function parseText(source: string): Promise<unknown> {
+			return withPriorParserOptions(
+				options,
+				prior,
+				(settings, parser, hook): unknown => {
+					calledParser = true;
+
+					// `parse` can take options as its second or third argument.
+					return Reflect.apply(
+						hook as ParseWithCompatibility,
+						parser,
+						[source, settings, settings]
+					);
+				},
+				(): unknown => {
+					calledParser = true;
+					return baseParser.parse(source, options);
+				},
+				retryHooks
+			);
+		}
+
+		try {
+			return await parseText(text);
+		} catch (error) {
+			if (!calledParser || retryText === undefined) {
 				throw error;
 			}
 
 			// Prettier draws the code frame on its input. Retry the saved
 			// source so this plugin’s edits can’t shift the error location.
-			await parseText(unchangedText, options);
+			await parseText(retryText);
 
 			let message = `[standard-config] Failed to parse the edited code with \`${name}\`. The parser accepted the code before Standard Config changed it`;
 			const details = error instanceof Error ? error.message : error;
@@ -51,34 +85,6 @@ export default function wrapParser(
 
 			throw new Error(message, { cause: error });
 		}
-	}
-
-	async function parseText(
-		text: string,
-		options: ParserOptions
-	): Promise<unknown> {
-		const resolvedPriorParser = await resolvePriorParser(options, 'parse');
-		const priorParser = resolvedPriorParser?.parser;
-
-		if (
-			resolvedPriorParser &&
-			priorParser &&
-			typeof priorParser.parse === 'function' &&
-			priorParser.parse !== parse
-		) {
-			return withPriorParserOptions(
-				options,
-				resolvedPriorParser,
-				(delegatedOptions) =>
-					callParserWithCompatibility(
-						priorParser,
-						text,
-						delegatedOptions
-					)
-			);
-		}
-
-		return await baseParser.parse(text, options);
 	}
 
 	const preprocess: NonNullable<Parser['preprocess']> = async (
@@ -93,28 +99,18 @@ export default function wrapParser(
 		const isPassThrough =
 			getParserDelegation(options, 'preprocess', name) !== undefined ||
 			isPartialFormat(text, options);
-		const resolvedPriorParser = await resolvePriorParser(
-			options,
-			'preprocess'
-		);
-		const priorParser = resolvedPriorParser?.parser;
-		const priorPreprocess = priorParser?.preprocess;
+		const prior = await resolvePriorParser(options, 'preprocess');
 		const preprocessedText =
-			resolvedPriorParser &&
-			priorParser &&
-			typeof priorPreprocess === 'function' &&
-			priorPreprocess !== preprocess
-				? await withPriorParserOptions(
-						options,
-						resolvedPriorParser,
-						(delegatedOptions): Promise<string> | string =>
-							priorPreprocess.call(
-								priorParser,
-								text,
-								delegatedOptions
-							)
+			(await withPriorParserOptions(
+				options,
+				prior,
+				(settings, parser, hook): Promise<string> | string =>
+					Reflect.apply(
+						hook as NonNullable<Parser['preprocess']>,
+						parser,
+						[text, settings]
 					)
-				: text;
+			)) ?? text;
 
 		if (isPassThrough) {
 			return preprocessedText;

@@ -73,13 +73,14 @@ test('exposes valid types', () => {
 	>();
 
 	expectTypeOf<ResolvedPriorParser>().toEqualTypeOf<{
-		delegation?: ParserDelegation;
-		entryOptions?: Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>;
+		delegation: ParserDelegation;
+		entryOptions: Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>;
 		lifecycleState: Partial<
 			Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>
 		>;
 		parser: Parser;
 		plugins: ParserOptions['plugins'];
+		shouldSkip: (hook: Parser[ParserHookName]) => boolean;
 	}>();
 
 	expectTypeOf<TextEdit>().toEqualTypeOf<{

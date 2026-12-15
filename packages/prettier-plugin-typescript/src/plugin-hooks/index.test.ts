@@ -1,12 +1,9 @@
 import type { Parser, ParserOptions, Plugin } from 'prettier';
-import type {
-	ParserDelegation,
-	ResolvedPriorParser,
-} from '../types/index.d.ts';
+import type { ParserHookName } from '../types/index.d.ts';
 import { format, formatWithCursor } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import { parsers as typescriptParsers } from 'prettier/plugins/typescript';
-import { expect, test, vi } from 'vite-plus/test';
+import { assert, expect, test, vi } from 'vite-plus/test';
 import * as pluginTypeScript from '../index.ts';
 import {
 	createPriorParserResolver,
@@ -33,6 +30,42 @@ function createLocationFunctions(): Pick<Parser, 'locEnd' | 'locStart'> {
 	return {
 		locEnd: (node) => babelParsers.babel.locEnd(node),
 		locStart: (node) => babelParsers.babel.locStart(node),
+	};
+}
+
+async function createDelegationFixture(hook: ParserHookName) {
+	const currentParser = pluginTypeScript.parsers.babel;
+	const priorParser: Parser = {
+		...babelParsers.babel,
+		...createLocationFunctions(),
+		preprocess: (text) => text,
+	};
+	const priorPlugin = createBabelWrapperPlugin(priorParser);
+	const plugins = [priorPlugin, pluginTypeScript];
+	const options = {
+		astFormat: currentParser.astFormat,
+		locEnd: currentParser.locEnd,
+		locStart: currentParser.locStart,
+		parser: 'babel',
+		plugins,
+	} as unknown as ParserOptions;
+	const resolvePriorParser = createPriorParserResolver(
+		'babel',
+		babelParsers.babel.astFormat,
+		currentParser
+	);
+	const resolvedPriorParser = await resolvePriorParser(options, hook);
+
+	assert.isDefined(resolvedPriorParser);
+
+	return {
+		currentParser,
+		options,
+		plugins,
+		priorParser,
+		priorPlugin,
+		resolvedPriorParser,
+		resolvePriorParser,
 	};
 }
 
@@ -149,6 +182,41 @@ test('returns `undefined` without a prior parser', async () => {
 	await expect(resolvePriorParser(options, 'parse')).resolves.toBeUndefined();
 });
 
+test('runs prior hooks from a callable parser map', async () => {
+	const preprocess = vi.fn((text: string) => text.replace('bar', 'baz'));
+	const parsers: Record<string, Parser> = {
+		babel: { ...babelParsers.babel, preprocess },
+	};
+	const prior: Plugin = { parsers: Object.assign(() => undefined, parsers) };
+
+	const output = await format(TEST_JAVASCRIPT, {
+		parser: 'babel',
+		plugins: [prior, pluginTypeScript],
+		tsCommentWrap: 'none',
+	});
+
+	expect(output).toBe('foo(baz);\n');
+	expect(preprocess).toHaveBeenCalledTimes(1);
+});
+
+test('ignores inherited parser names on callable parser maps', async () => {
+	const preprocess = vi.fn((text: string) => text.replace('bar', 'baz'));
+	const prior: Plugin = {
+		parsers: Object.setPrototypeOf(() => undefined, {
+			babel: { ...babelParsers.babel, preprocess },
+		}) as Plugin['parsers'],
+	};
+
+	const output = await format(TEST_JAVASCRIPT, {
+		parser: 'babel',
+		plugins: [prior, pluginTypeScript],
+		tsCommentWrap: 'none',
+	});
+
+	expect(output).toBe('foo(bar);\n');
+	expect(preprocess).not.toHaveBeenCalled();
+});
+
 test('doesn’t resolve canonical parsers for aliased exports', async () => {
 	const currentParser = pluginTypeScript.parsers.typescript;
 	const initializeCanonicalParser = vi.fn(async (): Promise<Parser> => {
@@ -181,109 +249,28 @@ test('doesn’t resolve canonical parsers for aliased exports', async () => {
 });
 
 test('preserves the selected parser name between hooks', async () => {
-	const currentParser = pluginTypeScript.parsers.babel;
-	const priorParser: Parser = {
-		...babelParsers.babel,
-		preprocess: (text) => text,
-	};
+	const { options, priorParser, resolvedPriorParser, resolvePriorParser } =
+		await createDelegationFixture('preprocess');
 
-	const priorPlugin: Plugin = { parsers: { babel: priorParser } };
-
-	const resolvePriorParser = createPriorParserResolver(
-		'babel',
-		babelParsers.babel.astFormat,
-		currentParser
-	);
-
-	const options = {
-		parser: 'babel',
-		plugins: [priorPlugin, pluginTypeScript],
-	} as unknown as ParserOptions;
-
-	let result = await resolvePriorParser(options, 'preprocess');
-
-	expect(result?.parser).toBe(priorParser);
+	expect(resolvedPriorParser.parser).toBe(priorParser);
 
 	options.parser = 'typescript';
 
-	result = await resolvePriorParser(options, 'parse');
+	const result = await resolvePriorParser(options, 'parse');
 
 	expect(result?.parser).toBe(priorParser);
 });
 
-test('sets and restores prior parser location functions', async () => {
-	const currentParser = pluginTypeScript.parsers.babel;
-	const { locEnd, locStart } = createLocationFunctions();
-
-	const priorParser: Parser = {
-		...babelParsers.babel,
-		locEnd,
-		locStart,
-	};
-
-	const plugins: ParserOptions['plugins'] = [];
-
-	const options = {
-		astFormat: currentParser.astFormat,
-		locEnd: currentParser.locEnd,
-		locStart: currentParser.locStart,
-		plugins: [pluginTypeScript],
-	} as unknown as ParserOptions;
-
-	const originalPlugins = options.plugins;
-
-	const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
-		await Promise.resolve();
-
-		expect(delegatedOptions.locEnd).toBe(locEnd);
-		expect(delegatedOptions.locStart).toBe(locStart);
-	});
-
-	await withPriorParserOptions(
-		options,
-		{ lifecycleState: {}, parser: priorParser, plugins },
-		callback
-	);
-
-	expect(callback).toHaveBeenCalledTimes(1);
-	expect(options.locEnd).toBe(currentParser.locEnd);
-	expect(options.locStart).toBe(currentParser.locStart);
-	expect(options.plugins).toBe(originalPlugins);
-});
-
 test('doesn’t treat delegated options as entry changes for another hook', async () => {
-	const currentParser = pluginTypeScript.parsers.babel;
-	const priorParser: Parser = {
-		...babelParsers.babel,
-		locEnd: (node) => babelParsers.babel.locEnd(node),
-		locStart: (node) => babelParsers.babel.locStart(node),
-		preprocess: (text) => text,
-	};
+	const {
+		options,
+		plugins,
+		priorParser,
+		resolvedPriorParser,
+		resolvePriorParser,
+	} = await createDelegationFixture('parse');
 
-	const priorPlugin: Plugin = {
-		parsers: {
-			babel: priorParser,
-		},
-	};
-
-	const resolvePriorParser = createPriorParserResolver(
-		'babel',
-		babelParsers.babel.astFormat,
-		currentParser
-	);
-
-	const options = {
-		astFormat: currentParser.astFormat,
-		locEnd: currentParser.locEnd,
-		locStart: currentParser.locStart,
-		parser: 'babel',
-		plugins: [priorPlugin, pluginTypeScript],
-	} as unknown as ParserOptions;
-
-	const originalPlugins = options.plugins;
-	const resolvedPriorParser = await resolvePriorParser(options, 'parse');
-
-	expect(resolvedPriorParser?.parser).toBe(priorParser);
+	expect(resolvedPriorParser.parser).toBe(priorParser);
 
 	const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
 		const resolvedPreprocess = await resolvePriorParser(
@@ -295,30 +282,23 @@ test('doesn’t treat delegated options as entry changes for another hook', asyn
 		expect(resolvedPreprocess?.lifecycleState).toStrictEqual({});
 	});
 
-	await withPriorParserOptions(options, resolvedPriorParser!, callback);
+	await withPriorParserOptions(options, resolvedPriorParser, callback);
 
 	expect(callback).toHaveBeenCalledTimes(1);
 	expect(options.locEnd).toBe(priorParser.locEnd);
 	expect(options.locStart).toBe(priorParser.locStart);
-	expect(options.plugins).toBe(originalPlugins);
-	expect(resolvedPriorParser?.lifecycleState).toStrictEqual({});
+	expect(options.plugins).toBe(plugins);
+	expect(resolvedPriorParser.lifecycleState).toStrictEqual({});
 });
 
 test('returns the active delegation only for its hook and parser', async () => {
-	const delegation: ParserDelegation = {
-		hook: 'preprocess',
-		parserName: 'babel',
-		resolveNext: vi.fn().mockResolvedValue(undefined),
-	};
-
-	const options = {
-		plugins: [pluginTypeScript],
-	} as unknown as ParserOptions;
+	const { options, resolvedPriorParser } =
+		await createDelegationFixture('preprocess');
 
 	const callback = vi.fn((delegatedOptions: ParserOptions) => {
 		expect(
 			getParserDelegation(delegatedOptions, 'preprocess', 'babel')
-		).toBe(delegation);
+		).toBe(resolvedPriorParser.delegation);
 		expect(
 			getParserDelegation(delegatedOptions, 'parse', 'babel')
 		).toBeUndefined();
@@ -327,122 +307,72 @@ test('returns the active delegation only for its hook and parser', async () => {
 		).toBeUndefined();
 	});
 
-	await withPriorParserOptions(
-		options,
-		{
-			delegation,
-			lifecycleState: {},
-			parser: babelParsers.babel,
-			plugins: [],
-		},
-		callback
-	);
+	await withPriorParserOptions(options, resolvedPriorParser, callback);
 
 	expect(callback).toHaveBeenCalledTimes(1);
 	expect(getParserDelegation(options, 'preprocess', 'babel')).toBeUndefined();
 });
 
-test.each(['parse', 'preprocess'] as const)(
-	'retains prior parser locations only after `%s` succeeds',
-	async (hook) => {
-		const currentParser = pluginTypeScript.parsers.babel;
-		const { locEnd, locStart } = createLocationFunctions();
+test.each([
+	['keeps the prior parser’s', 'parse'],
+	['restores the original', 'preprocess'],
+] as const)('%s location functions after `%s` succeeds', async (_, hook) => {
+	const {
+		currentParser,
+		options,
+		plugins,
+		priorParser,
+		priorPlugin,
+		resolvedPriorParser,
+	} = await createDelegationFixture(hook);
 
-		const priorParser: Parser = { ...babelParsers.babel, locEnd, locStart };
+	const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
+		await Promise.resolve();
 
-		const lifecycleState: ResolvedPriorParser['lifecycleState'] = {};
-		const plugins: ParserOptions['plugins'] = [pluginTypeScript];
+		expect(delegatedOptions.locEnd).toBe(priorParser.locEnd);
+		expect(delegatedOptions.locStart).toBe(priorParser.locStart);
+		expect(delegatedOptions.plugins).toStrictEqual([priorPlugin]);
 
-		const options = {
-			astFormat: currentParser.astFormat,
-			locEnd: currentParser.locEnd,
-			locStart: currentParser.locStart,
-			plugins,
-		} as unknown as ParserOptions;
+		return TEST_JAVASCRIPT;
+	});
 
-		const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
-			await Promise.resolve();
+	await expect(
+		withPriorParserOptions(options, resolvedPriorParser, callback)
+	).resolves.toBe(TEST_JAVASCRIPT);
 
-			expect(delegatedOptions.locEnd).toBe(locEnd);
-			expect(delegatedOptions.locStart).toBe(locStart);
+	const expectedParser = hook === 'parse' ? priorParser : currentParser;
 
-			return TEST_JAVASCRIPT;
-		});
-
-		await expect(
-			withPriorParserOptions(
-				options,
-				{
-					delegation: {
-						hook,
-						parserName: 'babel',
-						resolveNext: vi.fn().mockResolvedValue(undefined),
-					},
-					lifecycleState,
-					parser: priorParser,
-					plugins: [],
-				},
-				callback
-			)
-		).resolves.toBe(TEST_JAVASCRIPT);
-
-		expect(callback).toHaveBeenCalledTimes(1);
-		expect(options.astFormat).toBe(currentParser.astFormat);
-		expect(options.locEnd).toBe(
-			hook === 'parse' ? locEnd : currentParser.locEnd
-		);
-		expect(options.locStart).toBe(
-			hook === 'parse' ? locStart : currentParser.locStart
-		);
-		expect(options.plugins).toBe(plugins);
-		expect(lifecycleState).toStrictEqual({});
-	}
-);
+	expect(callback).toHaveBeenCalledTimes(1);
+	expect(options.astFormat).toBe(currentParser.astFormat);
+	expect(options.locEnd).toBe(expectedParser.locEnd);
+	expect(options.locStart).toBe(expectedParser.locStart);
+	expect(options.plugins).toBe(plugins);
+	expect(resolvedPriorParser.lifecycleState).toStrictEqual({});
+});
 
 test.each(['parse', 'preprocess'] as const)(
-	'restores prior parser options when `%s` rejects',
+	'restores the original options when `%s` rejects without changing them',
 	async (hook) => {
-		const currentParser = pluginTypeScript.parsers.babel;
-		const { locEnd, locStart } = createLocationFunctions();
-
-		const priorParser: Parser = { ...babelParsers.babel, locEnd, locStart };
-
-		const lifecycleState: ResolvedPriorParser['lifecycleState'] = {};
-		const plugins: ParserOptions['plugins'] = [pluginTypeScript];
-
-		const options = {
-			astFormat: currentParser.astFormat,
-			locEnd: currentParser.locEnd,
-			locStart: currentParser.locStart,
+		const {
+			currentParser,
+			options,
 			plugins,
-		} as unknown as ParserOptions;
-
+			priorParser,
+			resolvedPriorParser,
+		} = await createDelegationFixture(hook);
 		const error = new Error();
 
 		const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
 			await Promise.resolve();
 
-			expect(delegatedOptions.locEnd).toBe(locEnd);
-			expect(delegatedOptions.locStart).toBe(locStart);
+			expect(delegatedOptions.locEnd).toBe(priorParser.locEnd);
+			expect(delegatedOptions.locStart).toBe(priorParser.locStart);
 
 			throw error;
 		});
 
 		await expect(
-			withPriorParserOptions(
-				options,
-				{
-					delegation: {
-						hook,
-						parserName: 'babel',
-						resolveNext: vi.fn().mockResolvedValue(undefined),
-					},
-					lifecycleState,
-					parser: priorParser,
-					plugins: [],
-				},
-				callback
-			)
+			withPriorParserOptions(options, resolvedPriorParser, callback)
 		).rejects.toBe(error);
 
 		expect(callback).toHaveBeenCalledTimes(1);
@@ -450,42 +380,23 @@ test.each(['parse', 'preprocess'] as const)(
 		expect(options.locEnd).toBe(currentParser.locEnd);
 		expect(options.locStart).toBe(currentParser.locStart);
 		expect(options.plugins).toBe(plugins);
-		expect(lifecycleState).toStrictEqual({});
+		expect(resolvedPriorParser.lifecycleState).toStrictEqual({});
 	}
 );
 
 test.each(['parse', 'preprocess'] as const)(
-	'preserves hook-written lifecycle changes when `%s` rejects',
+	'keeps changes to a location function and the plugin list when `%s` rejects',
 	async (hook) => {
-		const currentParser = pluginTypeScript.parsers.babel;
-		const { locEnd, locStart } = createLocationFunctions();
-
+		const { currentParser, options, resolvedPriorParser } =
+			await createDelegationFixture(hook);
+		const { locStart } = createLocationFunctions();
 		const replacementPlugins: ParserOptions['plugins'] = [];
-		const priorParser: Parser = { ...babelParsers.babel, locEnd };
-		const lifecycleState: ResolvedPriorParser['lifecycleState'] = {};
-
-		const options = {
-			astFormat: currentParser.astFormat,
-			locEnd: currentParser.locEnd,
-			locStart: currentParser.locStart,
-			plugins: [pluginTypeScript],
-		} as unknown as ParserOptions;
-
 		const error = new Error();
 
 		await expect(
 			withPriorParserOptions(
 				options,
-				{
-					delegation: {
-						hook,
-						parserName: 'babel',
-						resolveNext: vi.fn().mockResolvedValue(undefined),
-					},
-					lifecycleState,
-					parser: priorParser,
-					plugins: [],
-				},
+				resolvedPriorParser,
 				async (delegatedOptions) => {
 					await Promise.resolve();
 					delegatedOptions.locStart = locStart;
@@ -500,53 +411,30 @@ test.each(['parse', 'preprocess'] as const)(
 		expect(options.locEnd).toBe(currentParser.locEnd);
 		expect(options.locStart).toBe(locStart);
 		expect(options.plugins).toBe(replacementPlugins);
-		expect(lifecycleState).toStrictEqual({
+		expect(resolvedPriorParser.lifecycleState).toStrictEqual({
 			locStart,
 			plugins: replacementPlugins,
 		});
 	}
 );
 
-test('distinguishes adopted entry locations from explicit resets', async () => {
-	const currentParser = pluginTypeScript.parsers.babel;
-	const { locEnd, locStart } = createLocationFunctions();
-
-	const priorPlugin: Plugin = {
-		parsers: {
-			babel: {
-				...babelParsers.babel,
-				locEnd,
-				locStart,
-			},
-		},
-	};
-
-	const resolvePriorParser = createPriorParserResolver(
-		'babel',
-		babelParsers.babel.astFormat,
-		currentParser
-	);
-
-	const options = {
-		astFormat: currentParser.astFormat,
-		locEnd: currentParser.locEnd,
-		locStart: currentParser.locStart,
-		parser: 'babel',
-		plugins: [priorPlugin, pluginTypeScript],
-	} as unknown as ParserOptions;
-
-	const resolvedPriorParser = await resolvePriorParser(options, 'parse');
-
-	expect(resolvedPriorParser).toBeDefined();
+test('distinguishes explicit resets from location functions kept after `parse`', async () => {
+	const {
+		currentParser,
+		options,
+		priorParser,
+		resolvedPriorParser,
+		resolvePriorParser,
+	} = await createDelegationFixture('parse');
 
 	await withPriorParserOptions(
 		options,
-		resolvedPriorParser!,
+		resolvedPriorParser,
 		() => TEST_JAVASCRIPT
 	);
 
-	expect(options.locEnd).toBe(locEnd);
-	expect(options.locStart).toBe(locStart);
+	expect(options.locEnd).toBe(priorParser.locEnd);
+	expect(options.locStart).toBe(priorParser.locStart);
 
 	const repeatedPriorParser = await resolvePriorParser(options, 'parse');
 
@@ -566,7 +454,7 @@ test('distinguishes adopted entry locations from explicit resets', async () => {
 
 	await withPriorParserOptions(
 		options,
-		resetPriorParser!,
+		resolvedPriorParser,
 		() => TEST_JAVASCRIPT
 	);
 
@@ -577,42 +465,19 @@ test('distinguishes adopted entry locations from explicit resets', async () => {
 test.each(['parse', 'preprocess'] as const)(
 	'tracks entry option resets after `%s` rejects',
 	async (hook) => {
-		const currentParser = pluginTypeScript.parsers.babel;
+		const {
+			currentParser,
+			options,
+			plugins: originalPlugins,
+			resolvedPriorParser,
+			resolvePriorParser,
+		} = await createDelegationFixture(hook);
 		const { locEnd, locStart } = createLocationFunctions();
-
-		const priorPlugin: Plugin = {
-			parsers: {
-				babel: {
-					...babelParsers.babel,
-					preprocess: (text) => text,
-				},
-			},
-		};
-
-		const resolvePriorParser = createPriorParserResolver(
-			'babel',
-			babelParsers.babel.astFormat,
-			currentParser
-		);
-
-		const options = {
-			astFormat: currentParser.astFormat,
-			locEnd: currentParser.locEnd,
-			locStart: currentParser.locStart,
-			parser: 'babel',
-			plugins: [priorPlugin, pluginTypeScript],
-		} as unknown as ParserOptions;
-
-		const originalPlugins = options.plugins;
 		const reassignedPlugins: ParserOptions['plugins'] = [];
-		const resolvedPriorParser = await resolvePriorParser(options, hook);
-
-		expect(resolvedPriorParser).toBeDefined();
-
 		const error = new Error();
 
 		await expect(
-			withPriorParserOptions(options, resolvedPriorParser!, async () => {
+			withPriorParserOptions(options, resolvedPriorParser, async () => {
 				await Promise.resolve();
 
 				options.locEnd = locEnd;
@@ -622,7 +487,7 @@ test.each(['parse', 'preprocess'] as const)(
 			})
 		).rejects.toBe(error);
 
-		expect(resolvedPriorParser?.entryOptions).toStrictEqual({
+		expect(resolvedPriorParser.entryOptions).toStrictEqual({
 			locEnd,
 			locStart,
 			plugins: reassignedPlugins,
@@ -643,7 +508,7 @@ test.each(['parse', 'preprocess'] as const)(
 
 		await withPriorParserOptions(
 			options,
-			resetPriorParser!,
+			resolvedPriorParser,
 			() => TEST_JAVASCRIPT
 		);
 
@@ -715,23 +580,13 @@ test('respects `cursorOffset` with prior parser locations', async () => {
 });
 
 test('preserves plugin lists reassigned by prior parsers', async () => {
-	const currentParser = pluginTypeScript.parsers.babel;
+	const { options, resolvedPriorParser } =
+		await createDelegationFixture('preprocess');
 	const reassignedPlugins: ParserOptions['plugins'] = [];
-
-	const options = {
-		astFormat: currentParser.astFormat,
-		locEnd: currentParser.locEnd,
-		locStart: currentParser.locStart,
-		plugins: [pluginTypeScript],
-	} as unknown as ParserOptions;
 
 	await withPriorParserOptions(
 		options,
-		{
-			lifecycleState: {},
-			parser: babelParsers.babel,
-			plugins: [],
-		},
+		resolvedPriorParser,
 		async (delegatedOptions) => {
 			await Promise.resolve();
 			delegatedOptions.plugins = reassignedPlugins;
@@ -1316,7 +1171,94 @@ test('doesn’t initialize shadowed lazy parsers', async () => {
 	expect(initializeParser).not.toHaveBeenCalled();
 });
 
-test('passes the compatibility options argument to prior parsers', async () => {
+test('binds `this` to the prior parser even when its hooks shadow `call`', async () => {
+	const parser = {
+		...babelParsers.babel,
+		parse: vi.fn(babelParsers.babel.parse),
+		preprocess: vi.fn((text: string) => text),
+	};
+	Object.defineProperty(parser.parse, 'call', { value: undefined });
+	Object.defineProperty(parser.preprocess, 'call', { value: undefined });
+
+	await format(TEST_JAVASCRIPT, {
+		parser: 'babel',
+		plugins: [{ parsers: { babel: parser } }, pluginTypeScript],
+		tsCommentWrap: 'none',
+	});
+
+	expect(parser.preprocess.mock.contexts[0]).toBe(parser);
+	expect(parser.parse.mock.contexts[0]).toBe(parser);
+});
+
+test.each(['parse', 'preprocess'] as const)(
+	'restores the caller’s options when the prior `%s` getter throws',
+	async (hook) => {
+		const {
+			currentParser,
+			options,
+			plugins,
+			priorParser,
+			priorPlugin,
+			resolvedPriorParser,
+		} = await createDelegationFixture(hook);
+		const error = new Error();
+		const readHook = vi.fn(() => {
+			expect(options.locStart).toBe(priorParser.locStart);
+			expect(options.locEnd).toBe(priorParser.locEnd);
+			expect(options.plugins).toStrictEqual([priorPlugin]);
+
+			throw error;
+		});
+		Object.defineProperty(priorParser, hook, { get: readHook });
+
+		await expect(
+			withPriorParserOptions(
+				options,
+				resolvedPriorParser,
+				() => undefined
+			)
+		).rejects.toBe(error);
+
+		expect(readHook).toHaveBeenCalledTimes(1);
+		expect(options.astFormat).toBe(currentParser.astFormat);
+		expect(options.locStart).toBe(currentParser.locStart);
+		expect(options.locEnd).toBe(currentParser.locEnd);
+		expect(options.plugins).toBe(plugins);
+	}
+);
+
+test('reads `parse` once with the prior parser’s `locStart` in effect', async () => {
+	let sharedOptions: ParserOptions | undefined;
+	const locStart: Parser['locStart'] = (node) =>
+		babelParsers.babel.locStart(node);
+	const readParse = vi.fn(() => sharedOptions?.locStart);
+	const parse = vi.fn(babelParsers.babel.parse);
+	const parser: Parser = {
+		...babelParsers.babel,
+		locStart,
+		get parse() {
+			readParse();
+			return parse;
+		},
+		preprocess(text, options) {
+			sharedOptions = options;
+			return text;
+		},
+	};
+
+	await format(TEST_JAVASCRIPT, {
+		parser: 'babel',
+		plugins: [{ parsers: { babel: parser } }, pluginTypeScript],
+		tsCommentWrap: 'none',
+	});
+
+	expect(readParse).toHaveBeenCalledTimes(1);
+	expect(readParse).toHaveReturnedWith(locStart);
+	expect(parse).toHaveBeenCalledTimes(1);
+	expect(parse.mock.contexts[0]).toBe(parser);
+});
+
+test('passes the same options as arguments two and three to the prior `parse` hook', async () => {
 	const parse = vi.fn(
 		(
 			text: string,
@@ -1325,7 +1267,7 @@ test('passes the compatibility options argument to prior parsers', async () => {
 		) => babelParsers.babel.parse(text, compatibilityOptions ?? options)
 	);
 
-	const legacyPlugin: Plugin = {
+	const customPlugin: Plugin = {
 		parsers: {
 			babel: {
 				...babelParsers.babel,
@@ -1336,11 +1278,14 @@ test('passes the compatibility options argument to prior parsers', async () => {
 
 	await format(TEST_JAVASCRIPT, {
 		parser: 'babel',
-		plugins: [legacyPlugin, pluginTypeScript],
+		plugins: [customPlugin, pluginTypeScript],
 	});
 
-	const [, options, compatibilityOptions] = parse.mock.lastCall!;
+	expect(parse).toHaveBeenCalledTimes(1);
 
+	const [, options, compatibilityOptions] = parse.mock.calls[0]!;
+
+	expect(options).toHaveProperty('parser', 'babel');
 	expect(compatibilityOptions).toBe(options);
 });
 
@@ -1388,6 +1333,21 @@ test('continues to prior parsers through copied wrappers', async () => {
 	expect(output).toBe(expectedOutput);
 });
 
+test('runs a wrapper’s own `preprocess` when it inherits the current parser', async () => {
+	const wrapper = Object.create(pluginTypeScript.parsers.babel) as Parser;
+	const preprocess = vi.fn((text: string) => text.replace('bar', 'baz'));
+	wrapper.preprocess = preprocess;
+
+	const output = await format(TEST_JAVASCRIPT, {
+		parser: 'babel',
+		plugins: [createBabelWrapperPlugin(wrapper), pluginTypeScript],
+		tsCommentWrap: 'none',
+	});
+
+	expect(output).toBe('foo(baz);\n');
+	expect(preprocess).toHaveBeenCalledTimes(1);
+});
+
 test('avoids recursion through wrappers that inherit from the current parser', async () => {
 	const parser = pluginTypeScript.parsers.babel;
 	let parseCallCount = 0;
@@ -1412,6 +1372,10 @@ test('avoids recursion through wrappers that inherit from the current parser', a
 		parser: 'babel',
 		plugins: [wrapperPlugin],
 	});
+
+	expect(parseCallCount).toBe(1);
+
+	parseCallCount = 0;
 
 	const output = await format(TEST_JAVASCRIPT, {
 		parser: 'babel',
@@ -1442,24 +1406,32 @@ test('matches the wrapper’s output when it reuses the current `parse` function
 	expect(output).toBe(expectedOutput);
 });
 
-test('rejects incompatible wrappers before skipping shared hooks', async () => {
-	const parser = pluginTypeScript.parsers.babel;
+test.each([
+	[
+		'copy',
+		() => ({ ...pluginTypeScript.parsers.babel, preprocess: undefined }),
+	],
+	[
+		'inherit from',
+		() => Object.create(pluginTypeScript.parsers.babel) as Parser,
+	],
+] as const)(
+	'rejects incompatible wrappers that %s the current parser',
+	async (_, createParser) => {
+		const parser = createParser();
+		parser.astFormat = 'incompatible-javascript';
+		const wrapperPlugin = createBabelWrapperPlugin(parser);
 
-	const wrapperPlugin = createBabelWrapperPlugin({
-		...parser,
-		astFormat: 'incompatible-javascript',
-		preprocess: undefined,
-	});
-
-	await expect(
-		format(TEST_JAVASCRIPT, {
-			parser: 'babel',
-			plugins: [wrapperPlugin, pluginTypeScript],
-		})
-	).rejects.toThrowErrorMatchingInlineSnapshot(
-		`[TypeError: [standard-config] Unsupported AST format for the \`babel\` parser. Expected \`estree\`, received \`incompatible-javascript\`]`
-	);
-});
+		await expect(
+			format(TEST_JAVASCRIPT, {
+				parser: 'babel',
+				plugins: [wrapperPlugin, pluginTypeScript],
+			})
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[TypeError: [standard-config] Unsupported AST format for the \`babel\` parser. Expected \`estree\`, received \`incompatible-javascript\`]`
+		);
+	}
+);
 
 test('avoids recursion through wrappers that copy `preprocess`', async () => {
 	const parser = pluginTypeScript.parsers.babel;
@@ -2253,6 +2225,14 @@ test('skips unchanged copied hooks from an independent instance', async () => {
 	const parseResult = await resolvePriorParser(options, 'parse');
 	const preprocessResult = await resolvePriorParser(options, 'preprocess');
 
-	expect(parseResult?.parser).toBe(priorParser);
-	expect(preprocessResult?.parser).toBe(priorParser);
+	await expect(
+		withPriorParserOptions(options, parseResult, (_, receiver) => receiver)
+	).resolves.toBe(priorParser);
+	await expect(
+		withPriorParserOptions(
+			options,
+			preprocessResult,
+			(_, receiver) => receiver
+		)
+	).resolves.toBe(priorParser);
 });

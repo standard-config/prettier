@@ -74,13 +74,14 @@ export type PluginWithParsers = Omit<Plugin, 'parsers'> & {
 };
 
 export type ResolvedPriorParser = {
-	delegation?: ParserDelegation;
-	entryOptions?: Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>;
+	delegation: ParserDelegation;
+	entryOptions: Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>;
 	lifecycleState: Partial<
 		Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>
 	>;
 	parser: Parser;
 	plugins: ParserOptions['plugins'];
+	shouldSkip: (hook: Parser[ParserHookName]) => boolean;
 };
 
 export type TextEdit = {
