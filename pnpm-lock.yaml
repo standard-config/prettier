@@ -268,8 +268,8 @@ importers:
         specifier: 'catalog:'
         version: 4.3.0(prettier@3.10.3)
       prettier-plugin-yaml:
-        specifier: ~1.4.1
-        version: 1.4.1(prettier@3.10.3)
+        specifier: ~1.4.2
+        version: 1.4.2(prettier@3.10.3)
       sh-syntax:
         specifier: 'catalog:'
         version: 0.8.7
@@ -1420,8 +1420,8 @@ packages:
     peerDependencies:
       prettier: ^3.0.0
 
-  prettier-plugin-yaml@1.4.1:
-    resolution: {integrity: sha512-Msh/TjmTp9kqbq2p7yJWJHtQ8WGt+2fR/JxwCRnMpQuxF6kSz5W0X2XqlGHU9I4hJcU6xx15uX/8+WK+gw3IIw==}
+  prettier-plugin-yaml@1.4.2:
+    resolution: {integrity: sha512-KRkZ2VXA/od4LpWYzSoiIOX0tmmPS5CJf/scehfJ4Ng3ojv3U60t39Zx4gND/rvDBh98P3Ot5GVzXtqUxdSZdg==}
     engines: {node: '>=20'}
     peerDependencies:
       prettier: ^3.8.0
@@ -2329,7 +2329,7 @@ snapshots:
     dependencies:
       prettier: 3.10.3
 
-  prettier-plugin-yaml@1.4.1(prettier@3.10.3):
+  prettier-plugin-yaml@1.4.2(prettier@3.10.3):
     dependencies:
       prettier: 3.10.3
       yaml: 2.9.1
