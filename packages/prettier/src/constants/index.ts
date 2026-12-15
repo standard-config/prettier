@@ -1,4 +1,3 @@
-import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import createGlobSet from '@standard-config/utilities/create-glob-set';
 import getSupportedLanguagePatterns from '@standard-config/utilities/get-supported-language-patterns';
 import * as pluginShell from 'prettier-plugin-shell';
@@ -32,10 +31,6 @@ export const GLOB_SET_SHELL = createGlobSet(
 		extensions.map((extension) => `*${extension}`),
 		filenames,
 	])
-);
-
-export const GLOB_SET_SHELL_HOOKS = createGlobSet(
-	SHELL_HOOK_DIRECTORY_NAMES.map((directory) => `**/${directory}/*`)
 );
 
 export const GLOB_SET_YAML = getSupportedLanguagePatterns('YAML');

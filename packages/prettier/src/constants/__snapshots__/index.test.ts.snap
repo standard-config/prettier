@@ -148,11 +148,6 @@ exports[`exposes correct constants 1`] = `
     "zshenv",
     "zshrc",
   ],
-  "GLOB_SET_SHELL_HOOKS": [
-    "**/.hooks/*",
-    "**/.husky/*",
-    "**/.vite-hooks/*",
-  ],
   "GLOB_SET_YAML": [
     ".clang-format",
     ".clang-tidy",

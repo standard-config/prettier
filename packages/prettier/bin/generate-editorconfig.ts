@@ -2,30 +2,32 @@ import type {
 	EditorConfigProperties,
 	EditorConfigSection,
 } from '@standard-config/utilities/types';
+import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import createGlobSet from '@standard-config/utilities/create-glob-set';
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { getSupportInfo } from 'prettier';
 import { options as shellOptions } from 'prettier-plugin-shell';
 import BASE_CONFIG from '../src/base-config/index.ts';
 import {
 	GLOB_SET_MARKDOWN,
 	GLOB_SET_MDX,
 	GLOB_SET_SHELL,
-	GLOB_SET_SHELL_HOOKS,
 	GLOB_SET_YAML,
 } from '../src/constants/index.ts';
 
 const { shTabWidth, shUseTabs, tabWidth, useTabs } = BASE_CONFIG;
 
-/**
- * The `[*]` section mirrors Prettier’s global indentation options.
- */
+const defaultIndentation: EditorConfigProperties = {
+	indent_size: tabWidth!,
+	indent_style: useTabs ? 'tab' : 'space',
+};
+
 const defaults: EditorConfigProperties = {
 	/* oxlint-disable-next-line unicorn/text-encoding-identifier-case */
 	charset: 'utf-8',
 	end_of_line: 'lf',
-	indent_size: tabWidth!,
-	indent_style: useTabs ? 'tab' : 'space',
+	...defaultIndentation,
 	insert_final_newline: true,
 	trim_trailing_whitespace: true,
 };
@@ -39,11 +41,29 @@ const shellIndentation: EditorConfigProperties = {
 		(shUseTabs ?? shellOptions.shUseTabs.default) ? 'tab' : 'space',
 };
 
-/**
- * Sections are in alphabetical order by label, and the hand-written ones only
- * include the properties that differ from `[*]`.
- */
+// Prettier recognizes dotless file names such as `Jakefile` before checking for
+// hooks. The exceptions cover ASCII case variants of those names.
+const { languages } = await getSupportInfo();
+const hookDirectories = `**/${groupPatterns(SHELL_HOOK_DIRECTORY_NAMES)}`;
+const hookExceptions = createGlobSet(
+	'*.*',
+	languages
+		.flatMap(({ filenames = [] }) => filenames)
+		.filter((name) => !name.includes('.'))
+).map((pattern) =>
+	pattern.replaceAll(
+		/[a-z]/gi,
+		(letter) => `[${letter.toUpperCase()}${letter.toLowerCase()}]`
+	)
+);
+
 const sections: EditorConfigSection[] = [
+	['Hooks', [`${hookDirectories}/*`], shellIndentation],
+	[
+		'Hook Exceptions',
+		[`${hookDirectories}/${groupPatterns(hookExceptions)}`],
+		defaultIndentation,
+	],
 	[
 		'Markdown',
 		createGlobSet(GLOB_SET_MARKDOWN, GLOB_SET_MDX),
@@ -52,7 +72,6 @@ const sections: EditorConfigSection[] = [
 		},
 	],
 	['Shell', GLOB_SET_SHELL, shellIndentation],
-	['Shell Hooks', GLOB_SET_SHELL_HOOKS, shellIndentation],
 	[
 		'YAML',
 		GLOB_SET_YAML,
@@ -85,7 +104,7 @@ function formatSection(
 	patterns: ReadonlyArray<string>,
 	properties: EditorConfigProperties
 ): string {
-	const lines = [`[${formatSectionHeading(patterns)}]`];
+	const lines = [`[${groupPatterns(patterns)}]`];
 
 	for (const [key, value] of Object.entries(properties)) {
 		lines.push(`${key} = ${value}`);
@@ -97,7 +116,7 @@ function formatSection(
 /**
  * Returns a single glob unchanged or groups multiple globs in braces.
  */
-function formatSectionHeading(patterns: ReadonlyArray<string>): string {
+function groupPatterns(patterns: ReadonlyArray<string>): string {
 	if (patterns.length === 1) {
 		return patterns[0]!;
 	}
