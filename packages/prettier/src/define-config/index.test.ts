@@ -1,4 +1,5 @@
 import type { Config as PrettierConfig } from 'prettier';
+import type { StandardConfig } from '../index.ts';
 import { mkdtempDisposableSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -9,8 +10,20 @@ import { parsers } from 'prettier/plugins/babel';
 import { expect, expectTypeOf, test } from 'vite-plus/test';
 import defineConfig from './index.ts';
 
-test('returns a Prettier config', () => {
+test('accepts `StandardConfig` and returns a Prettier config', () => {
+	type Override = NonNullable<StandardConfig['overrides']>[number];
+
+	expectTypeOf(defineConfig).parameters.toEqualTypeOf<
+		[config?: StandardConfig]
+	>();
 	expectTypeOf(defineConfig).returns.toEqualTypeOf<PrettierConfig>();
+
+	expectTypeOf<StandardConfig['printWidth']>().toEqualTypeOf<
+		number | undefined
+	>();
+	expectTypeOf<Override['options']['printWidth']>().toEqualTypeOf<
+		number | undefined
+	>();
 });
 
 test('removes top-level defaults set to `undefined`', () => {
@@ -26,9 +39,14 @@ test('removes top-level defaults set to `undefined`', () => {
 	expect(config.plugins?.[0]).toHaveProperty('options.tsCommentWrap');
 });
 
-test('rejects `null` for top-level options', () => {
+test('throws a `TypeError` when a top-level option is `null`', () => {
+	expectTypeOf<null>().not.toExtend<
+		StandardConfig['overrides' | 'plugins']
+	>();
+
 	expect(() =>
-		defineConfig({ printWidth: null as never })
+		/* @ts-expect-error */
+		defineConfig({ printWidth: null })
 	).toThrowErrorMatchingInlineSnapshot(
 		`[TypeError: [standard-config] Use \`undefined\` instead of \`null\` to unset \`printWidth\`]`
 	);

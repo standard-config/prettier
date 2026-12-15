@@ -1,5 +1,3 @@
-import type { Options as PrettierOptions } from 'prettier';
-
 export type CommentBlockOptions = {
 	indentation: string;
 	printWidth: number;
@@ -65,7 +63,3 @@ export type EditorConfigSection = [
 	patterns: ReadonlyArray<string>,
 	properties: EditorConfigProperties,
 ];
-
-export type PrettierPlugin = NonNullable<PrettierOptions['plugins']>[number];
-
-export type PrettierPlugins = PrettierPlugin[];

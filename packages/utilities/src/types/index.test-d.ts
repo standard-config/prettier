@@ -1,11 +1,8 @@
-import type { Plugin } from 'prettier';
 import type {
 	CommentBlockOptions,
 	CommentSyntax,
 	EditorConfigProperties,
 	EditorConfigSection,
-	PrettierPlugin,
-	PrettierPlugins,
 } from './index.d.ts';
 import { expectTypeOf, test } from 'vite-plus/test';
 
@@ -45,8 +42,4 @@ test('exposes valid types', () => {
 			properties: EditorConfigProperties,
 		]
 	>();
-
-	expectTypeOf<PrettierPlugin>().toEqualTypeOf<Plugin | string | URL>();
-
-	expectTypeOf<PrettierPlugins>().toEqualTypeOf<PrettierPlugin[]>();
 });

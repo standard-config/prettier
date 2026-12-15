@@ -1,7 +1,7 @@
 import type { Options as PrettierOptions } from 'prettier';
 import type {} from 'prettier-plugin-json-jsonc';
 import type {} from 'prettier-plugin-markdown-html';
-import type {} from 'prettier-plugin-shell';
+import type {} from 'prettier-plugin-shell/types';
 import type {} from 'prettier-plugin-sort-json';
 import type {} from 'prettier-plugin-typescript';
 import type {} from 'prettier-plugin-yaml';
