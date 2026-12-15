@@ -26,22 +26,20 @@ export default function mergeConfig(
 		);
 	}
 
-	const result = clone(baseConfig);
+	const result = copyConfig(baseConfig);
+	const custom = copyConfig(extensionConfig);
 
 	// Append the plugins before merging overrides so custom overrides keep
 	// their own plugin lists.
-	if (isArray(extensionConfig.plugins) && isArray(result.overrides)) {
+	if (isArray(custom.plugins) && isArray(result.overrides)) {
 		for (const { options } of result.overrides) {
 			if (isArray(options.plugins)) {
-				options.plugins = [
-					...options.plugins,
-					...clone(extensionConfig.plugins),
-				];
+				options.plugins = [...options.plugins, ...custom.plugins];
 			}
 		}
 	}
 
-	for (const [key, value] of Object.entries(extensionConfig)) {
+	for (const [key, value] of Object.entries(custom)) {
 		if (value === null) {
 			throw new TypeError(
 				`[standard-config] Use \`undefined\` instead of \`null\` to unset \`${key}\``
@@ -55,11 +53,44 @@ export default function mergeConfig(
 		}
 
 		if (APPENDED_KEYS.has(key) && isArray(value) && isArray(result[key])) {
-			result[key] = [...result[key], ...clone(value)];
+			result[key] = [...result[key], ...value];
 			continue;
 		}
 
-		result[key] = typeof value === 'object' ? clone(value) : value;
+		result[key] = value;
+	}
+
+	return result;
+}
+
+/**
+ * Copies each option separately so a function in one option can’t prevent
+ * cloning the others. Preserves plugin instances in the config and its
+ * overrides because cloning them can trigger getters or lose inherited hooks.
+ */
+function copyConfig(
+	config: StandardConfig,
+	scope: 'config' | 'override' = 'config'
+): StandardConfig {
+	const result = { ...config };
+
+	for (const [key, value] of Object.entries(result)) {
+		// Inside a file override, `overrides` can be a plugin option.
+		if (
+			scope === 'config' &&
+			key === 'overrides' &&
+			isArray(result.overrides)
+		) {
+			result.overrides = result.overrides.map(
+				({ options, ...patterns }) =>
+					Object.assign(clone(patterns), {
+						options: copyConfig(options, 'override'),
+					})
+			);
+		} else if (isObject(value)) {
+			result[key] =
+				key === 'plugins' && isArray(value) ? [...value] : clone(value);
+		}
 	}
 
 	return result;

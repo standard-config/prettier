@@ -2,9 +2,10 @@ import type { Config as PrettierConfig } from 'prettier';
 import { mkdtempDisposableSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { getFileInfo } from 'prettier';
+import { format, getFileInfo } from 'prettier';
 import * as pluginShell from 'prettier-plugin-shell';
 import * as pluginTypeScript from 'prettier-plugin-typescript';
+import { parsers } from 'prettier/plugins/babel';
 import { expect, expectTypeOf, test } from 'vite-plus/test';
 import defineConfig from './index.ts';
 
@@ -69,6 +70,28 @@ test('resolves every plugin name in the base config', () => {
 	].filter((plugin) => typeof plugin === 'string' && !isAbsolute(plugin));
 
 	expect(names).toStrictEqual([]);
+});
+
+test('preserves parser hooks defined on a plugin’s prototype', async () => {
+	class BabelPlugin {
+		get parsers() {
+			return {
+				babel: {
+					...parsers.babel,
+					preprocess: (text: string) => text.replace('bar', 'baz'),
+				},
+			};
+		}
+	}
+
+	const options = defineConfig({
+		parser: 'babel',
+		plugins: [new BabelPlugin()],
+	});
+	const output = await format('foo(  bar  )\n', options);
+
+	expect(output).toBe('foo(baz);\n');
+	await expect(format(output, options)).resolves.toBe(output);
 });
 
 test.each([

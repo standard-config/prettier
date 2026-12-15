@@ -2,7 +2,7 @@ import type {
 	StandardConfig,
 	StandardConfigDefaults,
 } from '../types/index.d.ts';
-import { expect, expectTypeOf, test } from 'vite-plus/test';
+import { expect, expectTypeOf, test, vi } from 'vite-plus/test';
 import mergeConfig from './index.ts';
 
 test('returns Standard Config', () => {
@@ -216,6 +216,35 @@ test('keeps duplicate `plugins` in base overrides', () => {
 	]);
 });
 
+test('preserves plugin identity without reading parser maps', () => {
+	const readParsers = vi.fn(() => ({}));
+	const plugin = {
+		get parsers() {
+			return readParsers();
+		},
+	};
+	const plugins = [plugin];
+	const override = { files: ['*.json'], options: { plugins } };
+	const result = mergeConfig(
+		{ plugins, overrides: [override] },
+		{ plugins, overrides: [override] }
+	);
+
+	const [builtIn, custom] = result.overrides!;
+
+	expect(readParsers).not.toHaveBeenCalled();
+
+	for (const list of [result.plugins, builtIn!.options.plugins]) {
+		expect(list).toHaveLength(2);
+		expect(list?.[0]).toBe(plugin);
+		expect(list?.[1]).toBe(plugin);
+	}
+
+	expect(custom!.options.plugins).not.toBe(plugins);
+	expect(custom!.options.plugins).toHaveLength(1);
+	expect(custom!.options.plugins?.[0]).toBe(plugin);
+});
+
 test('keeps base override `plugins` without custom `plugins`', () => {
 	const baseConfig = {
 		overrides: [
@@ -263,6 +292,30 @@ test('removes `plugins` when the custom config sets them to `undefined`', () => 
 		singleQuote: true,
 		useTabs: true,
 	});
+});
+
+test('preserves a plugin option named `overrides` inside a file override', () => {
+	const values = ['foo', 'bar'];
+	const override = { files: ['*.js'], options: { overrides: values } };
+	const result = mergeConfig({}, { overrides: [override] });
+
+	expect(result.overrides).toStrictEqual([override]);
+	expect(result.overrides![0]!.options.overrides).not.toBe(values);
+});
+
+test('ignores inherited and non-enumerable `overrides`', () => {
+	const base = {
+		overrides: [{ files: ['*.json'], options: { tabWidth: 2 } }],
+	};
+	const readOverrides = vi.fn(() => undefined);
+	const inherited = Object.create({ overrides: undefined }) as StandardConfig;
+	const hidden = Object.defineProperty({}, 'overrides', {
+		get: readOverrides,
+	});
+
+	expect(mergeConfig(base, inherited)).toStrictEqual(base);
+	expect(mergeConfig(base, hidden)).toStrictEqual(base);
+	expect(readOverrides).not.toHaveBeenCalled();
 });
 
 test('keeps base `overrides` when the custom config omits them', () => {
@@ -400,6 +453,14 @@ test('replaces the base `jsonSortOrder` and `packageSortOrder` arrays', () => {
 		jsonSortOrder: ['baz'],
 		packageSortOrder: ['qux'],
 	});
+});
+
+test('copies option arrays even when another option is a function', () => {
+	const packageSortOrder = ['foo', 'bar'];
+	const result = mergeConfig({}, { foo: vi.fn(), packageSortOrder });
+
+	expect(result.packageSortOrder).toStrictEqual(packageSortOrder);
+	expect(result.packageSortOrder).not.toBe(packageSortOrder);
 });
 
 test('removes `overrides` when the custom config sets them to `undefined`', () => {

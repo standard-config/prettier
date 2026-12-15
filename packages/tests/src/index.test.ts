@@ -346,6 +346,11 @@ test.each([
 		output: '{\n\t"branches": [\n\t\t"main",\n\t\t"next"\n\t],\n\t"plugins": [\n\t\t"foo",\n\t\t"bar"\n\t]\n}\n',
 	},
 	{
+		filepath: 'foo.md',
+		input: '---\nfoo: "bar"\n---\n\n<div   id="foo"   class="bar">baz</div>\n\n```json\n[1,2]\n```\n',
+		output: '---\nfoo: bar\n---\n\n<div\n    id="foo"\n    class="bar"\n>\n    baz\n</div>\n\n```json\n[\n    1,\n    2\n]\n```\n',
+	},
+	{
 		filepath: 'package.json',
 		input: '{"scripts":{"foo":"bar"},"description":"foo","name":"foo","version":"1.0.0"}',
 		output: '{\n\t"name": "foo",\n\t"version": "1.0.0",\n\t"description": "foo",\n\t"scripts": {\n\t\t"foo": "bar"\n\t}\n}\n',
