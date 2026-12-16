@@ -2,6 +2,10 @@ import type { Options, ParserOptions, Printer } from 'prettier';
 import type { ParserName, TextRange } from '../types/index.d.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { format, formatWithCursor, getSupportInfo } from 'prettier';
+import {
+	skipWhitespaceBackward,
+	skipWhitespaceForward,
+} from '../skip-whitespace/index.ts';
 
 export type FoundComment = {
 	/**
@@ -275,13 +279,7 @@ export default async function findComments(
  * Checks whether only whitespace separates the comment from an opening brace.
  */
 function followsOpeningBrace(text: string, offset: number): boolean {
-	let index = offset;
-
-	while (index > 0 && /\s/.test(text[index - 1]!)) {
-		index -= 1;
-	}
-
-	return text[index - 1] === '{';
+	return text[skipWhitespaceBackward(text, offset) - 1] === '{';
 }
 
 /**
@@ -306,6 +304,19 @@ export async function formatCode(
 	);
 
 	return { cursorOffset, text: formatted };
+}
+
+/**
+ * Checks whether `no-fallthrough` looks for a marker here. The comment must
+ * immediately precede the next `case` or `default`, or the closing brace if the
+ * preceding clause consists of a single block.
+ */
+export function isAtFallThroughPosition(
+	text: string,
+	end: number,
+	{ fallThroughOffsets }: FoundComments
+): boolean {
+	return fallThroughOffsets.has(skipWhitespaceForward(text, end));
 }
 
 /**

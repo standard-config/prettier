@@ -1,4 +1,4 @@
-import type { ParserOptions } from 'prettier';
+import type { ShellOptions } from '../types/index.d.ts';
 import {
 	PBS_DIRECTIVE_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,
@@ -22,7 +22,7 @@ const INDENTATION_PATTERN = /^[ \t]*$/;
 export default async function preservePrefixedComments(
 	original: string,
 	printed: string,
-	options: ParserOptions
+	options: Pick<ShellOptions, 'variant'>
 ): Promise<string> {
 	if (original === printed || !/#(?:[#:]|PBS)/i.test(original)) {
 		return printed;
@@ -89,7 +89,7 @@ export default async function preservePrefixedComments(
  */
 async function getPrefixedComments(
 	lines: ReadonlyArray<string>,
-	options: ParserOptions
+	options: Pick<ShellOptions, 'variant'>
 ): Promise<PrefixedComment[]> {
 	const { fullLine, trailing } = await findComments(lines, options);
 	const comments: PrefixedComment[] = [];

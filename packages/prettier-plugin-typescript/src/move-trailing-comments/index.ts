@@ -3,7 +3,7 @@ import type { FoundComment, FoundComments } from '../find-comments/index.ts';
 import type { CommentEdit, TextRange } from '../types/index.d.ts';
 import {
 	NEXT_LINE_DIRECTIVE_PATTERN,
-	SUPPRESSION_PATTERN,
+	NOSONAR_PATTERN,
 } from '@standard-config/utilities/constants';
 import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import formatCommentBlock from '@standard-config/utilities/format-comment-block';
@@ -33,6 +33,8 @@ import createCommentSyntax, {
 	isNextLineDirective,
 	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
+import { isAtFallThroughPosition } from '../find-comments/index.ts';
+import { skipWhitespaceBackward } from '../skip-whitespace/index.ts';
 
 type CommentIndex = {
 	/**
@@ -107,14 +109,9 @@ export default function moveTrailingComments(
 			continue;
 		}
 
-		// ESLint’s `no-fallthrough` rule recognizes a fall-through comment only
-		// when it’s the last comment before a `case` or `default`, or at the
-		// end of a block that forms a clause’s whole body.
-		const nextCodePattern = /\S/g;
-		nextCodePattern.lastIndex = comment.end;
 		const isFallThrough =
 			hasFallThroughMarker(commentText) &&
-			fallThroughOffsets.has(nextCodePattern.exec(text)?.index ?? -1);
+			isAtFallThroughPosition(text, comment.end, found);
 
 		// A moved suppression could cover different code, and a moved directive
 		// could start applying to the code around it.
@@ -165,7 +162,7 @@ export default function moveTrailingComments(
 			isBlockDirectiveInAnyCase(directive) ||
 			isLineDirectiveInAnyCase(directive) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(directive) ||
-			SUPPRESSION_PATTERN.test(directive) ||
+			NOSONAR_PATTERN.test(directive) ||
 			TYPESCRIPT_DIRECTIVE_PATTERN.test(directive) ||
 			UNFINISHED_SETTING_PATTERN.test(directive)
 		) {
@@ -528,10 +525,7 @@ function isAfterEmptyClause(
 	let index = offset;
 
 	for (;;) {
-		while (index > 0 && /\s/.test(text[index - 1]!)) {
-			index -= 1;
-		}
-
+		index = skipWhitespaceBackward(text, index);
 		const previous = comments.findAround(index);
 
 		if (previous === undefined) {
@@ -550,12 +544,7 @@ function isAfterFallThrough(
 	offset: number,
 	found: FoundComments
 ): boolean {
-	let index = offset;
-
-	while (index > 0 && /\s/.test(text[index - 1]!)) {
-		index -= 1;
-	}
-
+	const index = skipWhitespaceBackward(text, offset);
 	const previous = getCommentIndex(found).findAround(index);
 
 	return (

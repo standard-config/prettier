@@ -1,8 +1,8 @@
-import type { ParserOptions } from 'prettier';
 import { expect, test } from 'vite-plus/test';
+import { BASH_VARIANT } from '../constants/index.ts';
 import printWithoutComments from './index.ts';
 
-const OPTIONS = {} as unknown as ParserOptions;
+const OPTIONS = { filepath: 'foo.sh', variant: BASH_VARIANT };
 
 test('prints code without its comments', async () => {
 	await expect(

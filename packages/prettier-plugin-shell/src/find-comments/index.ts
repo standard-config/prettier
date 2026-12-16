@@ -1,9 +1,9 @@
-import type { ParserOptions } from 'prettier';
+import type { ShellOptions } from '../types/index.d.ts';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { createSourceIndex, parse, walk } from 'sh-syntax';
 
-export type FoundComments = {
+type FoundComments = {
 	/**
 	 * This set contains the indexes of lines that hold only a comment.
 	 */
@@ -19,7 +19,7 @@ export type FoundComments = {
  */
 export default async function findComments(
 	lines: ReadonlyArray<string>,
-	options: ParserOptions
+	options: Pick<ShellOptions, 'variant'>
 ): Promise<FoundComments> {
 	const foundComments: FoundComments = {
 		fullLine: new Set(),
@@ -33,7 +33,7 @@ export default async function findComments(
 
 	const root = await parse(text, {
 		keepComments: true,
-		variant: options.variant as number | undefined,
+		variant: options.variant,
 	});
 	const sourceIndex = createSourceIndex(text);
 	const comments: Array<{ line: number; offset: number }> = [];
@@ -63,6 +63,13 @@ export default async function findComments(
 	}
 
 	return foundComments;
+}
+
+/**
+ * Returns the spaces and tabs at the start of a line.
+ */
+export function getIndentation(line: string): string {
+	return /^[ \t]*/.exec(line)![0];
 }
 
 /**

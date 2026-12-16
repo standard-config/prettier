@@ -1,8 +1,8 @@
-import type { ParserOptions } from 'prettier';
 import { expect, test } from 'vite-plus/test';
+import { BASH_VARIANT } from '../constants/index.ts';
 import preservePrefixedComments from './index.ts';
 
-const OPTIONS = {} as unknown as ParserOptions;
+const OPTIONS = { variant: BASH_VARIANT };
 
 test('keeps the source when a printer loses or changes a protected comment', async () => {
 	const input = '## foo\necho bar\n';

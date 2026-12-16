@@ -1,4 +1,4 @@
-import type { ParserOptions } from 'prettier';
+import type { ShellOptions } from '../types/index.d.ts';
 import { processor } from 'sh-syntax';
 
 /**
@@ -6,7 +6,7 @@ import { processor } from 'sh-syntax';
  */
 export default async function printWithoutComments(
 	text: string,
-	options: ParserOptions
+	options: Pick<ShellOptions, 'filepath' | 'variant'>
 ): Promise<string | undefined> {
 	// Like Prettier, print nothing for text that holds only whitespace.
 	if (text.trim() === '') {
@@ -18,7 +18,7 @@ export default async function printWithoutComments(
 			filepath: options.filepath,
 			keepComments: false,
 			print: true,
-			variant: options.variant as number | undefined,
+			variant: options.variant,
 		});
 	} catch {
 		return undefined;

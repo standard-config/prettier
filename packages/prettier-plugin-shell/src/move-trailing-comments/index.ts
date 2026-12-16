@@ -1,8 +1,8 @@
-import type { ParserOptions } from 'prettier';
+import type { ShellOptions } from '../types/index.d.ts';
 import {
 	GITLEAKS_ALLOW_PATTERN,
 	NEXT_LINE_DIRECTIVE_PATTERN,
-	SUPPRESSION_PATTERN,
+	NOSONAR_PATTERN,
 } from '@standard-config/utilities/constants';
 import createMarkPrefix from '@standard-config/utilities/create-mark-prefix';
 import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
@@ -22,6 +22,7 @@ import {
 } from '../constants/index.ts';
 import { isSchedulerDirectiveLine } from '../create-comment-syntax/index.ts';
 import findComments, {
+	getIndentation,
 	isBelowNextLineDirective,
 	isBelowPhysicalSuppression,
 } from '../find-comments/index.ts';
@@ -49,7 +50,10 @@ const MAX_REPRINTS = 3;
  */
 export default async function moveTrailingComments(
 	text: string,
-	options: ParserOptions,
+	options: Pick<
+		ShellOptions,
+		'filepath' | 'tabWidth' | 'useTabs' | 'variant'
+	>,
 	reprint: (text: string) => Promise<string>
 ): Promise<string> {
 	const lines = text.split('\n');
@@ -88,13 +92,13 @@ export default async function moveTrailingComments(
 			GITLEAKS_ALLOW_PATTERN.test(comment) ||
 			IGNORE_MARKER_PATTERN.test(comment) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
+			NOSONAR_PATTERN.test(comment) ||
 			PRAGMA_VARIANT_PATTERN.test(comment.slice(1).trim()) ||
 			SCHEDULER_DIRECTIVE_PATTERN.test(commentText) ||
 			hasCSpellDirective(line) ||
 			hasPhysicalLineSuppression(comment) ||
 			hasPhysicalLineSuppression(line) ||
-			isBelowPhysicalSuppression(lines, index) ||
-			SUPPRESSION_PATTERN.test(comment)
+			isBelowPhysicalSuppression(lines, index)
 		) {
 			continue;
 		}
@@ -364,7 +368,7 @@ function countHashes(text: string): number {
 function getBodyIndentation(
 	line: string,
 	bodyLine: string,
-	{ tabWidth, useTabs }: ParserOptions
+	{ tabWidth, useTabs }: Pick<ShellOptions, 'tabWidth' | 'useTabs'>
 ): string {
 	const indentation = getIndentation(line);
 	const bodyIndentation = getIndentation(bodyLine);
@@ -374,13 +378,6 @@ function getBodyIndentation(
 	}
 
 	return indentation + (useTabs ? '\t' : ' '.repeat(tabWidth));
-}
-
-/**
- * Returns the spaces and tabs at the start of a line.
- */
-function getIndentation(line: string): string {
-	return /^[ \t]*/.exec(line)![0];
 }
 
 /**

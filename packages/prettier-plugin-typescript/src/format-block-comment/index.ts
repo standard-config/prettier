@@ -4,6 +4,7 @@ import type {
 } from '@standard-config/utilities/types';
 import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import formatCommentBlock, {
+	FENCE_PATTERN,
 	fillCommentText,
 	findLiteralBlockLines,
 	findMultilineCodeSpanRanges,
@@ -21,9 +22,12 @@ import {
 	hasPhysicalLineSuppression,
 	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
-import { COVERAGE_RANGE_PATTERN } from '../constants/index.ts';
 import {
-	getLastCommentLine,
+	COVERAGE_RANGE_PATTERN,
+	LEGAL_TAG_PATTERN,
+} from '../constants/index.ts';
+import {
+	hasClosingLineSuppression,
 	hasFlowPragma,
 	hasLineSensitiveMarker,
 	hasReactRefreshReset,
@@ -92,10 +96,6 @@ const HANGING_INDENT = '    ';
 const MARKDOWN_BLOCK_PATTERN =
 	/^(?:#{1,6}(?:[ \t]|$)|(?:[*_-][ \t]*){3,}$|>|[-=]+[ \t]*$)/;
 
-// The info string of a backtick fence can contain U+2028 or U+2029. A backtick
-// anywhere in that string rules out the fence.
-const MARKDOWN_FENCE_START_PATTERN = /^(?:`{3,}(?![^\n\r]*`)|~{3,})/;
-
 const MARKDOWN_QUOTE_PREFIX_PATTERN = /^(?: {0,3}>[ \t]?)+/;
 
 const NAMED_TAGS = new Set([
@@ -152,10 +152,8 @@ export default function formatBlockComment(
 		comment.startsWith('/*!') ||
 		comment.startsWith('/***') ||
 		comment.endsWith('**/') ||
-		/@(?:license|preserve)\b/i.test(comment) ||
-		/^[*/]*\s*@ts-(?:expect-error|ignore)/i.test(
-			getLastCommentLine(comment)
-		) ||
+		LEGAL_TAG_PATTERN.test(comment) ||
+		hasClosingLineSuppression(comment) ||
 		commentLines.some(hasEditorModeline) ||
 		hasFlowPragma(comment) ||
 		hasReactRefreshReset(comment) ||
@@ -409,7 +407,7 @@ function findMarkdownBlocks(
 				paragraph =
 					quotedText !== '' &&
 					!isMarkdownBoundary(quotedText) &&
-					!MARKDOWN_FENCE_START_PATTERN.test(quotedText)
+					!FENCE_PATTERN.test(quotedText)
 						? 'quote'
 						: 'none';
 				itemContentIndentation = 0;
@@ -571,7 +569,7 @@ function findProtectedCodeSpanLines(
 			block !== 'literal' &&
 			literalLines?.has(index) !== true &&
 			!isMarkdownBoundary(text) &&
-			(!quote || !MARKDOWN_FENCE_START_PATTERN.test(text));
+			(!quote || !FENCE_PATTERN.test(text));
 		const startsList = getMarkdownBlock
 			? block === 'item'
 			: LIST_MARKER_PATTERN.test(text);

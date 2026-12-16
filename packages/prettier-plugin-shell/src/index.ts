@@ -6,7 +6,7 @@ import type {
 	SupportLanguage,
 } from 'prettier';
 import type { File, Node } from 'sh-syntax';
-import type { PluginOptions } from './types/index.d.ts';
+import type { PluginOptions, ShellOptions } from './types/index.d.ts';
 import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { basename, dirname } from 'node:path';
@@ -22,8 +22,6 @@ import inferVariant from './infer-variant/index.ts';
 import moveTrailingComments from './move-trailing-comments/index.ts';
 import preservePrefixedComments from './preserve-prefixed-comments/index.ts';
 import wrapComments from './wrap-comments/index.ts';
-
-type ShellOptions = ParserOptions & { variant: number };
 
 const PARSER_VARIANTS = new Map<string, number>([
 	['bats', BATS_VARIANT],

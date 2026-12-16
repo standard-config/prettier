@@ -1,10 +1,11 @@
-import type { ParserOptions } from 'prettier';
+import type { ShellOptions } from '../types/index.d.ts';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
 import formatCommentBlock from '@standard-config/utilities/format-comment-block';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { LEADING_TRIVIA_LINE_PATTERN } from '../constants/index.ts';
 import createCommentSyntax from '../create-comment-syntax/index.ts';
 import findComments, {
+	getIndentation,
 	isBelowNextLineDirective,
 } from '../find-comments/index.ts';
 import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.ts';
@@ -16,7 +17,7 @@ const EMPTY_COMMENT_PATTERN = /^#[ \t]*$/;
  */
 export default async function wrapComments(
 	text: string,
-	options: ParserOptions
+	options: Pick<ShellOptions, 'printWidth' | 'tabWidth' | 'variant'>
 ): Promise<string> {
 	const lines = text.split('\n');
 	const found = await findComments(lines, options);
@@ -118,7 +119,7 @@ export default async function wrapComments(
 		const end = Math.min(lineStarts[index]!, text.length);
 		const output =
 			formattedBlock.map((line) => indentation + line).join('\n') +
-			(formattedBlock.length > 0 && index < lines.length ? '\n' : '');
+			(index < lines.length ? '\n' : '');
 
 		parts.push(text.slice(offset, lineStarts[start]), output);
 		offset = end;
@@ -126,11 +127,4 @@ export default async function wrapComments(
 
 	parts.push(text.slice(offset));
 	return parts.join('');
-}
-
-/**
- * Returns the spaces and tabs at the start of a line.
- */
-function getIndentation(line: string): string {
-	return /^[ \t]*/.exec(line)![0];
 }

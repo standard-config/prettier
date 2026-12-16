@@ -1,3 +1,5 @@
+import type { ParserOptions } from 'prettier';
+
 export interface PluginOptions {
 	/**
 	 * Wrap comments to the preferred line length. `full-line` skips trailing
@@ -25,3 +27,5 @@ export interface PluginOptions {
 declare module 'prettier' {
 	interface Options extends PluginOptions {}
 }
+
+export type ShellOptions = ParserOptions & { variant: number };

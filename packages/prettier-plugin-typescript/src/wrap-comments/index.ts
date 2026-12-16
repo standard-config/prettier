@@ -32,7 +32,10 @@ import createCommentSyntax, {
 	isNextLineDirective,
 	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
-import findComments, { formatCode } from '../find-comments/index.ts';
+import findComments, {
+	formatCode,
+	isAtFallThroughPosition,
+} from '../find-comments/index.ts';
 import formatBlockComment from '../format-block-comment/index.ts';
 import mapCursor from '../map-cursor/index.ts';
 import moveTrailingComments, {
@@ -493,20 +496,6 @@ function groupComments(
 	}
 
 	return groups;
-}
-
-/**
- * Checks whether this is the last comment before a case, default, or clause’s
- * closing brace where linters look for fall-through comments.
- */
-function isAtFallThroughPosition(
-	text: string,
-	end: number,
-	{ fallThroughOffsets }: FoundComments
-): boolean {
-	const nextCodePattern = /\S/g;
-	nextCodePattern.lastIndex = end;
-	return fallThroughOffsets.has(nextCodePattern.exec(text)?.index ?? -1);
 }
 
 /**

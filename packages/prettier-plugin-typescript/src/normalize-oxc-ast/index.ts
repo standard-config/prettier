@@ -2,6 +2,10 @@ import type { Comment } from 'oxc-parser';
 import type { OxcLanguage, OxcNode } from '../types/index.d.ts';
 import { visitorKeys } from 'oxc-parser';
 import { createTypeScriptError } from '../parse-oxc/index.ts';
+import {
+	skipWhitespaceBackward,
+	skipWhitespaceForward,
+} from '../skip-whitespace/index.ts';
 
 type Context = {
 	castCommentEnds: Set<number>;
@@ -83,7 +87,7 @@ export default function normalizeOxcAST(
  * Merges multi-line doc comments whose delimiters touch.
  */
 function mergeAdjacentDocComments(comments: Comment[]): void {
-	for (let index = comments.length - 2; index >= 0; index--) {
+	for (let index = comments.length - 2; index >= 0; index -= 1) {
 		const comment = comments[index]!;
 		const nextComment = comments[index + 1]!;
 
@@ -504,30 +508,4 @@ function isTypeCastComment({ type, value }: Comment): boolean {
 		value.startsWith('*') &&
 		TYPE_CAST_PATTERN.test(value)
 	);
-}
-
-/**
- * Returns the offset before any whitespace immediately to the left.
- */
-function skipWhitespaceBackward(text: string, offset: number): number {
-	let index = offset;
-
-	while (index > 0 && /\s/.test(text[index - 1]!)) {
-		index--;
-	}
-
-	return index;
-}
-
-/**
- * Returns the offset after any whitespace immediately to the right.
- */
-function skipWhitespaceForward(text: string, offset: number): number {
-	let index = offset;
-
-	while (index < text.length && /\s/.test(text[index]!)) {
-		index++;
-	}
-
-	return index;
 }

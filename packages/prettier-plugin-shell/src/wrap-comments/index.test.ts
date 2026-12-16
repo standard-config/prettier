@@ -1,8 +1,8 @@
-import type { ParserOptions } from 'prettier';
 import { expect, test } from 'vite-plus/test';
+import { BASH_VARIANT } from '../constants/index.ts';
 import wrapComments from './index.ts';
 
-const OPTIONS = { printWidth: 14, tabWidth: 2 } as unknown as ParserOptions;
+const OPTIONS = { printWidth: 14, tabWidth: 2, variant: BASH_VARIANT };
 
 test('leaves text without comments unchanged', async () => {
 	await expect(wrapComments('foo\n', OPTIONS)).resolves.toBe('foo\n');
@@ -29,7 +29,7 @@ test('formats comment blocks at their indentation', async () => {
 });
 
 test('counts tabs as `tabWidth` columns', async () => {
-	const options = { ...OPTIONS, tabWidth: 4 } as ParserOptions;
+	const options = { ...OPTIONS, tabWidth: 4 };
 
 	await expect(wrapComments('\t# foo bar baz\n', options)).resolves.toBe(
 		'\t# foo bar\n\t# baz\n'

@@ -4,6 +4,8 @@ export const GITLEAKS_ALLOW_PATTERN = /gitleaks:allow/i;
 export const NEXT_LINE_DIRECTIVE_PATTERN =
 	/^(?:\$Flow(?:ExpectedError|FixMe|Ignore|Issue)\b|(?:biome-ignore|deno-lint-ignore|(?:eslint|oxlint)-disable-next-line)\b|(?:c8|istanbul|v8)[ \t]+ignore\b|node:coverage\b|prettier-ignore$)/i;
 
+export const NOSONAR_PATTERN = /\bNOSONAR\b/i;
+
 // Semgrep accepts a `nosem` prefix after a literal space on the finding’s line
 // or after punctuation alone on the previous line.
 export const SEMGREP_MARKER_PATTERN = /(?:^[^a-z0-9]*| )nosem/i;
@@ -15,6 +17,3 @@ export const SHELL_HOOK_DIRECTORY_NAMES: ReadonlyArray<string> = [
 	'.husky',
 	'.vite-hooks',
 ];
-
-// Moving these suppression markers can change which code tools ignore.
-export const SUPPRESSION_PATTERN = /\b(?:gitleaks:allow|NOSONAR)\b/i;

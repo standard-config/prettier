@@ -19,6 +19,8 @@ export const EXACT_FALL_THROUGH_PATTERN = /^falls?\s?through$/iu;
 
 export const FALL_THROUGH_PATTERN = /falls?\s?through/iu;
 
+export const LEGAL_TAG_PATTERN = /@(?:license|preserve)\b/i;
+
 // Keep these directives in `//` form. Source map readers differ in which
 // whitespace they accept after `#` or `@`, so allow any amount of ECMAScript
 // whitespace there, including none.

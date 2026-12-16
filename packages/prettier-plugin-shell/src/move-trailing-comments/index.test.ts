@@ -1,9 +1,14 @@
-import type { ParserOptions } from 'prettier';
 import { print } from 'sh-syntax';
 import { expect, test } from 'vite-plus/test';
+import { BASH_VARIANT } from '../constants/index.ts';
 import moveTrailingComments from './index.ts';
 
-const OPTIONS = { tabWidth: 2, useTabs: false } as unknown as ParserOptions;
+const OPTIONS = {
+	filepath: 'foo.sh',
+	tabWidth: 2,
+	useTabs: false,
+	variant: BASH_VARIANT,
+};
 
 async function reprint(text: string): Promise<string> {
 	const output = await print(text);
@@ -50,7 +55,7 @@ test('indents comments on closing lines one level deeper than the line', async (
 
 test('respects `useTabs`', async () => {
 	const input = 'if foo; then\n\tcat << EOF\nbar\nEOF\nfi # baz\n';
-	const options = { tabWidth: 2, useTabs: true } as unknown as ParserOptions;
+	const options = { ...OPTIONS, useTabs: true };
 
 	await expect(
 		moveTrailingComments(input, options, reprintUnchanged)

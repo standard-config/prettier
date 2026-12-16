@@ -1,10 +1,17 @@
 import { expect, test } from 'vite-plus/test';
 import {
+	GITLEAKS_ALLOW_PATTERN,
 	NEXT_LINE_DIRECTIVE_PATTERN,
+	NOSONAR_PATTERN,
 	SEMGREP_MARKER_PATTERN,
 	SEMGREP_PREVIOUS_LINE_PATTERN,
-	SUPPRESSION_PATTERN,
 } from './index.ts';
+
+test('matches `gitleaks:allow` anywhere in a comment regardless of case', () => {
+	expect('gitleaks:allow').toMatch(GITLEAKS_ALLOW_PATTERN);
+	expect('foo -- gitleaks:allow').toMatch(GITLEAKS_ALLOW_PATTERN);
+	expect('fooGitleaks:Allowed').toMatch(GITLEAKS_ALLOW_PATTERN);
+});
 
 test('matches directives that cover the line below them', () => {
 	expect('$FlowFixMe[prop-missing]').toMatch(NEXT_LINE_DIRECTIVE_PATTERN);
@@ -17,12 +24,12 @@ test('matches directives that cover the line below them', () => {
 	expect('prettier-ignore foo').not.toMatch(NEXT_LINE_DIRECTIVE_PATTERN);
 });
 
-test('matches suppression markers', () => {
-	expect('gitleaks:allow').toMatch(SUPPRESSION_PATTERN);
-	expect('NOSONAR').toMatch(SUPPRESSION_PATTERN);
-	expect('foo -- gitleaks:allow').toMatch(SUPPRESSION_PATTERN);
+test('matches `NOSONAR` as a whole word regardless of case', () => {
+	expect('NOSONAR').toMatch(NOSONAR_PATTERN);
+	expect('foo -- nosonar').toMatch(NOSONAR_PATTERN);
 
-	expect('gitleaks:allowed').not.toMatch(SUPPRESSION_PATTERN);
+	expect('fooNOSONAR').not.toMatch(NOSONAR_PATTERN);
+	expect('NOSONARfoo').not.toMatch(NOSONAR_PATTERN);
 });
 
 test('distinguishes Semgrep markers on the finding line and the preceding line', () => {

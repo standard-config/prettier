@@ -21,9 +21,10 @@ type BlockNode =
 	| { type: 'empty' };
 
 const EMPTY_NODE: BlockNode = { type: 'empty' };
+
 // The info string of a backtick fence can contain U+2028 or U+2029. A backtick
 // anywhere in that string rules out the fence.
-const FENCE_PATTERN = /^(?:`{3,}(?![^\n\r]*`)|~{3,})/;
+export const FENCE_PATTERN = /^(?:`{3,}(?![^\n\r]*`)|~{3,})/;
 
 const HARD_BREAK_PATTERN = /(?: {2,}|(?<!\\)(?:\\\\)*\\)$/;
 

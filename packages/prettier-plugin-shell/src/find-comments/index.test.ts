@@ -1,9 +1,8 @@
-import type { ParserOptions } from 'prettier';
 import { expect, test } from 'vite-plus/test';
-import { BATS_VARIANT } from '../constants/index.ts';
+import { BASH_VARIANT, BATS_VARIANT } from '../constants/index.ts';
 import findComments from './index.ts';
 
-const OPTIONS = {} as unknown as ParserOptions;
+const OPTIONS = { variant: BASH_VARIANT };
 
 test('finds comments on lines of their own', async () => {
 	const input = ['# foo', 'bar'];
@@ -145,7 +144,7 @@ test('ignores hashes followed by a digit in a string', async () => {
 
 test('respects `variant`', async () => {
 	const input = ['@test "foo" {', '  # bar', '  run baz', '}'];
-	const options = { variant: BATS_VARIANT } as unknown as ParserOptions;
+	const options = { variant: BATS_VARIANT };
 
 	await expect(findComments(input, options)).resolves.toStrictEqual({
 		fullLine: new Set([1]),

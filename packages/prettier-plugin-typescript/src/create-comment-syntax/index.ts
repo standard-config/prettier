@@ -14,6 +14,7 @@ import {
 	CONFIGURATION_COMMENT_PATTERN,
 	COVERAGE_RANGE_PATTERN,
 	FALL_THROUGH_PATTERN,
+	LEGAL_TAG_PATTERN,
 	LINE_DIRECTIVE_PATTERN,
 	TYPESCRIPT_DIRECTIVE_PATTERN,
 	TYPESCRIPT_SUPPRESSION_PATTERN,
@@ -74,7 +75,7 @@ export default function createCommentSyntax(): CommentSyntax {
 			hasTypeScriptLineSuppression(line),
 		// Keep legal comments intact so bundlers recognize them.
 		isBlockKept: (line) =>
-			line.startsWith('//!') || /@(?:license|preserve)\b/i.test(line),
+			line.startsWith('//!') || LEGAL_TAG_PATTERN.test(line),
 		// ESLint ignores its configuration comments in `//` comments, so a line
 		// starting with `global` can join the prose above. Below a TypeScript
 		// suppression, `wrapComments` keeps such a line as written instead.
@@ -271,7 +272,7 @@ export function trimDirectiveWhitespace(text: string): string {
 /**
  * Returns the last line as TypeScript reads it, without leading whitespace.
  */
-export function getLastCommentLine(comment: string): string {
+function getLastCommentLine(comment: string): string {
 	return comment
 		.split(/[\n\r\u2028\u2029]/)
 		.at(-1)!
