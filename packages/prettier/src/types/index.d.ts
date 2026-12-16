@@ -91,8 +91,8 @@ type DefaultOptions = {
 };
 
 export type StandardOptions = {
-	// Prettier’s `Options` is a mapped type, so overlapping keys must be
-	// explicitly omitted before merging with `DefaultOptions`.
+	// With Prettier’s string index signature, `Omit` loses the types of named
+	// options. A direct intersection would rule out arrays for `jsonSortOrder`.
 	[
 		K in keyof PrettierOptions as K extends keyof DefaultOptions ? never : K
 	]: PrettierOptions[K];
