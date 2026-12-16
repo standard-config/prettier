@@ -13,6 +13,9 @@
 		"./*": "./src/*/index.ts",
 		"./types": "./src/types/index.d.ts"
 	},
+	"peerDependencies": {
+		"prettier": "*"
+	},
 	"devDependencies": {
 		"@standard-config/tsconfig": "catalog:",
 		"@types/node": "catalog:",
