@@ -50,14 +50,15 @@ for (const file of files) {
 	const options: Options = { ...OPTION_SETS.config, filepath: file };
 	const outcome = await compare(text, isTypeScript, options);
 
-	counts[outcome.type]++;
+	counts[outcome.type] += 1;
 
-	if (outcome.detail && examples.length < MAX_EXAMPLES) {
-		const label =
+	if (outcome.detail !== undefined && examples.length < MAX_EXAMPLES) {
+		const path = describeLine(file);
+		const headline =
 			outcome.type === 'ownError'
-				? 'Oxc formatting error'
-				: 'Different output';
-		examples.push(`${label}: ${file}\n  ${outcome.detail}`);
+				? `Failed to format ${path} with Oxc:`
+				: `Different output: ${path}`;
+		examples.push(`[standard-config] ${headline}\n\n${outcome.detail}`);
 	}
 }
 
@@ -65,11 +66,8 @@ process.stdout.write(
 	`Checked ${files.length} files in ${Math.round((performance.now() - startTime) / 1000)} s: ${JSON.stringify(counts)}\n`
 );
 
-for (const example of examples) {
-	process.stdout.write(`${example}\n`);
-}
-
 if (counts.different > 0 || counts.ownError > 0) {
+	process.stderr.write(`${examples.join('\n\n')}\n`);
 	process.exitCode = 1;
 }
 
@@ -103,7 +101,7 @@ async function compare(
 		});
 	} catch (error) {
 		return {
-			detail: (error as Error).message.split('\n')[0],
+			detail: error instanceof Error ? error.message : String(error),
 			type: 'ownError',
 		};
 	}
@@ -118,14 +116,19 @@ async function compare(
 	)!;
 
 	return {
-		detail: `Line ${line}\n    Built-in: ${describeLine(otherTextLine)}\n    Oxc:      ${describeLine(textLine)}`,
+		detail: `Line ${line}\n  Built-in: ${describeLine(otherTextLine)}\n  Oxc:      ${describeLine(textLine)}`,
 		type: 'different',
 	};
 }
 
 /**
- * Quotes line text so an empty line stays distinct from the end of the output.
+ * Escapes line breaks in paths and source text. An empty line stays distinct
+ * from the end of the output.
  */
 function describeLine(line: string | undefined): string {
-	return line === undefined ? '(end of output)' : JSON.stringify(line);
+	return line === undefined
+		? '(end of output)'
+		: JSON.stringify(line)
+				.replaceAll('\u2028', String.raw`\u2028`)
+				.replaceAll('\u2029', String.raw`\u2029`);
 }

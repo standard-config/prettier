@@ -15,7 +15,7 @@ export default function findFirstDifferentLine(
 	let index = 0;
 
 	while (lines[index] === otherLines[index]) {
-		index++;
+		index += 1;
 	}
 
 	return {

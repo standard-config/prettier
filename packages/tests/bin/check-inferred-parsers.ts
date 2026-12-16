@@ -29,9 +29,9 @@ for (const [filepath, parser] of Object.entries(EXPECTED_PARSERS)) {
 	});
 
 	if (inferredParser !== parser) {
-		mismatches++;
+		mismatches += 1;
 		process.stderr.write(
-			`${filepath}: expected \`${parser}\`, inferred \`${String(inferredParser)}\`\n`
+			`[standard-config] ${filepath}: expected \`${parser}\`, inferred \`${String(inferredParser)}\`\n`
 		);
 	}
 }
