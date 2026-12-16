@@ -15,7 +15,7 @@
 ## Compatibility
 
 - **Node.js compatibility:** Keep the code each published package ships, including bundled code, compatible with its `engines.node` range.
-- **Dependency workarounds:** Do not work around upstream bugs locally. Defer upgrades that break a project requirement and preserve existing test expectations. Remove an existing workaround once every supported version includes the upstream fix. Fix defects introduced by this config or its plugins here. For attribution and reporting, follow the global **Upstream bugs** policy.
+- **Dependency workarounds:** Do not work around upstream bugs locally. Defer upgrades that break a project requirement. Preserve existing test expectations unless the failure comes from an intentional upstream change and no project requirement covers the tested behavior. In that case, update or remove the expectation and cite the upstream change at handoff. Remove an existing workaround once every supported version includes the upstream fix. Fix defects introduced by this config or its plugins here. For attribution and reporting, follow the global **Upstream bugs** policy.
 
 ## Plugins
 

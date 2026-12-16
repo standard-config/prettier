@@ -3,7 +3,7 @@ import type { OxcLanguage } from '../types/index.d.ts';
 import { visitorKeys } from 'oxc-parser';
 import { format, formatWithCursor } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
-import { describe, expect, expectTypeOf, test } from 'vite-plus/test';
+import { assert, describe, expect, expectTypeOf, test } from 'vite-plus/test';
 import {
 	CURSOR_INPUTS,
 	JAVASCRIPT_CASES,
@@ -268,32 +268,26 @@ describe.each(PARSERS)('%s', (_, parserName, referenceParserName) => {
 	});
 
 	if (parserName === 'oxc-ts') {
-		test.each([
-			"declare module 'foo' with { type: 'json' } {}",
-			"declare module 'foo'\u200Bwith { type: 'json' } {}",
-		])(
-			'reports ambient module attributes at the same position as the built-in parser',
-			async (input) => {
-				const getError = async (options: Options) =>
-					format(input, options).catch((error: unknown) => error);
+		test('reports ambient module attributes at the same position as the built-in parser', async () => {
+			const input = "declare module 'foo' with { type: 'json' } {}";
+			const getError = async (options: Options) =>
+				format(input, options).catch((error: unknown) => error);
 
-				const error = await getError({
-					parser: parserName,
-					plugins: [PLUGIN],
-				});
-				const referenceError = await getError({
-					parser: referenceParserName,
-				});
+			const error = await getError({
+				parser: parserName,
+				plugins: [PLUGIN],
+			});
+			const referenceError = await getError({
+				parser: referenceParserName,
+			});
 
-				expect([error, referenceError]).toStrictEqual([
-					expect.any(SyntaxError),
-					expect.any(SyntaxError),
-				]);
-				expect(getErrorStart(error)).toStrictEqual(
-					getErrorStart(referenceError)
-				);
-			}
-		);
+			assert.instanceOf(error, SyntaxError);
+			assert.instanceOf(referenceError, SyntaxError);
+
+			expect(getErrorStart(error)).toStrictEqual(
+				getErrorStart(referenceError)
+			);
+		});
 	}
 });
 

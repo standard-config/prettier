@@ -19,6 +19,7 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - Moving a `//` comment from a switch’s closing brace below a [`no default` marker](#default-case-comments) can end the switch’s `default-case` exemption in ESLint or Oxlint. Forming a final marker from neighboring text or removing an empty final `//` after a marker can make the switch exempt.
 - [Oxc output](#oxc-parser-parity) can differ from the built-in parser’s output when the built-in parser includes a neighboring comment in a node’s range.
 - [`oxc-ts` can split a declaration that `typescript` keeps together](#oxc-parser-parity) when `await` and `using x = foo();` occupy successive lines. The split occurs where `oxc-ts` accepts the input and parses `await` as an identifier, including at the top level of a `.ts` file. In module context, TypeScript reports a syntax error on the split output.
+- [`oxc-ts` rejects U+0085 and U+200B](#oxc-parser-parity) where Prettier’s `typescript` parser accepts them as whitespace.
 - [Partial ranges in shell files](#range-formatting) leave the shell code as written while Prettier still applies `endOfLine`.
 - Prettier can change the grouping of [JSDoc-style nullable and non-nullable types](#jsdoc-style-types) or move a comment. The output can change or fail to parse on the next pass, including when Prettier omits a required semicolon after a postfix `?` with `semi: false`.
 - [Prettier’s code layout and line endings](#directive-targets) can change which code a line-based directive covers even with comment formatting disabled.
@@ -118,6 +119,8 @@ Both Prettier parsers accept a `.ts` file consisting of `await` on one line and 
 ECMAScript requires `await` and `using` on the same line in an `await using` declaration. In module context, TypeScript 6.0.3 parses the original as one declaration with asynchronous disposal. It reports TS1109 (`Expression expected.`) at `(await);` in the `oxc-ts` output. If the compiler emits JavaScript despite that error, it registers `x` for synchronous disposal.
 
 `oxc-ts` follows TypeScript’s case-sensitive rule for declaration file suffixes. Oxc accepts `export const a: string;` in `foo.d.ts` and reports a missing initializer in both `foo.D.TS` and `foo.ts`. Prettier’s built-in `typescript` parser prints it in all three. The two rejections fall outside the parity rule, which covers only code both parsers accept.
+
+The parsers also differ on which characters count as whitespace. If a `.ts` file contains `var x;` with U+0085 (NEXT LINE) or U+200B (ZERO WIDTH SPACE) in place of the space, `typescript` prints `var x;` and `oxc-ts` reports an invalid character at column 4.
 
 Prettier uses node ranges to attach comments, copy source text for `prettier-ignore`, and select statements for range formatting. The range exception applies to Babel’s `import` identifier in `import /* c */ .meta.url`. Its range includes the comment and the space before the dot, and Prettier throws because the comment went unprinted. For JSDoc-style types such as `!string`, `?string`, `?`, and `*`, the `typescript` parser can likewise start the node range at a preceding comment. With default options, Prettier prints `let x: /* c */ !string;` as `let x: !/* c */ string;`.
 

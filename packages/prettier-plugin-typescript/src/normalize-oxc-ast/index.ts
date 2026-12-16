@@ -237,8 +237,6 @@ function enter(node: OxcNode, context: Context): OxcNode {
  * Reports unsupported ambient module attributes at the `with` keyword.
  */
 function createAttributesError(node: OxcNode, context: Context): SyntaxError {
-	// Search for `with` because Oxc accepts U+200B before the keyword and `\s`
-	// does not match it.
 	const start = getTextWithoutComments(context).indexOf(
 		'with',
 		(node.id as OxcNode).end
