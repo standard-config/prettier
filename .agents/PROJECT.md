@@ -9,6 +9,7 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - [Converting ESLint directives](#directive-conversion) that span several comments can broaden a suppression or leave a rule setting incomplete. Converting `eslint-env` triggers an error in ESLint 10.
 - Converting [`eslint-disable`, `eslint-enable`, their Oxlint equivalents, or an ESLint configuration comment](#directive-conversion) from `//` to block form can activate a previously ignored suppression or setting.
 - [`cspell:disable-next-line` followed by an empty line](#next-line-directives) can gain or lose coverage of text on the following line.
+- Editor tooltips for inherited options can show the default from Prettier or a plugin even when [Standard Config sets a different value](#config-contract).
 - [EditorConfig exceptions](../packages/prettier/bin/generate-editorconfig.ts) in hook directories match only ASCII case variants of Prettier’s built-in file names. For example, `JaKefile` with a Kelvin sign (U+212A) gets shell indentation even though Prettier recognizes it as JavaScript.
 - File names that Prettier recognizes can miss an [override pattern](#file-name-overrides) because of case and lose that override’s formatting options.
 - [Formatting some comments takes a second pass](#formatting-stability) when Prettier changes the indentation or line breaks on the first pass.
