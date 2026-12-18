@@ -2640,6 +2640,15 @@ test('respects `requirePragma`', async () => {
 	await expect(format('foo    bar\n', options)).resolves.toBe('foo    bar\n');
 });
 
+test.each([
+	['CR', '\r'],
+	['CRLF', '\r\n'],
+])('finds a leading pragma after a blank line with %s endings', (_, eol) => {
+	const input = ['', '# @format', 'echo foo', ''].join(eol);
+
+	expect(pluginShell.parsers.sh.hasPragma(input)).toBe(true);
+});
+
 test('finds a pragma surrounded by whitespace after a shebang and blank lines', async () => {
 	const input = '#!/bin/sh\r\n\r\n\t#\t@prettier \t\r\nfoo    bar\r\n';
 	const options = {

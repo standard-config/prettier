@@ -33,7 +33,7 @@ const PARSER_VARIANTS = new Map<string, number>([
  * Checks for a standalone `@format` or `@prettier` pragma in leading comments.
  */
 function hasPragma(text: string): boolean {
-	for (const line of text.split('\n')) {
+	for (const line of text.split(/\r\n?|\n/)) {
 		const match = LEADING_TRIVIA_LINE_PATTERN.exec(line);
 
 		if (!match) {
