@@ -19,3 +19,9 @@ test('maintains circular references', () => {
 	expect(result).toStrictEqual({ foo: 1, bar: result });
 	expect(result).not.toBe(input);
 });
+
+test('returns the original object when it contains a function', () => {
+	const input = { foo: () => 'bar' };
+
+	expect(clone(input)).toBe(input);
+});

@@ -10,8 +10,7 @@ export default defineConfig({
 		deps: {
 			alwaysBundle: [
 				/^@standard-config\/utilities\//,
-				/^prettier-plugin-shell(?:\/types)?$/,
-				/^prettier-plugin-typescript$/,
+				/^prettier-plugin-(?:shell|typescript)(?:\/types)?$/,
 			],
 			neverBundle: true,
 		},

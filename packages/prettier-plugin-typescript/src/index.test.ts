@@ -7,6 +7,7 @@ import type {
 	SupportOption,
 } from 'prettier';
 import type { PluginOptions } from './index.ts';
+import type { ParserName } from './types/index.d.ts';
 import { format, formatWithCursor } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginEstree from 'prettier/plugins/estree';
@@ -30,7 +31,7 @@ const PARSERS = [
 	['TypeScript', 'typescript'],
 ] as const;
 
-const BUILT_IN_PARSER_NAMES: Record<string, string> = {
+const BUILT_IN_PARSER_NAMES: Record<ParserName, string> = {
 	'babel': 'babel',
 	'oxc': 'babel',
 	'oxc-ts': 'typescript',
@@ -40,7 +41,7 @@ const BUILT_IN_PARSER_NAMES: Record<string, string> = {
 const OXC_PARSER_NAMES = ['oxc', 'oxc-ts'];
 
 // Each unwrapped parser supplies the expected syntax errors for its wrapper.
-const UNWRAPPED_PARSERS: Record<string, Parser> = {
+const UNWRAPPED_PARSERS: Record<ParserName, Parser> = {
 	'babel': babelParsers.babel,
 	'oxc': createOxcParser('js'),
 	'oxc-ts': createOxcParser('ts'),
@@ -1641,7 +1642,7 @@ foo();
 			{
 				input: '// @ts-expect-error\n \n// global foo\nfoo();\n',
 				output: '/* @ts-expect-error */\n// global foo\nfoo();\n',
-				subject: 'across a nonbreaking space line',
+				subject: 'across a line with a no-break space',
 				unwrapped: '// @ts-expect-error\n// global foo\nfoo();\n',
 			},
 			{
@@ -2954,7 +2955,7 @@ const garply = 7;
 					input: '/*\u0085oxlint-disable no-debugger -- foo bar\n * baz qux quux corge grault\n */\ndebugger;\n',
 					printWidth: 40,
 					space: 'a next line character',
-					subject: 'a multiline Oxlint block directive',
+					subject: 'a multi-line Oxlint block directive',
 				},
 				{
 					input: '//\uFEFFeslint-disable-next-line no-console -- foo bar baz qux\nconsole.log(1); // quux\n',
@@ -8348,7 +8349,7 @@ ${markup}`);
 		});
 	}
 
-	test('joins plain block comment lines with trailing spaces', async () => {
+	test('joins lines with trailing spaces in starred non-doc comments', async () => {
 		const plain = `/*
  * First line${'  '}
  * Second line
@@ -8996,7 +8997,7 @@ foo();
 			'#!/usr/bin/env node\nfoo(',
 		];
 		const unwrappedPlugin: Plugin = {
-			parsers: { [parser]: UNWRAPPED_PARSERS[parser]! },
+			parsers: { [parser]: UNWRAPPED_PARSERS[parser] },
 		};
 
 		const errors = await getFormatErrors(inputs, {
@@ -9024,7 +9025,7 @@ foo();
 		const priorPlugin: Plugin = {
 			parsers: {
 				[parser]: {
-					...UNWRAPPED_PARSERS[parser]!,
+					...UNWRAPPED_PARSERS[parser],
 					preprocess: (text) => text.replace('foo', 'bar\n'),
 				},
 			},

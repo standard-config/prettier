@@ -27,8 +27,8 @@ export const LEGAL_TAG_PATTERN = /@(?:license|preserve)\b/i;
 export const LINE_DIRECTIVE_PATTERN =
 	/^(?:#?(?:end)?region\b|[#@]\s*(?:debugId|source(?:Mapping)?URL)[ \t]*=)/;
 
-// Only the spellings used by Gitleaks and SonarQube qualify for conversion to
-// block comments. Case variants stay on their original lines.
+// These suppressions qualify for conversion to block comments only with the
+// exact spellings shown. A leading `NOSONAR` keeps its `//` form.
 export const SUPPRESSION_CONVERSION_PATTERN = /\b(?:gitleaks:allow|NOSONAR)\b/;
 
 // TypeScript reads these case-insensitive directives only in `//` comments.

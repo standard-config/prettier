@@ -568,7 +568,7 @@ test.each([
 		code: 'echo $1 # ordinary trailing words to wrap over lines\n',
 	},
 ] as const)(
-	'preserves the nonbreaking space after `shellcheck` in `$shCommentWrap` mode',
+	'preserves the no-break space after `shellcheck` in `$shCommentWrap` mode',
 	async ({ code, shCommentWrap }) => {
 		const input = `# one two three four five six seven eight nine ten
 # shellcheck\u00A0disable=SC2086
@@ -2675,7 +2675,7 @@ test('requires a complete pragma on its own line before the first command', asyn
 	const precedingText = '# foo @format\nfoo    bar\n';
 	const extraHash = '## @format\nfoo    bar\n';
 	const afterCommand = 'foo    bar\n# @prettier\n';
-	const nonbreakingSpaceCommand = '\u00A0\n# @format\nfoo    bar\n';
+	const noBreakSpaceCommand = '\u00A0\n# @format\nfoo    bar\n';
 	const trailingComment = 'foo    bar # @format\n';
 	const commentsOnly = '# foo    bar\n';
 
@@ -2687,8 +2687,8 @@ test('requires a complete pragma on its own line before the first command', asyn
 	await expect(format(precedingText, options)).resolves.toBe(precedingText);
 	await expect(format(extraHash, options)).resolves.toBe(extraHash);
 	await expect(format(afterCommand, options)).resolves.toBe(afterCommand);
-	await expect(format(nonbreakingSpaceCommand, options)).resolves.toBe(
-		nonbreakingSpaceCommand
+	await expect(format(noBreakSpaceCommand, options)).resolves.toBe(
+		noBreakSpaceCommand
 	);
 	await expect(format(trailingComment, options)).resolves.toBe(
 		trailingComment
@@ -2711,7 +2711,7 @@ test('wraps leading prose containing pragma words and prefixes', async () => {
 
 test.each([
 	{
-		case: 'nonbreaking space before a pragma word',
+		case: 'no-break space before a pragma word',
 		input: `# foo bar baz qux quux corge grault garply waldo fred plugh xyzzy thud \u00A0@format
 #
 # - foo bar baz qux quux corge grault garply waldo @prettier
@@ -2768,7 +2768,7 @@ foo bar
 	}
 );
 
-test('preserves a pragma after a nonbreaking space between leading comments', async () => {
+test('preserves a pragma after a no-break space between leading comments', async () => {
 	const input = '# foo   bar\n#\u00A0@format\n# baz   qux\ncorge    grault\n';
 	const options = { parser: 'sh', plugins: [pluginShell] };
 
@@ -2949,10 +2949,17 @@ test.each([
 	],
 ])('preserves %s from `sh-syntax`', async (_description, error) => {
 	vi.resetModules();
-	vi.doMock('sh-syntax', async (importOriginal) => ({
-		...(await importOriginal()),
-		processor: vi.fn().mockRejectedValue(error),
-	}));
+	vi.doMock(import('sh-syntax'), async (importOriginal) => {
+		const original = await importOriginal();
+
+		return {
+			...original,
+			processor: Object.assign(
+				vi.fn().mockRejectedValue(error),
+				original.processor
+			),
+		};
+	});
 	onTestFinished(() => {
 		vi.doUnmock('sh-syntax');
 		vi.resetModules();

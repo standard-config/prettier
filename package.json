@@ -18,7 +18,6 @@
 		"@standard-config/oxlint-stylistic": "^2.17.1",
 		"@standard-config/prettier": "workspace:*",
 		"@standard-config/tsconfig": "catalog:",
-		"@types/node": "catalog:",
 		"@vitest/coverage-v8": "5.1.2",
 		"prettier": "catalog:",
 		"typescript": "catalog:",

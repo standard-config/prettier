@@ -18,7 +18,6 @@
 	},
 	"devDependencies": {
 		"@standard-config/tsconfig": "catalog:",
-		"@types/node": "catalog:",
 		"prettier": "catalog:",
 		"prettier-plugin-sort-json": "catalog:",
 		"typescript": "catalog:",

@@ -258,7 +258,7 @@ export default function formatBlockComment(
 		' */',
 	].join('\n');
 
-	// Prettier trims the line ends when it prints the formatted comment.
+	// Check for Flow pragmas that Prettier could expose by trimming line ends.
 	return hasFlowPragma(formatted.replaceAll(/[^\S\n]+(?=\n|$)/g, ''))
 		? undefined
 		: formatted;
@@ -279,8 +279,11 @@ function hasBlockLineSensitiveMarker(line: string): boolean {
 
 /**
  * Strips comment delimiters and gutters, leaving blank lines as empty strings.
- * Prettier strips trailing whitespace from plain block comments when printing.
  * Trims outer blank lines except for a trailing line covered by a suppression.
+ *
+ * Trims trailing whitespace in starred non-doc comments to match Prettier.
+ * Keeps trailing whitespace on non-blank JSDoc lines so reflow can detect
+ * Markdown hard breaks.
  */
 function getContents(comment: string, isDocComment: boolean): string[] {
 	const contents = comment
@@ -862,7 +865,7 @@ function formatHangingBlock(
 }
 
 /**
- * Removes the tag’s hanging indent when all nonempty lines share it. Mixed
+ * Removes the tag’s hanging indent when all non-empty lines share it. Mixed
  * indentation stays as written because it could be Markdown nesting.
  */
 function getHangingContents(

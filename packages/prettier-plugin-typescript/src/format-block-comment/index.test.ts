@@ -361,7 +361,7 @@ test.each([
 	'globals foo',
 	'oxlint-disable',
 	'oxlint-enable foo',
-])('keeps directives that start with %s as written', (directive) => {
+])('keeps directives that start with `%s` as written', (directive) => {
 	expect(formatComment(`/* ${directive}\n * foo   bar\n */`)).toBeUndefined();
 	expect(
 		formatComment(`/** ${directive}\n * foo   bar\n */`)
@@ -421,7 +421,7 @@ test('reflows prose with an inactive Semgrep mention', () => {
 	);
 });
 
-test('keeps a plain block comment with a coverage range marker on its opener', () => {
+test('keeps a starred block comment with a coverage range marker on its opener', () => {
 	const start = 'start';
 	const input = `/* c8 ignore ${start}\n *\n * foo   bar\n */`;
 

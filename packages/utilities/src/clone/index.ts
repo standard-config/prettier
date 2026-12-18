@@ -3,9 +3,8 @@
  */
 export default function clone<T>(value: T): T {
 	try {
-		/* oxlint-disable-next-line eslint/no-param-reassign */
-		value = structuredClone(value);
-	} catch {}
-
-	return value;
+		return structuredClone(value);
+	} catch {
+		return value;
+	}
 }
