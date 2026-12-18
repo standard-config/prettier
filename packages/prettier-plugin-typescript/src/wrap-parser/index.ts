@@ -11,7 +11,7 @@ import { isFindingComments } from '../find-comments/index.ts';
 import {
 	createPriorParserResolver,
 	getParserDelegation,
-	markParserAsOwn,
+	PARSER_MARKER,
 	withPriorParserOptions,
 } from '../plugin-hooks/index.ts';
 import wrapComments from '../wrap-comments/index.ts';
@@ -126,8 +126,9 @@ export default function wrapParser(
 		return separateShebangLine(wrappedText, options);
 	};
 
-	const parser: Parser = {
+	const parser = {
 		...baseParser,
+		[PARSER_MARKER]: true,
 		parse,
 		preprocess,
 	};
@@ -138,7 +139,7 @@ export default function wrapParser(
 		parser
 	);
 
-	return markParserAsOwn(parser);
+	return parser;
 }
 
 /**
