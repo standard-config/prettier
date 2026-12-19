@@ -256,8 +256,8 @@ importers:
         specifier: ~2.0.3
         version: 2.0.3(prettier@3.10.3)
       prettier-plugin-markdown-html:
-        specifier: ~2.0.2
-        version: 2.0.2(prettier@3.10.3)
+        specifier: ~2.0.3
+        version: 2.0.3(prettier@3.10.3)
       prettier-plugin-pkg:
         specifier: ~0.22.1
         version: 0.22.1(prettier@3.10.3)
@@ -1399,8 +1399,8 @@ packages:
     peerDependencies:
       prettier: ^3.8.0
 
-  prettier-plugin-markdown-html@2.0.2:
-    resolution: {integrity: sha512-yBiX8LKry/Gp7UWt3g2ULrCvfVO7tCQZS3i0sHjDV1TogI8rS0UDspvrlrKWNUn0aoWKqOAiE9z7PKrlmYp7oQ==}
+  prettier-plugin-markdown-html@2.0.3:
+    resolution: {integrity: sha512-0DyIOVSRHt3dHEF2dDRgfcr5zQlU3Y1y6Snkx/he6zJqcedJpivgu+oraCtArvqkPVTz8BhM3JESYqdQKQnqeA==}
     engines: {node: '>=22'}
     peerDependencies:
       prettier: ^3.10.0
@@ -2318,7 +2318,7 @@ snapshots:
     dependencies:
       prettier: 3.10.3
 
-  prettier-plugin-markdown-html@2.0.2(prettier@3.10.3):
+  prettier-plugin-markdown-html@2.0.3(prettier@3.10.3):
     dependencies:
       prettier: 3.10.3
 
