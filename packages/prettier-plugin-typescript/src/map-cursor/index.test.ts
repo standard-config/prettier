@@ -51,6 +51,9 @@ test('keeps a cursor between slashes and asterisks of the comment text', () => {
 	expect(applyEdit('// foo *|*bar**', 0, 15, '/* foo **bar** */')).toBe(
 		'/* foo *|*bar** */'
 	);
+	expect(applyEdit('// foo *|//** bar', 0, 16, '// foo *//**\n// bar')).toBe(
+		'// foo *|//**\n// bar'
+	);
 	expect(applyEdit('// foo */ ba|r', 0, 13, '// foo */\n// bar')).toBe(
 		'// foo */\n// ba|r'
 	);
@@ -69,6 +72,14 @@ test('keeps a cursor inside a block comment after the same character', () => {
 	expect(
 		applyEdit('/*\n * fo|o\n * bar\n */', 0, 20, '/*\n * foo bar\n */')
 	).toBe('/*\n * fo|o bar\n */');
+	expect(
+		applyEdit(
+			'/*\n * foo\n *//*\n * b|ar\n */',
+			0,
+			26,
+			'/*\n * foo\n *\n * bar\n */'
+		)
+	).toBe('/*\n * foo\n *\n * b|ar\n */');
 });
 
 test('moves a cursor after the comment text to the end of an edit', () => {

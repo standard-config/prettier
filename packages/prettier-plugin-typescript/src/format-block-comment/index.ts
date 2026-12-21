@@ -28,16 +28,19 @@ import {
 } from '../constants/index.ts';
 import {
 	hasClosingLineSuppression,
+	hasFallThroughMarker,
 	hasFlowPragma,
 	hasLineSensitiveMarker,
 	hasReactRefreshReset,
 	hasSonarMarker,
 	isBlockDirectiveInAnyCase,
+	isDefaultCaseComment,
 	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
 
 type BlockCommentOptions = {
 	indentation: string;
+	isFallThroughPosition?: boolean;
 	printWidth: number;
 	tabWidth: number;
 };
@@ -61,6 +64,8 @@ const COVERAGE_HINT_PATTERN =
 	/^\s*(?:c8|istanbul|v8)\s+ignore\s+(?:else|file|if|next)(?=\W|$)/i;
 
 const COVERAGE_HINT_PREFIX_PATTERN = /^(?:c8|istanbul|v8)[ \t]+ignore\b/i;
+
+const DOC_COMMENT_PATTERN = /^\/\*\*(?![*/])/;
 
 const DOC_SYNTAX = {
 	hasLineSensitiveMarker: hasBlockLineSensitiveMarker,
@@ -130,28 +135,31 @@ const TAG_PATTERN = /^@([A-Za-z][\w-]*)(?=[\s{]|$)/;
 const THEMATIC_BREAK_PATTERN =
 	/^(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*?([*_-])(?:[ \t]*\1){2,}[ \t]*$/;
 
-// v8-to-istanbul also accepts a literal opener followed by this prefix.
+// `v8-to-istanbul` doesn’t require a word boundary after `next`.
 const V8_NEXT_OPENER_PATTERN = /^\/\* [cv]8 ignore next/i;
 
 /**
- * Formats a block comment on lines of its own, or returns `undefined` when it
- * stays as written.
+ * Returns the body of a single block comment if it can be reflowed.
  */
-export default function formatBlockComment(
+function getReflowableContents(
 	comment: string,
 	options: BlockCommentOptions
-): string | undefined {
-	const isDocComment = /^\/\*\*(?![*/])/.test(comment);
+): string[] | undefined {
+	const isDocComment = DOC_COMMENT_PATTERN.test(comment);
 	const commentLines = comment.split('\n');
 	const firstLine = commentLines[0]!;
 	const lastLine = commentLines.at(-1)!;
 
-	// Banners keep their rows of `*`, and TypeScript reads a suppression from
-	// the last line of a block comment.
+	// Banners keep their rows of `*`. TypeScript reads a suppression from the
+	// last line of a block comment. ESLint’s `default-case` rule stops matching
+	// `no default` if reflow puts an asterisk before it.
 	if (
 		comment.startsWith('/*!') ||
 		comment.startsWith('/***') ||
 		comment.endsWith('**/') ||
+		isDefaultCaseComment(comment) ||
+		(options.isFallThroughPosition === true &&
+			hasFallThroughMarker(comment)) ||
 		LEGAL_TAG_PATTERN.test(comment) ||
 		hasClosingLineSuppression(comment) ||
 		commentLines.some(hasEditorModeline) ||
@@ -205,6 +213,78 @@ export default function formatBlockComment(
 		return undefined;
 	}
 
+	return contents;
+}
+
+/**
+ * Joins touching prose comments of the same kind as separate paragraphs.
+ * Protected or structured text keeps the whole group intact.
+ */
+function joinProseComments(
+	comment: string,
+	options: BlockCommentOptions
+): string[] | undefined {
+	const contents: string[] = [];
+	const isDocComment = DOC_COMMENT_PATTERN.test(comment);
+
+	for (const part of comment.split(/(?<=\*\/)(?=\/\*)/)) {
+		if (DOC_COMMENT_PATTERN.test(part) !== isDocComment) {
+			return undefined;
+		}
+
+		const body = getReflowableContents(part, options);
+
+		if (
+			!body?.length ||
+			part.split('\n').some(hasBlockLineSensitiveMarker)
+		) {
+			return undefined;
+		}
+
+		const getBlock = findMarkdownBlocks(body);
+
+		if (
+			body.some(
+				(line, index) =>
+					/^[ \t]/.test(line) ||
+					TAG_PATTERN.test(line.trimStart()) ||
+					isMarkdownLineKept(line) ||
+					isMarkdownBlock(body, index) ||
+					getBlock(index) !== undefined
+			)
+		) {
+			return undefined;
+		}
+
+		if (contents.length > 0) {
+			contents.push('');
+		}
+
+		for (const line of body) {
+			contents.push(line);
+		}
+	}
+
+	return contents;
+}
+
+/**
+ * Formats a block comment on lines of its own, or returns `undefined` when it
+ * stays as written.
+ */
+export default function formatBlockComment(
+	comment: string,
+	options: BlockCommentOptions
+): string | undefined {
+	const contents = comment.includes('*//*')
+		? joinProseComments(comment, options)
+		: getReflowableContents(comment, options);
+
+	if (!contents) {
+		return undefined;
+	}
+
+	const isDocComment = DOC_COMMENT_PATTERN.test(comment);
 	const lines: string[] = [];
 
 	const blockOptions: CommentBlockOptions = {
@@ -380,7 +460,7 @@ function findMarkdownBlocks(
 
 	const literalLines = findLiteralBlockLines(
 		toCommentLines(contents),
-		'*',
+		DOC_SYNTAX,
 		(index) => {
 			// Lines inside a literal block skip this callback.
 			if (index !== previous + 1) {
@@ -544,7 +624,7 @@ function findProtectedCodeSpanLines(
 	const lines = toCommentLines(contents);
 	const literalLines = getMarkdownBlock
 		? undefined
-		: findLiteralBlockLines(lines, '*');
+		: findLiteralBlockLines(lines, DOC_SYNTAX);
 
 	if (tag !== undefined) {
 		lines[0] = toCommentLine(tag.line);

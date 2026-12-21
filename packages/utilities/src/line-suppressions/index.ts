@@ -7,21 +7,26 @@ import {
 // follow on the same line.
 const CODESPELL_LINE_PATTERN =
 	/[^\p{L}\p{N}_\s]\s*codespell:ignore(?![-\p{L}\p{N}_])/iu;
+
 const CODESPELL_NEXT_LINE_PATTERN =
 	/[^\p{L}\p{N}_\s]\s*codespell:ignore-next-line(?![\p{L}\p{N}_])/iu;
 
 const CSPELL_LINE_PATTERN = /\bc?spell(?:-?checker)?::?\s*disable-line\b/i;
+
 const CSPELL_NEXT_LINE_PATTERN = /\bc?spell(?:-?checker)?::?\s*disable-next\b/i;
+
 // CSpell matches range aliases separately from its in-document settings.
 const CSPELL_RANGE_PATTERN =
 	/\bc?spell(?:-?checker)?::?\s*(?:disable\b(?!-)|enable\b)/i;
+
 const CSPELL_SETTING_PATTERN =
 	/\b(?:c?spell|spell-?checker)::?\s*(?:(?:dictionar(?:ies|y)|(?:disable|enable)(?:(?:allow)?compoundwords|casesensitive)|(?:flag|forbid|ignore)(?:-?words?)?|locale?|words?)\b(?!-)|(?:ignore|include)_?reg_?exp\s+\S|language\s\b)/i;
 
-// detect-secrets needs the comment delimiters on the same physical line. The
-// plugin scans past U+2028 and U+2029 when looking for the closing delimiter.
+// For `detect-secrets`, both block comment delimiters must be on the same line.
+// Neither `U+2028` nor `U+2029` ends that line.
 const DETECT_SECRETS_LINE_PATTERN =
 	/(?:[#']|\/\/|--) *pragma: ?(?:allow|white)list[ -]secret|\/\* *pragma: ?(?:allow|white)list[ -]secret[^\n\r]*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?(?:allow|white)list[ -]secret[^\n\r]*?-->[ \t]*$/i;
+
 const DETECT_SECRETS_NEXT_LINE_PATTERN =
 	/^[ \t]*(?:(?:[#']|\/\/|--) *pragma: ?allowlist[ -]nextline[ -]secret|\/\* *pragma: ?allowlist[ -]nextline[ -]secret[^\n\r]*?\*\/[ \t]*$|<!--[# \t]*? *pragma: ?allowlist[ -]nextline[ -]secret[^\n\r]*?-->[ \t]*$)/i;
 

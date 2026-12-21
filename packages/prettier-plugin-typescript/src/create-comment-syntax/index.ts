@@ -25,37 +25,51 @@ const BLOCK_DIRECTIVE_VARIANT_PATTERN = new RegExp(
 	BLOCK_DIRECTIVE_PATTERN.source,
 	'i'
 );
+
 const COVERAGE_DIRECTIVE_PREFIX =
 	/^(?:(?:c8|istanbul|v8)\s+ignore\b|node:coverage\b)/i;
+
 const COVERAGE_NEXT_LINE_PATTERN =
 	/^(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:else|if|next)\b/i;
+
 const DEFAULT_CASE_COMMENT_PATTERN = /^no default$/iu;
+
 // ESLint, Prettier, TypeScript, and the coverage tools that read `//` hints
 // skip any ECMAScript whitespace before these directives.
 const ECMASCRIPT_WHITESPACE_DIRECTIVE_PATTERN =
 	/^(?:@ts-|<(?:amd-dependency|amd-module|reference)\b|#(?:end)?region\b|(?:c8|istanbul|v8)\b|eslint|exported\b|globals?\b|node:coverage\b|prettier-ignore)/i;
+
 const ESLINT_DIRECTIVE_PATTERN =
 	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
+
 // Flow accepts spaces, tabs, and line breaks around a pragma, as well as
 // slashes, backslashes, and asterisks.
 const FLOW_PRAGMA_PATTERN =
 	/(?:^|[ \t\r\n\\*/])@(?:no)?flow(?=$|[ \t\r\n\\*/])/i;
+
 const LINE_DIRECTIVE_VARIANT_PATTERN = new RegExp(
 	LINE_DIRECTIVE_PATTERN.source,
 	'i'
 );
+
 const NEXT_LINE_LINT_PATTERN =
 	/^(?:\s*eslint-disable-next-line(?=\s|$)|\p{White_Space}*(?:eslint|oxlint)-disable-next-line(?=\p{White_Space}|$))/iu;
+
 // Exclude case variants such as “Global counter” from directive matching so
 // ordinary prose can wrap.
 const ORDINARY_WORD_DIRECTIVE_PATTERN =
 	/^(?:(?:eslint|exported|globals?)(?=[ \t]|$)|region\b)/i;
-// Unlike ESLint, Oxlint skips U+0085 and keeps U+FEFF before a directive.
+
+// Unlike ESLint, Oxlint skips `U+0085` and keeps `U+FEFF` before a directive.
 const OXLINT_DIRECTIVE_PATTERN = /^(?:eslint|oxlint)-(?:disable|enable)/i;
+
 const PRETTIER_IGNORE_PATTERN = /^prettier-ignore$/i;
+
 const SAME_LINE_LINT_PATTERN = /^\s*(?:eslint|oxlint)-disable-line\b/i;
+
 const TYPESCRIPT_LINE_SUPPRESSION_PATTERN =
 	/^\/\/\/?\s*@ts-(?:expect-error|ignore)/i;
+
 // A wrapped line can start with the tool name “ESLint” in ordinary prose.
 const UNSAFE_LINE_START_PATTERN =
 	/^(?:[#@]|c8|(?-i:eslint)|istanbul|pragma:|v8)$/i;
@@ -63,7 +77,7 @@ const UNSAFE_LINE_START_PATTERN =
 /**
  * Returns the syntax of `//` comments.
  */
-export default function createCommentSyntax(): CommentSyntax {
+export default function createCommentSyntax(isLeading = false): CommentSyntax {
 	return {
 		hasLineSensitiveMarker: (line) =>
 			hasLineSensitiveMarker(line) ||
@@ -82,6 +96,7 @@ export default function createCommentSyntax(): CommentSyntax {
 		// Check case variants when reflow could create a directive.
 		// `isLineKept` preserves existing variants before spacing directives.
 		isDirective,
+		isDirectiveTag: (line) => isLeading && isTripleSlashDirective(line),
 		// A directive that covers the next line stays right above that line,
 		// and a comment there stays as written. Joining prose to `no default`
 		// would hide that marker from ESLint.
@@ -143,6 +158,36 @@ function isDirective(commentText: string): boolean {
 		TYPESCRIPT_DIRECTIVE_PATTERN.test(text) ||
 		isPrettierIgnore(commentText)
 	);
+}
+
+/**
+ * Checks for a TypeScript triple-slash directive. HTML tags can have the same
+ * name, so a directive also needs `/>` and a matching quoted attribute.
+ */
+function isTripleSlashDirective(line: string): boolean {
+	const match = /^\/\/\/\s*<(\S+)\s.*?\/>/.exec(line);
+
+	if (!match) {
+		return false;
+	}
+
+	// TypeScript looks for attributes on the whole line. A quoted value can
+	// contain `/>` before the attribute that identifies the directive.
+	switch (match[1]!.toLowerCase()) {
+		case 'amd-dependency':
+			return /\spath\s*=\s*(?:'[^']*'|"[^"]*")/i.test(line);
+
+		case 'amd-module':
+			return /\sname\s*=\s*(?:'[^']*'|"[^"]*")/i.test(line);
+
+		case 'reference':
+			return /\s(?:lib|no-default-lib|path|types)\s*=\s*(?:'[^']*'|"[^"]*")/i.test(
+				line
+			);
+
+		default:
+			return false;
+	}
 }
 
 /**

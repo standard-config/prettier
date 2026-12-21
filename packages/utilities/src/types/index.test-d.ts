@@ -21,6 +21,7 @@ test('exposes valid types', () => {
 		hasLineSensitiveMarker?: (line: string) => boolean;
 		isBlockKept: (line: string) => boolean;
 		isDirective: (text: string) => boolean;
+		isDirectiveTag?: (line: string) => boolean;
 		isLineKept: (
 			texts: ReadonlyArray<string>,
 			index: number,

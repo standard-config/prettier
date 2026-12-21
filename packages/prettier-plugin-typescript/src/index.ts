@@ -14,8 +14,8 @@ const OXC_PARSER_NAMES: Partial<Record<string, ParserName>> = {
 };
 
 /**
- * Selects Oxc for Prettier’s built-in JavaScript and TypeScript languages. The
- * `estree` declarations omit the `languages` export.
+ * Selects Oxc for Prettier’s built-in JavaScript and TypeScript languages.
+ * `estree` exports `languages` but omits it from its type declarations.
  */
 export const languages: SupportLanguage[] = (
 	pluginEstree as Plugin

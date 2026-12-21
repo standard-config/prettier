@@ -15,7 +15,7 @@ test('recognizes the lines covered by Semgrep suppressions', () => {
 	expect(hasPhysicalNextLineSuppression(inline)).toBe(false);
 });
 
-test('recognizes the lines covered by codespell suppressions', () => {
+test('recognizes the lines covered by Codespell suppressions', () => {
 	const nextWithWords = '# codespell:ignore-next-line wrod,fooo';
 	const next = '// codespell:ignore-next-line';
 	const inlineWithWord = '* wrod // codespell:ignore wrod';
@@ -66,7 +66,7 @@ test('recognizes CSpell range markers and settings within a physical line', () =
 	expect(hasCSpellDirective('CSpell:language  en')).toBe(false);
 });
 
-test('recognizes the lines covered by detect-secrets suppressions', () => {
+test('recognizes the lines covered by `detect-secrets` suppressions', () => {
 	const nextBlock = '/* pragma: allowlist nextline secret */';
 	const nextHash = '# pragma:allowlist-nextline-secret';
 	const nextHTML = '<!-- pragma: allowlist nextline secret -->';

@@ -12,11 +12,12 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - Editor tooltips for inherited options can show the default from Prettier or a plugin even when [Standard Config sets a different value](#config-contract).
 - [EditorConfig exceptions](../packages/prettier/bin/generate-editorconfig.ts) in hook directories match only ASCII case variants of Prettier’s built-in file names. For example, `JaKefile` with a Kelvin sign (U+212A) gets shell indentation even though Prettier recognizes it as JavaScript.
 - File names that Prettier recognizes can miss an [override pattern](#file-name-overrides) because of case and lose that override’s formatting options.
-- [Formatting some comments takes a second pass](#formatting-stability) when Prettier changes the indentation or line breaks on the first pass.
+- [Formatting some comments takes a second pass](#formatting-stability) when Prettier changes the indentation or line breaks on the first pass. Comments between an interface property’s colon and its type can take a third pass.
 - If a shebang names an unsupported shell, the [`sh` parser falls back to Bash](#shell-language-selection) unless the file name or extension selects a dialect. It can reject the script or change its meaning. For example, Bash reads mksh’s `|&` coprocess operator as a pipe for both standard output and standard error.
 - If an [`env` shebang](#shell-language-selection) puts an option or assignment before the interpreter, the `sh` parser falls back to Bash unless the file name selects a dialect.
 - If Prettier moves a directive off its target on the second pass with `tsCommentWrap: 'none'`, [the same move can happen on the first pass with `tsCommentWrap: 'all'`](#formatting-stability).
 - In an HTML attribute value, [a converted directive](#embedded-code) can move from its own line onto the line of code below it.
+- Joining [touching multi-line JSDoc comments](#touching-block-comments) can add earlier paragraphs to a declaration’s documentation when TypeScript previously showed only the last comment.
 - JSON keeps its key order with the [default plugin lists](#config-contract) unless the file name selects the [JSON override](#json-sorting) and Prettier uses the `json` parser, or `package.json` uses its separate `json-stringify` sorter.
 - Moving a `//` comment from a switch’s closing brace below a [`no default` marker](#default-case-comments) can end the switch’s `default-case` exemption in ESLint or Oxlint. Forming a final marker from neighboring text or removing an empty final `//` after a marker can make the switch exempt.
 - [Oxc output](#oxc-parser-parity) can differ from the built-in parser’s output when the built-in parser includes a neighboring comment in a node’s range.
@@ -148,7 +149,7 @@ Prettier 3.10.3 omits `__contentEnd` on exports of classes, enums, functions wit
 
 The [statement-end cases](../packages/prettier-plugin-typescript/src/oxc-parity-cases/index.ts) compare comment placement and ignored statements across both parsers in a pair. The published config’s Prettier peer range starts at the oldest version verified with these private printer conventions.
 
-Prettier’s built-in parsers merge two multi-line block comments when their delimiters touch and every line of each block starts with `*`, ignoring indentation and the `/` at each end of the block. The star in a plain `/*` opener counts. The adapter preserves that grouping because comment reflow depends on receiving the pair as one comment. The single block containing `foo //** bar` in the [reflow test](../packages/prettier-plugin-typescript/src/index.test.ts) is intentional.
+The adapter matches the built-in parsers’ [grouping of touching block comments](#touching-block-comments).
 
 With reflow off, the parser parity tests require output to stay identical on a second pass. With reflow on, the first pass can move a trailing line comment above a JSDoc comment. The next pass can then expand the JSDoc comment because it now occupies a line of its own. This happens even with a built-in parser, so the plugin tests compare each Oxc pass with the corresponding pass through the wrapped built-in parser.
 
@@ -215,18 +216,6 @@ The position of the continuation also determines whether the operator itself cha
 When a continuation splits `:-` or `:+`, all three `sh-syntax` variants read the split forms they accept as slices, even after a bare parameter name. The printer keeps the continuation and inserts a space before the offset. Bash and Zsh then read a slice where the input supplied a default or alternative value. The printed form is stable after the first pass. With a bare name, the other tested continuations preserve the operand when the parser accepts the input. In particular, splitting the Zsh modifier `:u` after a bare name leaves the modifier intact.
 
 ## Comment Formatting
-
-### Whitespace Before Directives
-
-The shell and TypeScript plugins recognize a supported directive after any whitespace its reader skips between the comment opener and the directive on the same line. If several tools read the same directive, the plugins protect its text and target whenever any of them recognizes it.
-
-For a recognized `//` directive, the [conversion rules](#directive-conversion) apply as they would with an ordinary space after `//`. Conversion removes any initial run of spaces and tabs after `//` and preserves all remaining whitespace before the directive. For example, ESLint accepts a no-break space before `global` and reads the declaration once the comment converts.
-
-c8 and the Node.js test runner require exactly one ASCII space between `/*` and a coverage hint. Replacing other whitespace with a space can activate the hint.
-
-The TypeScript plugin keeps `//#` and `//@` source map comments as written, including any ECMAScript whitespace after the marker. Inserting a space between `//` and the marker would prevent readers from recognizing the directive. For `sourceMappingURL`, ECMA-426 allows zero or more whitespace characters after either marker. TypeScript requires exactly one ASCII space.
-
-Node.js uses V8 to read `sourceMappingURL` and `sourceURL` in modules. V8 accepts either marker followed by exactly one ECMAScript whitespace character, such as a no-break space. It also reads `debugId` after `#` with that same spacing. For evaluated code, the Node.js source map cache looks for `//#` or `/*#` followed by one or more whitespace characters before `sourceMappingURL` or `sourceURL`.
 
 ### Directive Conversion
 
@@ -316,13 +305,15 @@ The underlying printer can still place a trailing comment on another line. The p
 
 An empty `//` can be the line a suppression covers. Removing it while moving a trailing comment or converting a directive can put a different comment under that suppression. The [**Comment reflow tests**](../AGENTS.md#plugins) check placement on the first pass because formatting the result again can leave the suppression on the wrong target.
 
-The extra formatting passes in [`wrapComments`](../packages/prettier-plugin-typescript/src/wrap-comments/index.ts) are intentional. The plugin bases its edits on the lines Prettier prints for the parser’s input, before any [surrounding layout](#typescript-limitations) applies. It formats the edited code again to check the result. If a conversion would move a directive off the code it covers on that pass, the plugin keeps it as `//`. If Prettier prints a moved comment after code again, the plugin leaves it in its original place.
+The extra formatting passes in [`wrapComments`](../packages/prettier-plugin-typescript/src/wrap-comments/index.ts) are intentional. The plugin bases its edits on the lines Prettier prints for the parser’s input, before any [surrounding layout](#typescript-limitations) applies. It formats the edited code again to check the result. If a conversion would move a directive off the code it covers on that pass, the plugin keeps it as `//`. The plugin leaves a trailing comment in place if moving it would put that comment or the next standalone comment after code.
 
 With `tsCommentWrap: 'all'`, Prettier can print its own output again within one call to `format()`. If it moves a `prettier-ignore` off its target on that second print, it can format the formerly ignored code during the first call. This happens in the [postfix `?` interface member](#oxc-parser-parity) with `oxc-ts` and in the same member written as `(A  & B)[]` with the built-in `typescript` parser. In both examples, Prettier moves the directive after the member’s semicolon and formats the intersection before the plugin edits any comment text. On the next call, the plugin converts the trailing directive to `/* prettier-ignore */`.
 
 With `tsCommentWrap: 'full-line'` or `tsCommentWrap: 'none'`, both examples keep the target on the first pass. Prettier moves the directive after the semicolon and formats the intersection on the second pass. The directive stays a `//` comment through the third pass. In the same layout with just `(A  & B)`, both parsers keep the target and repeat the first-pass output in all three modes.
 
 For a new case, the target loss falls within this limitation when two passes with `tsCommentWrap: 'none'` reproduce the first pass with `tsCommentWrap: 'all'`, apart from documented plugin edits. The comparison uses the same input, parser, and other formatting options. If the first pass with `'all'` loses a target that both passes with `'none'` preserve, that loss is a defect under the [directive target rule](#directive-targets).
+
+Prettier can take three passes to place two consecutive `//` comments between an interface property’s colon and its type. For example, start with `a:`, `// intro`, `// next`, and `T;` on separate lines. Prettier moves `// intro` onto the property line on the first pass, prints `a: // next // intro` on the second, and prints `a: T; // next // intro` on the third. The project accepts this behavior with `tsCommentWrap: 'none'` or `'full-line'`, which match Prettier alone. With `'all'`, this example stabilizes on the second pass.
 
 In standalone code, the plugin tries the remaining trailing directive conversions together in each round. It compares the code Prettier prints on each candidate’s line with a version that keeps all candidates as `//` and includes the same other edits. If one conversion changes the code on another directive’s line, both can stay as `//` even when one could convert on its own without changing the code.
 
@@ -405,6 +396,10 @@ A trailing backslash continues a Torque PBS directive onto the next line, even w
 
 Flux requires the same prefix and tag on every line of a triple-quoted value, including its closing line. For example, `# flux:` and `#flux:` are different sentinels. Shell comment reflow skips each recognized line. See the [Flux submission directive specification](https://flux-framework.readthedocs.io/projects/flux-rfc/en/latest/spec_36.html).
 
+### Touching Block Comments
+
+Prettier’s built-in parsers merge two multi-line block comments when their delimiters touch and every line of each block starts with `*`, ignoring indentation and the `/` at each end of the block. The star in a plain `/*` opener counts. The [block comment formatter](../packages/prettier-plugin-typescript/src/format-block-comment/index.ts) checks each comment before joining the paragraphs. Merging a plain comment and a JSDoc comment would either hide documentation from TypeScript or add the plain text to it. A suppression can share a line with text in another comment or target its first line, so reflowing even an adjacent paragraph can change what the suppression covers.
+
 ### TypeScript Limitations
 
 The TypeScript plugin accepts these limitations.
@@ -420,3 +415,15 @@ The TypeScript plugin accepts these limitations.
 - In the body of a doc comment, a line containing `|` outside code spans and inline tags counts as a Markdown table row. Prose on that line stays as written. A block tag’s opening line follows the tag’s own formatting rules, so the description after `@param {string | number}` can wrap.
 - JetBrains inspection and language injection comments, JSHint directives, and TSLint directives receive ordinary comment formatting.
 - When Prettier merges `@format` into an existing docblock with `insertPragma`, the plugin defers its comment edits for that run. On the next run, comments outside the docblock can wrap, move, or convert. The docblock’s prose stays as printed. The output is stable by the end of the second run after the merge.
+
+### Whitespace Before Directives
+
+The shell and TypeScript plugins recognize a supported directive after any whitespace its reader skips between the comment opener and the directive on the same line. If several tools read the same directive, the plugins protect its text and target whenever any of them recognizes it.
+
+For a recognized `//` directive, the [conversion rules](#directive-conversion) apply as they would with an ordinary space after `//`. Conversion removes any initial run of spaces and tabs after `//` and preserves all remaining whitespace before the directive. For example, ESLint accepts a no-break space before `global` and reads the declaration once the comment converts.
+
+c8 and the Node.js test runner require exactly one ASCII space between `/*` and a coverage hint. Replacing other whitespace with a space can activate the hint.
+
+The TypeScript plugin keeps `//#` and `//@` source map comments as written, including any ECMAScript whitespace after the marker. Inserting a space between `//` and the marker would prevent readers from recognizing the directive. For `sourceMappingURL`, ECMA-426 allows zero or more whitespace characters after either marker. TypeScript requires exactly one ASCII space.
+
+Node.js uses V8 to read `sourceMappingURL` and `sourceURL` in modules. V8 accepts either marker followed by exactly one ECMAScript whitespace character, such as a no-break space. It also reads `debugId` after `#` with that same spacing. For evaluated code, the Node.js source map cache looks for `//#` or `/*#` followed by one or more whitespace characters before `sourceMappingURL` or `sourceURL`.

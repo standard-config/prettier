@@ -90,6 +90,7 @@ function findOffset(
  * whitespace and the markers that start and end comment lines.
  */
 function getTextOffsets(text: string): number[] {
+	const isBlock = text.startsWith('/*');
 	const offsets: number[] = [];
 	let lineStart = 0;
 
@@ -101,12 +102,18 @@ function getTextOffsets(text: string): number[] {
 			? []
 			: (/\*\/[ \t]*$/.exec(line) ?? []);
 
+		// Mask touching delimiters after reading the prefix. A slash or
+		// asterisk in the next comment’s prose can look like a new prefix.
+		const contents = isBlock
+			? line.replaceAll(/\*\/\/\*\*?/g, (pair) => ' '.repeat(pair.length))
+			: line;
+
 		for (
 			let index = prefix.length;
 			index < line.length - suffix.length;
 			index += 1
 		) {
-			if (!/\s/.test(line[index]!)) {
+			if (!/\s/.test(contents[index]!)) {
 				offsets.push(lineStart + index);
 			}
 		}

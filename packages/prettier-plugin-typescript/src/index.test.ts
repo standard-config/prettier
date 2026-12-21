@@ -682,7 +682,27 @@ describe.each(PARSERS)('%s', (_, parser) => {
 		await expect(format(output, options)).resolves.toBe(output);
 	});
 
-	test('turns ESLint and oxlint range and configuration directives into block comments', async () => {
+	test('preserves the cursor’s position within a word when touching comments merge', async () => {
+		const input = '/** foo\n * bar *//** baz\n * qux\n *//** /qu|ux\n */\n';
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 20,
+		};
+
+		const { cursorOffset, formatted } = await formatWithCursor(
+			input.replace('|', ''),
+			{ ...options, cursorOffset: input.indexOf('|') }
+		);
+
+		expect(formatted).toBe(
+			'/**\n * foo bar\n *\n * baz qux\n *\n * /quux\n */\n'
+		);
+		expect(cursorOffset).toBe(formatted.indexOf('quux') + 2);
+		await expect(format(formatted, options)).resolves.toBe(formatted);
+	});
+
+	test('turns ESLint and Oxlint range and configuration directives into block comments', async () => {
 		const options = {
 			parser,
 			plugins: [pluginTypeScript],
@@ -737,6 +757,289 @@ describe.each(PARSERS)('%s', (_, parser) => {
 	});
 
 	if (OXC_PARSER_NAMES.includes(parser)) {
+		test.each(
+			[
+				{
+					input: '/**\n * Some long prose that exceeds the configured print width.\n *//**\n * Another long paragraph that exceeds the configured print width.\n */\n',
+					output: '/**\n * Some long prose that exceeds the\n * configured print width.\n *\n * Another long paragraph that exceeds\n * the configured print width.\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps touching doc comments as separate paragraphs',
+				},
+				{
+					input: '/*\n * foo\n *//*\n * bar\n */\nbaz();\n',
+					output: '/*\n * foo\n *\n * bar\n */\nbaz();\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'joins touching plain comments without creating JSDoc',
+				},
+				{
+					input: '/*\n * foo\n *//**\n * bar\n */\nfunction baz() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'preserves JSDoc after a touching plain comment',
+				},
+				{
+					input: '/**\n * foo\n *//*\n * bar\n */\nfunction baz() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'keeps a touching plain comment out of JSDoc',
+				},
+				{
+					input: '/** foo\n * bar *//** baz\n * qux *//**\n * quux\n */\n',
+					output: '/**\n * foo bar\n *\n * baz qux\n *\n * quux\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: 'keeps prose on both sides of touching delimiters',
+				},
+				{
+					input: '/**\n * foo bar baz qux quux corge\n */\n/**\n * grault garply waldo fred\n */\nbaz();\n',
+					output: '/**\n * foo bar baz qux\n * quux corge\n */\n/**\n * grault garply\n * waldo fred\n */\nbaz();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: 'wraps separate block comments independently',
+				},
+				{
+					input: '/**\n * foo\n *//**\n *\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: 'keeps empty comments in a touching group',
+				},
+				{
+					input: '/**\n * foo\n *//**\n * @type {Foo}\n */\nconst bar = 1;\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: 'keeps JSDoc tags in their own comment',
+				},
+				{
+					input: '/**\n * foo\n *//**\n * <pre>\n * bar\n * </pre>\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: 'keeps literal blocks in their own comment',
+				},
+				...[
+					{ content: 'foo\\\n * bar', subject: 'a hard line break' },
+					{ content: '[foo]: /bar', subject: 'a link definition' },
+					{ content: '- foo', subject: 'a list item' },
+					{ content: 'foo\n * -', subject: 'a setext heading' },
+					{
+						content: '\u00A0@type {string}',
+						subject: 'a tag after a no-break space',
+					},
+					{ content: ' > foo', subject: 'an indented quote' },
+					{ content: '    foo();', subject: 'indented code' },
+				].map(({ content, subject }) => ({
+					input: `/**\n * Read [foo].\n *//**\n * ${content}\n */\n`,
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: `keeps touching comments with ${subject} intact`,
+				})),
+				{
+					input: '/*\n * foo\n *//*\n * wrod // codespell:ignore wrod\n * foo\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: 'keeps a Codespell suppression on its original line when comments touch',
+				},
+				{
+					input: '// foo\n// bar baz qux quux corge grault\n//\n// garply\n// waldo fred\n//\n// cspell:disable-next-line\n// foo bar baz qux quux corge grault\n// qux\n// quux\n\n// foo\n',
+					output: '// foo bar baz qux\n// quux corge grault\n//\n// garply waldo fred\n//\n// cspell:disable-next-line\n// foo bar baz qux quux corge grault\n// qux quux\n\n// foo\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: 'wraps line comments around paragraph breaks and CSpell targets',
+				},
+				{
+					input: '/*\n * foo\n *//* oxlint-disable no-debugger\n */\ndebugger;\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'keeps `oxlint-disable` separate from a touching block comment',
+				},
+				{
+					input: '/* oxlint-disable no-debugger */\n/*\n * foo\n *//* oxlint-enable no-debugger\n */\ndebugger;\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'keeps `oxlint-enable` separate from a touching block comment',
+				},
+				{
+					input: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   * foo bar baz qux quux corge grault garply\n   *//* no default\n   */\n}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 25,
+					title: 'keeps touching comments with a `no default` marker intact',
+				},
+				{
+					input: '/*\n * foo bar baz qux quux corge grault garply\n *//* eslint-disable no-debugger\n *//*\n * foo bar baz qux quux corge grault garply\n */\ndebugger;\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 25,
+					title: 'keeps prose touching both sides of an ESLint directive intact',
+				},
+				{
+					input: 'switch (foo) {\n  case 1:\n    bar();\n  /*\n   * foo bar baz qux quux corge grault garply\n   *//* falls through\n   */\n  case 2:\n    baz();\n}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 25,
+					title: 'keeps touching comments with a fall-through marker intact',
+				},
+				{
+					input: '/*\n * cspell:disable-next-line *//*\n * this word is misspeled\n *//*\n * foo bar baz qux quux corge\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 18,
+					title: 'keeps touching comments across CSpell’s target line intact',
+				},
+				{
+					input: '/*\n * foo bar baz qux quux corge\n *//* cspell:disable-next-line\n * this word is misspeled\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 18,
+					title: 'keeps prose touching a CSpell next-line directive intact',
+				},
+				{
+					input: '/* cspell:disable-next-line\n *//* misspeled\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'keeps a second block’s opening text on the line covered by CSpell',
+				},
+				{
+					input: '/*\n * cspell:disable-line *//* misspeled\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'keeps text after a CSpell suppression on the shared line',
+				},
+				...[
+					'codespell:ignore wrod',
+					'cspell:disable-line',
+					'nosemgrep',
+					'trufflehog:ignore',
+				].map((marker) => ({
+					input: `/*\n * foo bar baz qux quux corge wrod *//* ${marker}\n */\n`,
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 25,
+					title: `keeps text before \`${marker}\` on the shared line`,
+				})),
+				{
+					input: 'let foo: // bar\n// oxlint-disable-line no-unused-vars\nnumber;\n',
+					output: 'let foo: // bar\n/* oxlint-disable-line no-unused-vars */\nnumber;\n',
+					title: 'keeps an Oxlint suppression below a trailing comment',
+				},
+				{
+					input: 'let foo: // bar\n/* @ts-expect-error */\nMissing;\n',
+					title: 'keeps a TypeScript suppression below a trailing comment',
+				},
+				{
+					input: 'class Foo {\n  foo: // bar\n  // baz qux quux\n  T;\n}\n',
+					output: 'class Foo {\n  foo: // bar\n  // baz qux\n  // quux\n  T;\n}\n',
+					printWidth: 14,
+					title: 'keeps wrapped prose below a trailing comment on a class field',
+				},
+				{
+					input: '/// <reference types="vite/client" />\n// foo bar baz qux quux corge\n',
+					output: '/// <reference types="vite/client" />\n//\n// foo bar baz qux\n// quux corge\n',
+					printWidth: 20,
+					title: 'wraps prose below a triple-slash reference',
+				},
+				{
+					input: '#!/usr/bin/env node\n\n/* foo */\n/// <reference types="foo" />\n// foo bar baz qux quux corge\n',
+					output: '#!/usr/bin/env node\n\n/* foo */\n/// <reference types="foo" />\n//\n// foo bar baz qux\n// quux corge\n',
+					printWidth: 20,
+					title: 'recognizes a triple-slash reference after a shebang and a block comment',
+				},
+				{
+					input: 'const foo = 1;\n/// <reference types="foo" />\n// eslint-disable no-debugger\ndebugger;\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'keeps an ESLint comment in a literal HTML block after code',
+				},
+				{
+					input: '/// <amd-dependency path="foo" />\n// foo bar baz qux quux corge\n',
+					output: '/// <amd-dependency path="foo" />\n//\n// foo bar baz qux\n// quux corge\n',
+					printWidth: 20,
+					title: 'wraps prose below a triple-slash `amd-dependency` directive',
+				},
+				{
+					input: '/// <amd-module name="foo" />\n// eslint-disable no-console\nconsole.log(foo);\n',
+					output: '/// <amd-module name="foo" />\n/* eslint-disable no-console */\nconsole.log(foo);\n',
+					title: 'converts an ESLint directive below a triple-slash `amd-module` directive',
+				},
+				{
+					input: '/// <reference-example>\n// foo    bar baz qux quux corge grault\n',
+					printWidth: 25,
+					title: 'preserves a triple-slash HTML block whose tag starts with `reference-`',
+				},
+				{
+					input: '/// <reference-example types="foo" />\n// foo    bar baz qux quux corge grault\n',
+					printWidth: 25,
+					title: 'preserves a self-closing custom tag with a `types` attribute',
+				},
+				{
+					input: '/// <reference types="foo">\n// foo    bar baz qux quux corge grault\n',
+					printWidth: 25,
+					title: 'preserves a triple-slash HTML block with an opening `reference` tag',
+				},
+				{
+					input: '/// <amd-module path="foo" />\n// foo    bar baz qux quux corge grault\n',
+					printWidth: 25,
+					title: 'preserves a triple-slash `amd-module` tag without a name',
+				},
+				{
+					input: '/// <reference data-note="use /> here" types="foo" />\n// foo bar baz qux quux corge grault\n',
+					output: '/// <reference data-note="use /> here" types="foo" />\n//\n// foo bar baz qux quux\n// corge grault\n',
+					printWidth: 25,
+					title: 'wraps prose below a reference with `/>` inside a quoted attribute',
+				},
+				{
+					input: '/// <REFERENCE preserve="true" types="foo" />\n// foo bar baz qux quux corge grault\n',
+					output: '/// <REFERENCE preserve="true" types="foo" />\n//\n// foo bar baz qux quux\n// corge grault\n',
+					printWidth: 25,
+					title: 'wraps prose below a capitalized reference with multiple attributes',
+				},
+				{
+					input: '// <reference types="vite/client" />\n// foo bar baz qux quux corge\n',
+					printWidth: 20,
+					title: 'preserves an HTML block that starts with a two-slash `reference` tag',
+				},
+				{
+					input: '// ```ts\n/// <reference types="vite/client" />\n// foo bar baz qux quux corge\n// ```\n',
+					printWidth: 20,
+					title: 'preserves a fenced example containing a triple-slash reference',
+				},
+			]
+				.filter(({ parsers = ['oxc-ts'] }) => parsers.includes(parser))
+				.flatMap((example) =>
+					(['all', 'full-line'] as const).map((tsCommentWrap) => ({
+						output: example.input,
+						...example,
+						tsCommentWrap,
+					}))
+				)
+		)(
+			'$title with `$tsCommentWrap`',
+			async ({
+				input,
+				output: expectedOutput,
+				printWidth = 80,
+				tsCommentWrap,
+			}) => {
+				const options = {
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth,
+					tsCommentWrap,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(
+					format(input, {
+						...referenceOptions,
+						tsCommentWrap: 'none',
+					})
+				).resolves.toBe(input);
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					output
+				);
+				await expect(format(output, referenceOptions)).resolves.toBe(
+					output
+				);
+			}
+		);
+
 		test.each([
 			{
 				input: '/* v8 ignore next */\nfoo(); // bar\n',
@@ -894,24 +1197,7 @@ describe.each(PARSERS)('%s', (_, parser) => {
 				);
 			}
 		);
-	}
 
-	test('reflows adjacent doc comments as one comment', async () => {
-		const options = {
-			parser,
-			plugins: [pluginTypeScript],
-		};
-
-		const output = await format(
-			'/**\n * foo\n *//**\n * bar\n */\nbaz();\n',
-			options
-		);
-
-		expect(output).toBe('/**\n * foo //** bar\n */\nbaz();\n');
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	if (OXC_PARSER_NAMES.includes(parser)) {
 		test('moves adjacent trailing comments while preserving switch fall-through comments', async () => {
 			const input = `foo(); // falls through
 bar(); // baz qux
@@ -5406,7 +5692,7 @@ qux();
 						'x */\nconst foo = "a"; // Comment\n\n// foo bar baz qux quux corge\n// grault\nbar();\n',
 					],
 					subject:
-						'keeps the trailing comment below a detect-secrets directive in place',
+						'keeps the trailing comment below a `detect-secrets` directive in place',
 				},
 				{
 					input: [
@@ -5418,7 +5704,7 @@ qux();
 						'x */\nconst foo = "a";\n\n// foo bar baz qux quux corge\n// grault\nbar();\n',
 					],
 					subject:
-						'preserves the block comment containing a detect-secrets directive',
+						'preserves the block comment containing a `detect-secrets` directive',
 				},
 				{
 					input: [

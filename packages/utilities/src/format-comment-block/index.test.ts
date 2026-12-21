@@ -371,7 +371,7 @@ test('finds the lines of code fences', () => {
 	expect(
 		findLiteralBlockLines(
 			['# foo', '# ```', '# bar', '# ```', '# baz'],
-			'#'
+			TEST_SYNTAX
 		)
 	).toStrictEqual(new Set([1, 2, 3]));
 });

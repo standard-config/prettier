@@ -212,6 +212,30 @@ test('formats shell comments', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test.each(['all', 'full-line'] as const)(
+	'wraps paragraphs around a CSpell target in `%s` mode',
+	async (shCommentWrap) => {
+		const input =
+			'# foo\n# bar baz qux quux corge grault\n#\n# garply\n# waldo fred\n#\n# cspell:disable-next-line\n# foo bar baz qux quux corge grault\n# qux\n# quux\n\n# foo\n';
+		const options = {
+			parser: 'sh',
+			plugins: [pluginShell],
+			printWidth: 19,
+			shCommentWrap,
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			'# foo bar baz qux\n# quux corge grault\n#\n# garply waldo fred\n#\n# cspell:disable-next-line\n# foo bar baz qux quux corge grault\n# qux quux\n\n# foo\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
 test('keeps directives that cover the next line next to their code', async () => {
 	const options = {
 		parser: 'sh',

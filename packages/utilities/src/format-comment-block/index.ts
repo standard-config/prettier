@@ -1,4 +1,4 @@
-import type { CommentBlockOptions } from '../types/index.d.ts';
+import type { CommentBlockOptions, CommentSyntax } from '../types/index.d.ts';
 import { util } from 'prettier';
 
 type BlockNode =
@@ -22,16 +22,18 @@ type BlockNode =
 
 const EMPTY_NODE: BlockNode = { type: 'empty' };
 
-// The info string of a backtick fence can contain U+2028 or U+2029. A backtick
-// anywhere in that string rules out the fence.
+// A backtick fence can’t have a backtick in its info string, even after
+// `U+2028` or `U+2029`.
 export const FENCE_PATTERN = /^(?:`{3,}(?![^\n\r]*`)|~{3,})/;
 
 const HARD_BREAK_PATTERN = /(?: {2,}|(?<!\\)(?:\\\\)*\\)$/;
 
 const HTML_BLOCK_TAG_PATTERN =
 	/^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[ \t>]|\/>|$)/i;
+
 const HTML_COMPLETE_TAG_PATTERN =
 	/^(?:<\/[A-Za-z][\w-]*[ \t]*>|<[A-Za-z][\w-]*(?:[ \t]+[A-Za-z_:][\w.:-]*(?:[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|[^ \t"'=<>`]+))?)*[ \t]*\/?>)[ \t]*$/;
+
 // CommonMark HTML block types 1–5 end at a delimiter rather than a blank line.
 const HTML_DELIMITERS: ReadonlyArray<readonly [RegExp, RegExp]> = [
 	[
@@ -44,7 +46,7 @@ const HTML_DELIMITERS: ReadonlyArray<readonly [RegExp, RegExp]> = [
 	[/^<!\[CDATA\[/, /\]\]>/],
 ];
 
-// A backslash followed by U+2028 or U+2029 is still inside the link label.
+// A backslash followed by `U+2028` or `U+2029` is still inside the link label.
 const LINK_DEFINITION_PATTERN = /^\[(?:\\[^\n\r]|[^[\]\\])+\]:[ \t]*/;
 
 export const LIST_MARKER_PATTERN = /^([*+-]|\d+[).])(?:[ \t]+|$)/;
@@ -57,6 +59,7 @@ const MARKDOWN_LIST_MARKERS_PATTERN = /^(?:(?:[*+-]|\d{1,9}[).])[ \t]+)+/;
 
 const MARKDOWN_SINGLE_LINE_PATTERN =
 	/^(?:#{1,6}(?=[ \t]|$)|>|(?:-{2,}|=+)[ \t]*$)/;
+
 const SETEXT_UNDERLINE_PATTERN = /^(?:-{2,}|=+)[ \t]*$/;
 
 /**
@@ -96,7 +99,7 @@ export default function formatCommentBlock(
  */
 export function findLiteralBlockLines(
 	lines: ReadonlyArray<string>,
-	marker: string,
+	{ isDirectiveTag, marker }: CommentSyntax,
 	canOpenListItem?: (index: number) => boolean
 ): Set<number> {
 	const markerPattern = getMarkerPattern(marker);
@@ -147,6 +150,12 @@ export function findLiteralBlockLines(
 		}
 
 		htmlEnd = undefined;
+
+		if (text.startsWith('<') && isDirectiveTag?.(line)) {
+			inParagraph = false;
+			itemIndentation = 0;
+			continue;
+		}
 
 		if (text !== '' && indentation < itemIndentation) {
 			itemIndentation = 0;
@@ -352,7 +361,7 @@ function parseNodes(
 	const nodes: BlockNode[] = [];
 	const literalLines = getMarkdownBlock
 		? undefined
-		: findLiteralBlockLines(lines, marker);
+		: findLiteralBlockLines(lines, syntax);
 	const isLiteral = (index: number) =>
 		getMarkdownBlock?.(index) === 'literal' ||
 		literalLines?.has(index) === true;

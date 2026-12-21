@@ -28,7 +28,6 @@ import createCommentSyntax, {
 	hasSameLineLintDirective,
 	hasTypeScriptLineSuppression,
 	isBlockDirectiveInAnyCase,
-	isDefaultCaseComment,
 	isNextLineDirective,
 	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
@@ -42,6 +41,7 @@ import moveTrailingComments, {
 	findDirectiveAbove,
 	isBelowPhysicalSuppression,
 } from '../move-trailing-comments/index.ts';
+import { skipWhitespaceForward } from '../skip-whitespace/index.ts';
 
 type GroupContext = {
 	found: FoundComments;
@@ -49,6 +49,7 @@ type GroupContext = {
 	 * These offsets mark comments that must stay as `//` comments.
 	 */
 	keptStarts: ReadonlySet<number>;
+	leadingCommentEnd: number;
 	/**
 	 * These line endings mark TypeScript suppression comments.
 	 */
@@ -56,6 +57,10 @@ type GroupContext = {
 };
 
 const EMPTY_LINE_PATTERN = /^\/+[ \t]*$/;
+
+// TypeScript reads triple-slash directives only before the first code token,
+// even when a shebang or other comments precede them.
+const LEADING_COMMENTS_PATTERN = /^(?:#!.*)?(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*/;
 
 /**
  * Reflows comments on lines of their own, using the print width as a target.
@@ -102,6 +107,7 @@ export default async function wrapComments(
 
 	const { comments } = found;
 	const ownLineComments = comments.filter(({ isTrailing }) => !isTrailing);
+	const ownLineStarts = new Set(ownLineComments.map(({ start }) => start));
 	const lineComments = ownLineComments.filter(({ start }) =>
 		text.startsWith('//', start)
 	);
@@ -111,12 +117,14 @@ export default async function wrapComments(
 	);
 	const indentations = new Map<number, string>();
 	const keptStarts = new Set<number>();
+	const leadingCommentEnd = LEADING_COMMENTS_PATTERN.exec(text)![0].length;
 	const suppressionLineEnds = findSuppressionLineEnds(text, found);
 	const createAllEdits = () =>
 		createEdits(text, groups, blockComments, options, {
 			found,
 			indentations,
 			keptStarts,
+			leadingCommentEnd,
 			suppressionLineEnds,
 		});
 
@@ -142,6 +150,29 @@ export default async function wrapComments(
 				.filter(({ isTrailing }) => !isTrailing)
 				.map((comment) => [comment.start, comment])
 		);
+
+		// Moving a trailing comment can pull the next comment onto the code
+		// line. That can retarget a suppression or move another line of prose
+		// on every pass. Retry conversions with the original comment in place.
+		let rejectedMove = false;
+
+		for (const { end, start } of moves) {
+			const next = skipWhitespaceForward(text, end);
+
+			if (
+				ownLineStarts.has(next) &&
+				!ownLineComments.has(mapCursor(text, edits, next))
+			) {
+				keptStarts.add(start);
+				rejectedMove = true;
+			}
+		}
+
+		if (rejectedMove) {
+			edits = createAllEdits();
+			continue;
+		}
+
 		const trailingStarts = conversions
 			.filter(({ isTrailing }) => isTrailing)
 			.map(({ start }) => start);
@@ -282,20 +313,20 @@ function createEdits(
 		const comment = text.slice(start, end);
 		const lineStart = text.lastIndexOf('\n', start - 1) + 1;
 
-		// Reflow would put an asterisk before a `no default` comment’s text,
-		// which ESLint’s `default-case` rule then no longer accepts.
 		if (
 			isBelowPhysicalSuppression(text, lineStart) ||
-			findDirectiveAbove(text, lineStart, context.found) !== undefined ||
-			(isAtFallThroughPosition(text, end, context.found) &&
-				hasFallThroughMarker(comment)) ||
-			isDefaultCaseComment(comment)
+			findDirectiveAbove(text, lineStart, context.found) !== undefined
 		) {
 			return [];
 		}
 
 		const formatted = formatBlockComment(comment, {
 			indentation,
+			isFallThroughPosition: isAtFallThroughPosition(
+				text,
+				end,
+				context.found
+			),
 			printWidth: options.printWidth,
 			tabWidth: options.tabWidth,
 		});
@@ -426,11 +457,11 @@ function separateMovedComments(
  */
 function findEditedOffsets(edits: ReadonlyArray<CommentEdit>): {
 	conversions: Array<Omit<Conversion, 'line'> & { offset: number }>;
-	moves: Array<{ offset: number; start: number }>;
+	moves: Array<{ end: number; offset: number; start: number }>;
 } {
 	const conversions: Array<Omit<Conversion, 'line'> & { offset: number }> =
 		[];
-	const moves: Array<{ offset: number; start: number }> = [];
+	const moves: Array<{ end: number; offset: number; start: number }> = [];
 	let shift = 0;
 
 	for (const edit of edits) {
@@ -456,6 +487,7 @@ function findEditedOffsets(edits: ReadonlyArray<CommentEdit>): {
 			const lineStart = lineStarts[edit.movedLine]!;
 
 			moves.push({
+				end: edit.source!.end,
 				offset:
 					edit.start +
 					shift +
@@ -523,7 +555,7 @@ function formatGroup(
 	text: string,
 	group: ReadonlyArray<FoundComment>,
 	options: ParserOptions,
-	{ found, keptStarts, suppressionLineEnds }: GroupContext
+	{ found, keptStarts, leadingCommentEnd, suppressionLineEnds }: GroupContext
 ): {
 	conversions: Conversion[];
 	endsWithCoveredEmptyLine?: boolean;
@@ -534,7 +566,7 @@ function formatGroup(
 	);
 	const { indentation } = group[0]!;
 	const conversions: Conversion[] = [];
-	const syntax = createCommentSyntax();
+	const syntax = createCommentSyntax(group[0]!.start < leadingCommentEnd);
 
 	if (lines.some((line) => syntax.isBlockKept(line))) {
 		return {
@@ -543,7 +575,7 @@ function formatGroup(
 		};
 	}
 
-	const literalLines = findLiteralBlockLines(lines, syntax.marker);
+	const literalLines = findLiteralBlockLines(lines, syntax);
 	const lastIndex = lines.length - 1;
 	const formattedLines: string[] = [];
 	const keptConfigurations = new Set<number>();

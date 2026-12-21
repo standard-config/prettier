@@ -28,6 +28,11 @@ export type CommentSyntax = {
 	 */
 	isDirective: (text: string) => boolean;
 	/**
+	 * Checks whether a tag in the original comment line is a directive that
+	 * takes precedence over a Markdown HTML block opener.
+	 */
+	isDirectiveTag?: (line: string) => boolean;
+	/**
 	 * Returns whether a line stays as written without extra blank lines.
 	 * `lines` keeps the original markers. In `texts`, markers are stripped and
 	 * fenced lines are empty.

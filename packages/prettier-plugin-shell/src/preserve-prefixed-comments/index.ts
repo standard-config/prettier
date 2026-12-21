@@ -13,6 +13,7 @@ type PrefixedComment = {
 };
 
 const CONTINUED_OPERATOR_PATTERN = /^(?:&&|\|\||\|&?)$/;
+
 const INDENTATION_PATTERN = /^[ \t]*$/;
 
 /**

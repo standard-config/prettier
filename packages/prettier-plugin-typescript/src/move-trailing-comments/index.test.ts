@@ -149,7 +149,7 @@ test('moves comments that change lines below other directives', async () => {
 	);
 });
 
-test('keeps the line comment delimiter for a detect-secrets suppression', async () => {
+test('keeps the line comment delimiter for a `detect-secrets` suppression', async () => {
 	const input = "foo(); // pragma: allowlist nextline secret\nbar = 'baz';\n";
 
 	await expect(move(input)).resolves.toBe(input);
