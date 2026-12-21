@@ -14,8 +14,8 @@
 	},
 	"packageManager": "pnpm@12.30.1",
 	"devDependencies": {
-		"@standard-config/oxlint": "^2.17.1",
-		"@standard-config/oxlint-stylistic": "^2.17.1",
+		"@standard-config/oxlint": "^2.17.2",
+		"@standard-config/oxlint-stylistic": "^2.17.2",
 		"@standard-config/prettier": "workspace:*",
 		"@standard-config/tsconfig": "catalog:",
 		"@vitest/coverage-v8": "5.1.2",

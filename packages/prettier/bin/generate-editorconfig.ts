@@ -44,7 +44,9 @@ const shellIndentation: EditorConfigProperties = {
 // Prettier recognizes dotless file names such as `Jakefile` before checking for
 // hooks. The exceptions cover ASCII case variants of those names.
 const { languages } = await getSupportInfo();
+
 const hookDirectories = `**/${groupPatterns(SHELL_HOOK_DIRECTORY_NAMES)}`;
+
 const hookExceptions = createGlobSet(
 	'*.*',
 	languages
@@ -88,6 +90,7 @@ const formattedSections = sections.map(
 );
 
 const content = `${['root = true', formatSection(['*'], defaults), ...formattedSections].join('\n\n')}\n`;
+
 const file = new URL('../../../.editorconfig', import.meta.url);
 
 if (process.argv.includes('--check')) {

@@ -41,7 +41,9 @@ const counts: Record<Outcome, number> = {
 	referenceError: 0,
 	same: 0,
 };
+
 const examples: string[] = [];
+
 const startTime = performance.now();
 
 for (const file of files) {

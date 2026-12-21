@@ -26,7 +26,3 @@ updates:
         - prettier-plugin-json-jsonc
         - prettier-plugin-markdown-html
         - prettier-plugin-yaml
-    ignore:
-      - dependency-name: '@types/node'
-        update-types:
-          - version-update:semver-major

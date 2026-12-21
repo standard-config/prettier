@@ -39,7 +39,9 @@ const BASH_SUBSHELL = {
 const PRETTIER_BIN = fileURLToPath(
 	import.meta.resolve('prettier/bin/prettier.cjs')
 );
+
 const PRETTIER_ENTRY = import.meta.resolve('prettier');
+
 const RESOLVE_OPTIONS_SCRIPT = `
 const { resolveConfig } = await import(process.argv[1]);
 const results = [];
@@ -58,10 +60,15 @@ process.stdout.write(
 	)
 );
 `;
+
 const SHELL_FENCE_END = '```\n';
+
 const SHELL_FENCE_START = '```bash\n';
+
 const TEST_TYPESCRIPT = 'const foo: number = 1;\n';
+
 const TEST_YAML = '{ foo: bar }\n';
+
 const execFileAsync = promisify(execFile);
 
 async function runPrettier(path: string, input: string) {

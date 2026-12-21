@@ -72,6 +72,7 @@ const TORQUE_SCRIPT = [
 	'EOF',
 	'',
 ].join('\n');
+
 const TORQUE_SCRIPT_OUTPUT = TORQUE_SCRIPT.replace(
 	'Loose backslash \\   ',
 	'Loose backslash \\'

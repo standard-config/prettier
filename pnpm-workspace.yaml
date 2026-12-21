@@ -20,7 +20,9 @@ lockfile:
   includeResolutionSettings: true
 
 minimumReleaseAgeExclude:
+  - '@oxc-parser/*'
   - '@standard-config/*'
+  - oxc-parser
   - prettier
   - prettier-plugin-json-jsonc
   - prettier-plugin-markdown-html
