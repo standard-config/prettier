@@ -28,11 +28,13 @@ test('accepts `StandardConfig` and returns a Prettier config', () => {
 
 test('removes top-level defaults set to `undefined`', () => {
 	const config = defineConfig({
+		customPluginOption: undefined,
 		overrides: undefined,
 		plugins: undefined,
 		printWidth: undefined,
 	});
 
+	expect(config).not.toHaveProperty('customPluginOption');
 	expect(config).not.toHaveProperty('overrides');
 	expect(config).not.toHaveProperty('printWidth');
 	expect(config.plugins).toHaveLength(1);
@@ -50,16 +52,25 @@ test('throws a `TypeError` when a top-level option is `null`', () => {
 	).toThrowErrorMatchingInlineSnapshot(
 		`[TypeError: [standard-config] Use \`undefined\` instead of \`null\` to unset \`printWidth\`]`
 	);
+
+	expect(() =>
+		/* @ts-expect-error */
+		defineConfig({ customPluginOption: null })
+	).toThrowErrorMatchingInlineSnapshot(
+		`[TypeError: [standard-config] Use \`undefined\` instead of \`null\` to unset \`customPluginOption\`]`
+	);
 });
 
 test('merges custom config with the base config', () => {
 	const config = {
+		customPluginOption: true,
 		singleQuote: false,
 		useTabs: false,
 		overrides: [
 			{
 				files: ['*.html'],
 				options: {
+					customPluginOption: null,
 					printWidth: 160,
 				},
 			},
@@ -68,6 +79,7 @@ test('merges custom config with the base config', () => {
 
 	const result = defineConfig(config);
 
+	expect(result).toHaveProperty('customPluginOption', true);
 	expect(result).toHaveProperty('singleQuote', false);
 	expect(result).toHaveProperty('useTabs', false);
 

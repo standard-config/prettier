@@ -3,7 +3,7 @@
 name=""
 
 for param in "$@"; do
-  value="${param#--test=}"
+  value="${param#--name=}"
 
   if [ "$value" != "$param" ]; then
     name="$value"

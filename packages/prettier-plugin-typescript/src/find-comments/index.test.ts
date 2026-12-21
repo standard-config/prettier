@@ -1,30 +1,8 @@
-import type { Options, ParserOptions, Plugin, Printer } from 'prettier';
-import { format } from 'prettier';
+import type { Options, Plugin, Printer } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import { expect, test, vi } from 'vite-plus/test';
+import { getParserOptions } from '../test-utilities/index.ts';
 import findComments, { isFindingComments } from './index.ts';
-
-async function getParserOptions(
-	text: string,
-	options: Options = {}
-): Promise<ParserOptions> {
-	let parserOptions: ParserOptions | undefined;
-
-	const plugin: Plugin = {
-		parsers: {
-			babel: {
-				...babelParsers.babel,
-				preprocess: (code, preprocessOptions) => {
-					parserOptions ??= preprocessOptions;
-					return code;
-				},
-			},
-		},
-	};
-
-	await format(text, { ...options, parser: 'babel', plugins: [plugin] });
-	return parserOptions!;
-}
 
 async function findCommentTexts(text: string, options: Options = {}) {
 	const { comments } = await findComments(

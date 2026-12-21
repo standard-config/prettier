@@ -13,6 +13,7 @@ import {
 	TYPESCRIPT_PATH_CASES,
 } from '../oxc-parity-cases/index.ts';
 import parseOxc from '../parse-oxc/index.ts';
+import { formatEach, getErrorStart } from '../test-utilities/index.ts';
 import createOxcParser from './index.ts';
 
 const PARSERS = [
@@ -32,20 +33,6 @@ const SKIPPED_NODE_TYPES: Record<string, string> = {
 	V8IntrinsicExpression:
 		'`oxc-parser` doesn’t expose the option that parses V8 intrinsics such as `%DebugPrint(a)`',
 };
-
-async function formatEach(
-	inputs: Record<string, string>,
-	options: Options
-): Promise<Record<string, string>> {
-	const entries = await Promise.all(
-		Object.entries(inputs).map(async ([optionSet, input]) => [
-			optionSet,
-			await format(input, { ...OPTION_SETS[optionSet], ...options }),
-		])
-	);
-
-	return Object.fromEntries(entries) as Record<string, string>;
-}
 
 function getCases(
 	casesByGroup: Record<string, string[]>
@@ -72,10 +59,6 @@ function getNodeTypes(input: string, language: OxcLanguage): string[] {
 	}
 
 	return types;
-}
-
-function getErrorStart(error: unknown): unknown {
-	return (error as SyntaxError & { loc: { start: unknown } }).loc.start;
 }
 
 test('creates `estree` parsers with the `babel` parser’s helpers', () => {

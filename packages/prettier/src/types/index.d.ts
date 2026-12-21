@@ -44,5 +44,6 @@ export type StandardConfigDefaults = StandardOptions & {
 };
 
 export type StandardConfig = {
-	[K in keyof StandardConfigDefaults]: StandardConfigDefaults[K] | undefined;
+	[K in keyof StandardConfigDefaults]:
+		NonNullable<StandardConfigDefaults[K]> | undefined;
 };

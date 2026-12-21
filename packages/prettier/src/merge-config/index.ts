@@ -13,8 +13,8 @@ const APPENDED_KEYS = new Set(['overrides', 'plugins']);
  * Appends custom `overrides` to the built-in overrides and top-level `plugins`
  * to each built-in plugin list, including those for JSON and `package.json`.
  *
- * Other top-level values, including arrays, replace the defaults. Set a
- * top-level option to `undefined` to remove it.
+ * Other top-level values, including arrays, replace the defaults. Use
+ * `undefined` to remove a top-level option.
  */
 export default function mergeConfig(
 	baseConfig: StandardConfigDefaults,
@@ -69,9 +69,9 @@ export default function mergeConfig(
  * overrides because cloning them can trigger getters or lose inherited hooks.
  */
 function copyConfig(
-	config: StandardConfig,
+	config: StandardConfigDefaults,
 	scope: 'config' | 'override' = 'config'
-): StandardConfig {
+): StandardConfigDefaults {
 	const result = { ...config };
 
 	for (const [key, value] of Object.entries(result)) {

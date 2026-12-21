@@ -23,6 +23,7 @@ import {
 	TYPESCRIPT_CASES,
 	TYPESCRIPT_PATH_CASES,
 } from './oxc-parity-cases/index.ts';
+import { formatEach, getErrorStart } from './test-utilities/index.ts';
 
 const PARSERS = [
 	['Babel', 'babel'],
@@ -193,10 +194,6 @@ if (invoice.isPaid) {
 export const cast = /** @type {Invoice} */ (draft);
 `;
 
-function getErrorStart(error: unknown): unknown {
-	return (error as SyntaxError & { loc: { start: unknown } }).loc.start;
-}
-
 function describeError(error: unknown): unknown {
 	const { codeFrame, loc, message } = error as SyntaxError & {
 		codeFrame: unknown;
@@ -221,20 +218,6 @@ async function getFormatErrors(
 			return undefined;
 		})
 	);
-}
-
-async function formatEach(
-	inputs: Record<string, string>,
-	options: Options
-): Promise<Record<string, string>> {
-	const entries = await Promise.all(
-		Object.entries(inputs).map(async ([optionSet, input]) => [
-			optionSet,
-			await format(input, { ...OPTION_SETS[optionSet], ...options }),
-		])
-	);
-
-	return Object.fromEntries(entries) as Record<string, string>;
 }
 
 async function getMDXNodeTypes(text: string): Promise<string[]> {
