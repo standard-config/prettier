@@ -18,8 +18,6 @@ export const LEADING_TRIVIA_LINE_PATTERN = /^[ \t]*(?:#(?<comment>.*)|\\)?$/s;
 
 export const MARK_PREFIX = 'prettier_plugin_shell_mark_';
 
-export const MKSH_VARIANT = LangVariant.LangMirBSDKorn;
-
 // Torque treats a trailing backslash on these PBS directives as a line
 // continuation, even on disabled forms.
 export const PBS_DIRECTIVE_PATTERN = /^[# \t]*PBS[ \t]*["']?-/i;

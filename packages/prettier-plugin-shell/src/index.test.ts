@@ -87,7 +87,6 @@ test('exposes correct public API', () => {
 		(key: keyof PluginOptions) => pluginShell.options[key]
 	).returns.toExtend<SupportOption>();
 	expectTypeOf(pluginShell.parsers.bats).toExtend<Parser>();
-	expectTypeOf(pluginShell.parsers.mksh).toExtend<Parser>();
 	expectTypeOf(pluginShell.parsers.sh).toExtend<Parser>();
 	expectTypeOf(pluginShell.parsers.zsh).toExtend<Parser>();
 	expectTypeOf(pluginShell.printers.sh).toExtend<Printer>();
@@ -112,8 +111,6 @@ test('exposes correct public API', () => {
 		      ".command",
 		      ".ebuild",
 		      ".eclass",
-		      ".ksh",
-		      ".mksh",
 		      ".sbatch",
 		      ".sh",
 		      ".sh.in",
@@ -130,7 +127,6 @@ test('exposes correct public API', () => {
 		      ".bash_profile",
 		      ".bashrc",
 		      ".envrc",
-		      ".kshrc",
 		      ".profile",
 		      ".xinitrc",
 		      ".xsession",
@@ -144,7 +140,6 @@ test('exposes correct public API', () => {
 		      "bash_logout",
 		      "bash_profile",
 		      "bashrc",
-		      "kshrc",
 		      "PKGBUILD",
 		      "xinitrc",
 		      "xsession",
@@ -155,14 +150,9 @@ test('exposes correct public API', () => {
 		      "zshrc",
 		    ],
 		    "interpreters": [
-		      "ash",
 		      "bash",
 		      "bats",
-		      "dash",
-		      "ksh",
-		      "mksh",
 		      "openrc-run",
-		      "pdksh",
 		      "sh",
 		      "zsh",
 		    ],
@@ -182,12 +172,6 @@ test('exposes correct public API', () => {
 		    ],
 		  },
 		  {
-		    "name": "mksh",
-		    "parsers": [
-		      "mksh",
-		    ],
-		  },
-		  {
 		    "name": "Zsh",
 		    "parsers": [
 		      "zsh",
@@ -203,7 +187,6 @@ test('exposes correct public API', () => {
 
 	expect(pluginShell).toHaveProperty('parsers');
 	expect(pluginShell.parsers).toHaveProperty('bats');
-	expect(pluginShell.parsers).toHaveProperty('mksh');
 	expect(pluginShell.parsers).toHaveProperty('sh');
 	expect(pluginShell.parsers).toHaveProperty('zsh');
 
@@ -1456,24 +1439,6 @@ echo foo ## Excluded trailing comment.
 		await expect(format(output, options)).resolves.toBe(output);
 	});
 
-	test('formats `mksh` fences without a shebang', async () => {
-		const input = '```mksh\nfoo |& # Comment\n```\n';
-		const options = { parser, plugins: [pluginShell] };
-
-		const output = await format(input, options);
-
-		expect(output).toBe('```mksh\n# Comment\nfoo |&\n```\n');
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	test('keeps the line break after a coprocess in `mksh` fences', async () => {
-		const input = '```mksh\nfoo |&\nprint -p bar\n```\n';
-
-		await expect(
-			format(input, { parser, plugins: [pluginShell] })
-		).resolves.toBe(input);
-	});
-
 	test('formats `zsh` fences as Zsh beside `sh` fences', async () => {
 		const input = `\`\`\`zsh
 if (( $+commands[git] )); then
@@ -1760,12 +1725,6 @@ test.each([
 	},
 	{
 		filename: 'foo',
-		input: '#!/usr/local/bin/mksh\nfoo |&\n',
-		output: '#!/usr/local/bin/mksh\n\nfoo |&\n',
-		variant: 'mksh',
-	},
-	{
-		filename: 'foo',
 		input: '#!/usr/bin/env zsh\nif (( $+commands[git] )); then\n  echo foo\nfi\n',
 		output: '#!/usr/bin/env zsh\n\nif (($+commands[git])); then\n  echo foo\nfi\n',
 		variant: 'Zsh',
@@ -1775,12 +1734,6 @@ test.each([
 		input: '@test "foo" {\nrun bar\n}\n',
 		output: '@test "foo" {\n  run bar\n}\n',
 		variant: 'Bats',
-	},
-	{
-		filename: 'foo.mksh',
-		input: 'foo   |&\n',
-		output: 'foo |&\n',
-		variant: 'mksh',
 	},
 	{
 		filename: 'foo.zsh',
@@ -2140,24 +2093,6 @@ test('formats `sh` fences as Bats when they have a Bats shebang', async () => {
 	expect(output).toBe(
 		'```sh\n#!/usr/bin/env bats\n\n@test "foo" {\n  # Comment\n  run bar\n}\n```\n'
 	);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('formats mksh scripts', async () => {
-	const options = { filepath: 'foo.sh', plugins: [pluginShell] };
-
-	const output = await format('#!/bin/mksh\nfoo |& # bar\n', options);
-
-	expect(output).toBe('#!/bin/mksh\n\n# bar\nfoo |&\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('formats `.mksh` files as mksh', async () => {
-	const options = { filepath: 'foo.mksh', plugins: [pluginShell] };
-
-	const output = await format('foo |& # bar\n', options);
-
-	expect(output).toBe('# bar\nfoo |&\n');
 	await expect(format(output, options)).resolves.toBe(output);
 });
 

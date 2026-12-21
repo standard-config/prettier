@@ -12,22 +12,13 @@ import separateShebang from '@standard-config/utilities/separate-shebang';
 import { basename, dirname } from 'node:path';
 import { createSourceIndex, ParseError, processor, walk } from 'sh-syntax';
 import {
-	BATS_VARIANT,
 	LEADING_TRIVIA_LINE_PATTERN,
-	MKSH_VARIANT,
 	PRAGMA_PATTERN,
-	ZSH_VARIANT,
 } from './constants/index.ts';
-import inferVariant from './infer-variant/index.ts';
+import inferVariant, { PARSER_VARIANTS } from './infer-variant/index.ts';
 import moveTrailingComments from './move-trailing-comments/index.ts';
 import preservePrefixedComments from './preserve-prefixed-comments/index.ts';
 import wrapComments from './wrap-comments/index.ts';
-
-const PARSER_VARIANTS = new Map<string, number>([
-	['bats', BATS_VARIANT],
-	['mksh', MKSH_VARIANT],
-	['zsh', ZSH_VARIANT],
-]);
 
 /**
  * Checks for a standalone `@format` or `@prettier` pragma in leading comments.
@@ -60,8 +51,8 @@ function getShOptions<T>(options: ParserOptions<T>): ParserOptions<T> {
 }
 
 /**
- * Selects Bats, mksh, or Zsh by parser name. Otherwise, checks the file name
- * and shebang for a recognized dialect.
+ * Selects Bats or Zsh by parser name. Otherwise, checks the file name and
+ * shebang for a recognized dialect.
  */
 function getVariant(text: string, options: ParserOptions): number {
 	return (
@@ -131,8 +122,6 @@ export const languages: SupportLanguage[] = [
 			'.command',
 			'.ebuild',
 			'.eclass',
-			'.ksh',
-			'.mksh',
 			'.sbatch',
 			'.sh',
 			'.sh.in',
@@ -149,7 +138,6 @@ export const languages: SupportLanguage[] = [
 			'.bash_profile',
 			'.bashrc',
 			'.envrc',
-			'.kshrc',
 			'.profile',
 			'.xinitrc',
 			'.xsession',
@@ -163,7 +151,6 @@ export const languages: SupportLanguage[] = [
 			'bash_logout',
 			'bash_profile',
 			'bashrc',
-			'kshrc',
 			'PKGBUILD',
 			'xinitrc',
 			'xsession',
@@ -173,18 +160,7 @@ export const languages: SupportLanguage[] = [
 			'zshenv',
 			'zshrc',
 		],
-		interpreters: [
-			'ash',
-			'bash',
-			'bats',
-			'dash',
-			'ksh',
-			'mksh',
-			'openrc-run',
-			'pdksh',
-			'sh',
-			'zsh',
-		],
+		interpreters: ['bash', 'bats', 'openrc-run', 'sh', 'zsh'],
 		// A dot in the name excludes data files such as `.husky/.gitignore`.
 		isSupported: ({ filepath }) =>
 			SHELL_HOOK_DIRECTORY_NAMES.includes(basename(dirname(filepath))) &&
@@ -198,10 +174,6 @@ export const languages: SupportLanguage[] = [
 	{
 		name: 'Bats',
 		parsers: ['bats'],
-	},
-	{
-		name: 'mksh',
-		parsers: ['mksh'],
 	},
 	{
 		name: 'Zsh',
@@ -293,7 +265,6 @@ const SHELL_PARSER = {
 // Register each parser name here so Prettier uses this plugin’s shell printer.
 export const parsers = {
 	bats: SHELL_PARSER,
-	mksh: SHELL_PARSER,
 	sh: SHELL_PARSER,
 	zsh: SHELL_PARSER,
 } satisfies NonNullable<Plugin['parsers']>;
