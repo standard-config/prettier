@@ -26,6 +26,7 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - [Partial ranges in shell files](#range-formatting) leave the shell code as written while Prettier still applies `endOfLine`.
 - Prettier can change the grouping of [JSDoc-style nullable and non-nullable types](#jsdoc-style-types) or move a comment. The output can change or fail to parse on the next pass, including when Prettier omits a required semicolon after a postfix `?` with `semi: false`.
 - [Prettier’s code layout and line endings](#directive-targets) can change which code a line-based directive covers even with comment formatting disabled.
+- Prettier’s `typescript` parser can [repeat all or part of the last statement](#oxc-parser-parity) when a line break separates a top-level `await` from its operand. This also affects HTML `<script type="application/x-typescript">` blocks.
 - [Range formatting](#range-formatting) with either JSON sorter can reorder keys outside the selection. The recursive sorter can also sort an ignored property’s value when Prettier reprints that value separately.
 - Shell formatting can [move the cursor away from its original text](#shell-cursor-offsets) when the text before or around it changes.
 - [Shell language selection](#shell-language-selection) can classify a dotless, non-shell hook as a shell script.
@@ -119,9 +120,22 @@ Prettier’s MDX parser reads an import or export block as a paragraph if a comm
 
 The [**Oxc parser parity**](../AGENTS.md#plugins) rule preserves the formatting users get from Prettier’s built-in parsers. For example, `babel` keeps the parentheses in `/** @type {T} */ (obj.key) = value`. Using `@prettier/plugin-oxc` as the reference would drop them.
 
-Both Prettier parsers accept a `.ts` file consisting of `await` on one line and `using x = foo();` on the next. The `typescript` parser prints `await using x = foo();`. The `oxc-ts` parser prints `(await);` on its own line followed by `using x = foo();`. The exception covers this split wherever both parsers accept the input. At the top level of a `.mts` file or inside an async function, `oxc-ts` rejects the example. Apart from the split and the node-range exception below, different output for code both parsers accept is a parity defect.
+For code both parsers accept, only the declaration split, statement duplication, and node range differences described below can justify different output.
+
+Both Prettier parsers accept a `.ts` file consisting of `await` on one line and `using x = foo();` on the next. The `typescript` parser prints `await using x = foo();`. The `oxc-ts` parser prints `(await);` on its own line followed by `using x = foo();`. The exception covers this split wherever both parsers accept the input. At the top level of a `.mts` file or inside an async function, `oxc-ts` rejects the example.
 
 ECMAScript requires `await` and `using` on the same line in an `await using` declaration. In module context, TypeScript 6.0.3 parses the original as one declaration with asynchronous disposal. It reports TS1109 (`Expression expected.`) at `(await);` in the `oxc-ts` output. If the compiler emits JavaScript despite that error, it registers `x` for synchronous disposal.
+
+When a line break separates a top-level `await` from its operand, the built-in `typescript` parser can read all or part of the last statement twice. In this `.ts` example, the first statement spans the whole expression and the second covers just `foo();`.
+
+```text
+(await // x
+ y).foo();
+```
+
+If `const z = 1;` follows the call on the next line, the parser reads the call once and the declaration twice. Both copies of the declaration cover the same source range. The `oxc-ts` parser reads each statement once in both examples.
+
+With `typescript`, plain Prettier adds one copy of `foo();` or `const z = 1;` per pass. With `tsCommentWrap: 'all'`, the plugin first formats the code to locate the trailing comment. That pass and the final print each add a copy. The same duplication occurs in HTML `<script type="application/x-typescript">` blocks under the default config. Keeping `await` and its operand on the same line avoids it.
 
 `oxc-ts` follows TypeScript’s case-sensitive rule for declaration file suffixes. Oxc accepts `export const a: string;` in `foo.d.ts` and reports a missing initializer in both `foo.D.TS` and `foo.ts`. Prettier’s built-in `typescript` parser prints it in all three. The two rejections fall outside the parity rule, which covers only code both parsers accept.
 
@@ -335,7 +349,7 @@ Both `typescript` and `oxc-ts` accept these markers in `.ts` type aliases. The T
 
 If both parsers print the same text on the first pass but only one accepts it on the next, that text falls outside [the parity rule for code both parsers accept](#oxc-parser-parity). For example, both parsers print `type A = ?(?A);` as `type A = ??A;`. On the next pass `typescript` repeats that output and `oxc-ts` reports `Unexpected token`. The same difference occurs in variable, parameter, and return annotations and in a union member, array element, `keyof` operand, or indexed access.
 
-On any pass where both parsers accept the input, different output is a parity defect unless the [recorded node-range exception](#oxc-parser-parity) explains it.
+On any pass where both parsers accept the input, different output is a parity defect unless one of the [recorded exceptions](#oxc-parser-parity) applies.
 
 Both parsers print `!((A | B)[])` as `!(A | B)[]`. The input marks the array non-nullable. In the output, `!` applies to its elements. A prefix `?` can move in the other direction. Both parsers print `(?B)[]` as `?B[]` and `(?B)[K]` as `?B[K]`, making the whole array or indexed access nullable. In a type alias, `!(A?)` becomes `!A?` and `(?A)!` becomes `?A!`, reversing the order in which the markers apply. Both parsers repeat the first-pass text in these examples.
 

@@ -34,12 +34,13 @@
 
 ## Overview
 
-TypeScript-first Prettier config with carefully considered details.
+Standard Config extends Prettier with a suite of custom plugins developed and tested together. The project is working towards the ambitious goal of eliminating the need for third-party Prettier plugins entirely.
 
-- Uses the [Oxc parser](https://oxc.rs/docs/guide/usage/parser.html) for TypeScript and JavaScript, with Babel handling Flow syntax and JavaScript cases that need its comment placement.
-- Formats shell scripts and cleans up YAML files out of the box.
-- Formats HTML fragments in GitHub-Flavored Markdown documents.
-- Sorts JSON files, with curated order patterns for common config files like `package.json`, `tsconfig.json`, and more.
+- Defaults to the high-performance [Oxc parser](https://oxc.rs/docs/guide/usage/parser.html) for TypeScript and JavaScript formatting.
+- Formats shell scripts and Git hooks, with Bash and Zsh support.
+- Brings consistent comment formatting to TypeScript, JavaScript, and shell scripts, including JSDoc and TSDoc comments.
+- Sorts JSON files, with curated rules for `package.json`, `tsconfig.json`, and other common configuration files.
+- Covers formatting details that Prettier doesn’t handle out of the box.
 
 ## Install
 
