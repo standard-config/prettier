@@ -1,24 +1,20 @@
 import type { Parser, ParserOptions, Printer } from 'prettier';
 import type {
-	ParserHookName,
 	ParserName,
 	ParseWithCompatibility,
 	PluginOptions,
-	ResolvedPriorParser,
 } from '../types/index.d.ts';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { isFindingComments } from '../find-comments/index.ts';
 import {
 	createPriorParserResolver,
-	getParserDelegation,
-	PARSER_MARKER,
 	withPriorParserOptions,
 } from '../plugin-hooks/index.ts';
 import wrapComments from '../wrap-comments/index.ts';
 
 /**
- * Delegates `preprocess` and `parse` independently to compatible prior parsers.
- * Prettier checks pragmas with the selected parser.
+ * Delegates preprocessing and parsing to the nearest earlier parser. Prettier
+ * checks pragmas with the selected parser.
  *
  * Reflows comments and separates the shebang after any earlier preprocessing.
  * For invalid input, the wrapper preserves the parser’s original syntax error.
@@ -34,21 +30,23 @@ export default function wrapParser(
 		text: string,
 		options: ParserOptions
 	): Promise<unknown> {
-		const prior = await resolvePriorParser(options, 'parse');
+		const prior = await resolvePriorParser(options);
 		const unchangedText = unchangedTexts.get(options);
-		const retryText = unchangedText === text ? undefined : unchangedText;
-		const retryHooks =
-			prior && retryText !== undefined
-				? new Map<ResolvedPriorParser, Parser[ParserHookName]>()
-				: undefined;
-		let calledParser = false;
+		let retry: ((source: string) => unknown) | undefined;
 
-		async function parseText(source: string): Promise<unknown> {
+		async function parseText(
+			source: string,
+			retryHook?: Parser['parse']
+		): Promise<unknown> {
 			return withPriorParserOptions(
 				options,
 				prior,
-				(settings, parser, hook): unknown => {
-					calledParser = true;
+				'parse',
+				(settings, parser, hook) => {
+					// Reapply the parser’s current locations without reading
+					// its parse getter a second time.
+					retry = async (original) =>
+						parseText(original, hook as Parser['parse']);
 
 					// `parse` can take options as its second or third argument.
 					return Reflect.apply(
@@ -58,23 +56,28 @@ export default function wrapParser(
 					);
 				},
 				(): unknown => {
-					calledParser = true;
+					retry = (original): unknown =>
+						baseParser.parse(original, options);
 					return baseParser.parse(source, options);
 				},
-				retryHooks
+				retryHook
 			);
 		}
 
 		try {
 			return await parseText(text);
 		} catch (error) {
-			if (!calledParser || retryText === undefined) {
+			if (
+				!retry ||
+				unchangedText === undefined ||
+				unchangedText === text
+			) {
 				throw error;
 			}
 
 			// Prettier draws the code frame on its input. Retry the saved
 			// source so this plugin’s edits can’t shift the error location.
-			await parseText(retryText);
+			await retry(unchangedText);
 
 			let message = `[standard-config] Failed to parse the edited code with \`${name}\`. The parser accepted the code before Standard Config changed it`;
 			const details = error instanceof Error ? error.message : error;
@@ -96,14 +99,13 @@ export default function wrapParser(
 			return text;
 		}
 
-		const isPassThrough =
-			getParserDelegation(options, 'preprocess', name) !== undefined ||
-			isPartialFormat(text, options);
-		const prior = await resolvePriorParser(options, 'preprocess');
+		const isPassThrough = isPartialFormat(text, options);
+		const prior = await resolvePriorParser(options);
 		const preprocessedText =
 			(await withPriorParserOptions(
 				options,
 				prior,
+				'preprocess',
 				(settings, parser, hook): Promise<string> | string =>
 					Reflect.apply(
 						hook as NonNullable<Parser['preprocess']>,
@@ -126,18 +128,17 @@ export default function wrapParser(
 		return separateShebangLine(wrappedText, options);
 	};
 
+	// Give these defaults their own identity so the resolver can recognize an
+	// earlier parser’s explicit choice of the native location functions.
 	const parser = {
 		...baseParser,
-		[PARSER_MARKER]: true,
+		locEnd: baseParser.locEnd.bind(baseParser),
+		locStart: baseParser.locStart.bind(baseParser),
 		parse,
 		preprocess,
 	};
 
-	const resolvePriorParser = createPriorParserResolver(
-		name,
-		baseParser.astFormat,
-		parser
-	);
+	const resolvePriorParser = createPriorParserResolver(name, parser);
 
 	return parser;
 }

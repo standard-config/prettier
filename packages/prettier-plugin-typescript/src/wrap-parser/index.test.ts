@@ -127,16 +127,22 @@ test('propagates a prior `parse` getter’s error without retrying', async () =>
 	expect(readParse).toHaveBeenCalledTimes(1);
 });
 
-test('retries the original source with the same `parse` hook and parser settings', async () => {
+test('retries with the same `parse` hook and updated location functions', async () => {
 	const parser = wrapParser('babel', babelParsers.babel);
 	const originalError = new SyntaxError();
 	const locStart: Parser['locStart'] = () => 0;
+	const updatedStart: Parser['locStart'] = () => 1;
+	const updatedEnd: Parser['locEnd'] = () => 2;
 	const selected = { parsers: { babel: parser } };
 	const attempts: unknown[] = [];
-	const parse = vi.fn(async (text: string, settings: ParserOptions) => {
+	const parse = vi.fn(function (
+		this: Parser,
+		text: string,
+		settings: ParserOptions
+	) {
 		attempts.push([
-			settings.astFormat,
 			settings.locStart,
+			settings.locEnd,
 			settings.plugins.includes(selected),
 		]);
 
@@ -144,9 +150,8 @@ test('retries the original source with the same `parse` hook and parser settings
 			throw originalError;
 		}
 
-		await parser.parse(text, settings);
-		settings.astFormat = 'foo';
-		settings.plugins = [...settings.plugins, selected];
+		this.locStart = updatedStart;
+		this.locEnd = updatedEnd;
 		throw new SyntaxError();
 	});
 	const readParse = vi.fn(() => parse);
@@ -175,8 +180,8 @@ test('retries the original source with the same `parse` hook and parser settings
 	await expect(parser.parse(text, options)).rejects.toBe(originalError);
 	expect(readParse).toHaveBeenCalledTimes(1);
 	expect(attempts).toStrictEqual([
-		['estree', locStart, false],
-		['estree', locStart, false],
+		[locStart, babelParsers.babel.locEnd, false],
+		[updatedStart, updatedEnd, false],
 	]);
 	expect(parse.mock.calls.map(([source]) => source)).toStrictEqual([
 		'#!/usr/bin/env node\n\nfoo(  bar  )',

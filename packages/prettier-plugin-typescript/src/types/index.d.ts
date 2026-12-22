@@ -35,12 +35,6 @@ export type OxcNode = {
 	type: string;
 };
 
-export type ParserDelegation = {
-	hook: ParserHookName;
-	parserName: ParserName;
-	resolveNext: () => Promise<ResolvedPriorParser | undefined>;
-};
-
 export type ParserHookName = 'parse' | 'preprocess';
 
 export type ParserInitializer = () => Parser | Promise<Parser>;
@@ -74,14 +68,11 @@ export type PluginWithParsers = Omit<Plugin, 'parsers'> & {
 };
 
 export type ResolvedPriorParser = {
-	delegation: ParserDelegation;
-	entryOptions: Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>;
-	lifecycleState: Partial<
-		Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>
-	>;
+	active: boolean;
+	locEnd: Parser['locEnd'] | undefined;
+	locStart: Parser['locStart'] | undefined;
 	parser: Parser;
 	plugins: ParserOptions['plugins'];
-	shouldSkip: (hook: Parser[ParserHookName]) => boolean;
 };
 
 export type TextEdit = {

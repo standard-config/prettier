@@ -9,7 +9,6 @@ import type {
 	Conversion,
 	OxcLanguage,
 	OxcNode,
-	ParserDelegation,
 	ParserHookName,
 	ParserInitializer,
 	ParserName,
@@ -41,12 +40,6 @@ test('exposes valid types', () => {
 		type: string;
 	}>();
 
-	expectTypeOf<ParserDelegation>().toEqualTypeOf<{
-		hook: ParserHookName;
-		parserName: ParserName;
-		resolveNext: () => Promise<ResolvedPriorParser | undefined>;
-	}>();
-
 	expectTypeOf<ParserHookName>().toEqualTypeOf<'parse' | 'preprocess'>();
 
 	expectTypeOf<ParserInitializer>().toEqualTypeOf<
@@ -73,14 +66,11 @@ test('exposes valid types', () => {
 	>();
 
 	expectTypeOf<ResolvedPriorParser>().toEqualTypeOf<{
-		delegation: ParserDelegation;
-		entryOptions: Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>;
-		lifecycleState: Partial<
-			Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'>
-		>;
+		active: boolean;
+		locEnd: Parser['locEnd'] | undefined;
+		locStart: Parser['locStart'] | undefined;
 		parser: Parser;
 		plugins: ParserOptions['plugins'];
-		shouldSkip: (hook: Parser[ParserHookName]) => boolean;
 	}>();
 
 	expectTypeOf<TextEdit>().toEqualTypeOf<{

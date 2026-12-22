@@ -4,6 +4,7 @@ import type { OxcLanguage, OxcNode } from '../types/index.d.ts';
 import { visitorKeys } from 'oxc-parser';
 import { util } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
+import { parsers as typescriptParsers } from 'prettier/plugins/typescript';
 import normalizeOxcAST from '../normalize-oxc-ast/index.ts';
 import parseOxc from '../parse-oxc/index.ts';
 
@@ -15,6 +16,8 @@ const FLOW_PRAGMA_PATTERN = /@(?:no)?flow\b/;
  * Pairs Prettier’s `estree` printer with Oxc for JavaScript or TypeScript.
  */
 export default function createOxcParser(language: OxcLanguage): Parser {
+	const parsedFile = Symbol('parsed-file');
+
 	return {
 		astFormat: 'estree',
 		hasIgnorePragma,
@@ -27,11 +30,35 @@ export default function createOxcParser(language: OxcLanguage): Parser {
 				return babelParsers['babel-flow'].parse(text, options);
 			}
 
-			const { comments, program } = parseOxc(
-				text,
-				options.filepath,
-				language
-			);
+			let result: ReturnType<typeof parseOxc>;
+
+			try {
+				result = parseOxc(text, options.filepath, language);
+			} catch (error) {
+				// A selection can lose its enclosing generator, function, or
+				// ambient declaration. Oxc already accepted the whole file.
+				if (
+					parsedFile in options &&
+					options.rangeEnd === Number.POSITIVE_INFINITY &&
+					error instanceof SyntaxError
+				) {
+					const parser =
+						language === 'js'
+							? babelParsers.babel
+							: typescriptParsers.typescript;
+					return parser.parse(text, options);
+				}
+
+				throw error;
+			}
+
+			// Prettier copies these options and resets `rangeEnd` to infinity
+			// when it parses the selection on its own.
+			if (options.rangeStart > 0 || options.rangeEnd < text.length) {
+				Object.assign(options, { [parsedFile]: true });
+			}
+
+			const { comments, program } = result;
 
 			if (language === 'js' && needsBabel(text, program, comments)) {
 				return babelParsers.babel.parse(text, options);

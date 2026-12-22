@@ -9612,6 +9612,108 @@ test('supports `tsCommentWrap`', async () => {
 	).resolves.toBe(outputs['full-line']);
 });
 
+test.each([
+	{
+		statement: 'ambient declaration',
+		filepath: 'foo.ts',
+		parser: 'oxc-ts',
+		input: 'declare namespace N {\n\tconst foo:  number;\n}\n',
+		token: 'number;',
+	},
+	{
+		statement: '`new.target` expression',
+		filepath: 'foo.mjs',
+		parser: 'oxc',
+		input: 'function foo() {\n\tbar(new.target,  /** @type {T} */ (baz));\n}\n',
+		token: 'bar(',
+	},
+	{
+		statement: 'yield expression',
+		filepath: 'foo.ts',
+		parser: 'oxc-ts',
+		input: 'function* foo() {\n\tyield   bar();\n}\n',
+		token: 'bar()',
+	},
+] as const)(
+	'formats a selected $statement like the built-in parser',
+	async ({ filepath, input, parser, token }) => {
+		const rangeStart = input.indexOf(token);
+		const options = {
+			...OPTION_SETS.config,
+			filepath,
+			rangeStart,
+			rangeEnd: rangeStart + 1,
+		};
+		const expected = await format(input, {
+			...options,
+			parser: BUILT_IN_PARSER_NAMES[parser],
+		});
+
+		const output = await format(input, {
+			...options,
+			parser,
+			plugins: [pluginTypeScript],
+		});
+
+		expect(output).toBe(expected);
+		expect(output).toBe(input.replace(/ {2,}/, ' '));
+	}
+);
+
+test('formats a selected declaration after an earlier plugin preprocesses it', async () => {
+	const input = 'declare namespace N {\n\tconst foo:  number;\n}\n';
+	const rangeStart = input.indexOf('number');
+	const priorPlugin: Plugin = {
+		parsers: {
+			'oxc-ts': {
+				...createOxcParser('ts'),
+				preprocess: (text) => text.replace('foo', 'bar'),
+			},
+		},
+	};
+
+	const output = await format(input, {
+		...OPTION_SETS.config,
+		filepath: 'foo.ts',
+		parser: 'oxc-ts',
+		plugins: [priorPlugin, pluginTypeScript],
+		rangeStart,
+		rangeEnd: rangeStart + 1,
+	});
+
+	expect(output).toBe('declare namespace N {\n\tconst bar: number;\n}\n');
+});
+
+test('reports Oxc errors when an earlier parser reparses the whole file', async () => {
+	const input = 'declare namespace N {\n\tconst foo:  number;\n}\n';
+	const rangeStart = input.indexOf('number');
+	const parser = createOxcParser('ts');
+	const priorPlugin: Plugin = {
+		parsers: {
+			'oxc-ts': {
+				...parser,
+				async parse(text, options) {
+					await parser.parse(text, options);
+					return parser.parse(
+						text.replace('declare', '       '),
+						options
+					);
+				},
+			},
+		},
+	};
+
+	await expect(
+		format(input, {
+			filepath: 'foo.ts',
+			parser: 'oxc-ts',
+			plugins: [priorPlugin, pluginTypeScript],
+			rangeStart,
+			rangeEnd: rangeStart + 1,
+		})
+	).rejects.toBeInstanceOf(SyntaxError);
+});
+
 test('formats output from other plugins’ parser hooks', async () => {
 	const { astFormat, locEnd, locStart } = pluginTypeScript.parsers['oxc-ts'];
 	const testPlugin: Plugin = {
