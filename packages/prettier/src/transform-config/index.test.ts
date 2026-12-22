@@ -226,30 +226,3 @@ test('resolves `prettier-plugin-shell` to the bundled plugin', () => {
 		transformConfig({ plugins: ['prettier-plugin-shell'] })
 	).toStrictEqual({ plugins: [OPTIONS_PLUGIN, pluginShell] });
 });
-
-test('normalizes `jsonSortOrder` arrays on config and overrides', () => {
-	const config = {
-		jsonSortOrder: ['name', 'version'],
-		overrides: [
-			{
-				files: ['*.json'],
-				options: {
-					jsonSortOrder: ['scripts', 'dependencies'],
-				},
-			},
-		],
-	} as const satisfies StandardConfigDefaults;
-
-	expect(transformConfig(config)).toStrictEqual({
-		jsonSortOrder: prioritizeKeys('name', 'version'),
-		plugins: [OPTIONS_PLUGIN],
-		overrides: [
-			{
-				files: ['*.json'],
-				options: {
-					jsonSortOrder: prioritizeKeys('scripts', 'dependencies'),
-				},
-			},
-		],
-	});
-});

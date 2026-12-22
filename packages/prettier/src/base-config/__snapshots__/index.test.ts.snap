@@ -340,6 +340,7 @@ exports[`is a valid Prettier config 2`] = `
           "$schema",
           "title",
           "description",
+          "paths",
           "skills",
           "notGrouped",
           "groupings",

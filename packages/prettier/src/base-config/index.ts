@@ -228,6 +228,7 @@ const BASE_CONFIG: StandardConfigDefaults = {
 					'$schema',
 					'title',
 					'description',
+					'paths',
 					'skills',
 					'notGrouped',
 					'groupings',
