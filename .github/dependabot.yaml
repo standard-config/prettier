@@ -21,7 +21,9 @@ updates:
     cooldown:
       default-days: 1
       exclude:
+        - '@oxc-parser/*'
         - '@standard-config/*'
+        - oxc-parser
         - prettier
         - prettier-plugin-json-jsonc
         - prettier-plugin-markdown-html
