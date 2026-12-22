@@ -18,8 +18,8 @@ export const LEADING_TRIVIA_LINE_PATTERN = /^[ \t]*(?:#(?<comment>.*)|\\)?$/s;
 
 export const MARK_PREFIX = 'prettier_plugin_shell_mark_';
 
-// Torque treats a trailing backslash on these PBS directives as a line
-// continuation, even on disabled forms.
+// Torque joins backslash continuations on active PBS directives. Keep
+// continuation lines intact on disabled directives too.
 export const PBS_DIRECTIVE_PATTERN = /^[# \t]*PBS[ \t]*["']?-/i;
 
 export const PRAGMA_PATTERN = /^@(?:format|prettier)$/;

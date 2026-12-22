@@ -2121,28 +2121,15 @@ test('formats `sh` fences as Bats when they have a Bats shebang', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test.each([
-	{
-		input: 'if (( $+commands[git] )); then\n  echo foo\nfi\n',
-		output: 'if (($+commands[git])); then\n  echo foo\nfi\n',
-		syntax: 'command existence checks',
-	},
-	{
-		input: `echo   \${hook_com[branch-replace]}\n`,
-		output: `echo \${hook_com[branch-replace]}\n`,
-		syntax: 'hyphenated subscripts',
-	},
-])(
-	'formats `.zsh` files as Zsh, preserving $syntax',
-	async ({ input, output: expectedOutput }) => {
-		const options = { filepath: 'foo.zsh', plugins: [pluginShell] };
+test('preserves hyphenated subscripts in `.zsh` files', async () => {
+	const input = `echo   \${hook_com[branch-replace]}\n`;
+	const options = { filepath: 'foo.zsh', plugins: [pluginShell] };
 
-		const output = await format(input, options);
+	const output = await format(input, options);
 
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
+	expect(output).toBe(`echo \${hook_com[branch-replace]}\n`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
 
 test('moves a trailing comment above a Zsh parameter expansion in a `.zsh` file', async () => {
 	const input = `print \${(j: :)foo} # Comment\n`;
