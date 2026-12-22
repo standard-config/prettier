@@ -68,20 +68,6 @@ test('keeps a cursor inside an edit before the same word', () => {
 	);
 });
 
-test('keeps a cursor inside a block comment after the same character', () => {
-	expect(
-		applyEdit('/*\n * fo|o\n * bar\n */', 0, 20, '/*\n * foo bar\n */')
-	).toBe('/*\n * fo|o bar\n */');
-	expect(
-		applyEdit(
-			'/*\n * foo\n *//*\n * b|ar\n */',
-			0,
-			26,
-			'/*\n * foo\n *\n * bar\n */'
-		)
-	).toBe('/*\n * foo\n *\n * b|ar\n */');
-});
-
 test('moves a cursor after the comment text to the end of an edit', () => {
 	expect(applyEdit('// foo\n/|/', 0, 9, '// foo')).toBe('// foo|');
 });

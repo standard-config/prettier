@@ -77,12 +77,12 @@ export function overdueInvoices(invoices: Invoice[]): Invoice[] {
  * Splits a payment across the open invoices of a customer.
  *
  * @param payment The payment to allocate, in the currency of the customer’s
- *     account rather than the currency it was paid in
+ *   account rather than the currency it was paid in
  * @param invoices Open invoices, which are settled oldest first until the
- *     payment runs out
+ *   payment runs out
  *
  * @returns The allocations, plus any remainder that couldn’t be applied to an
- *     invoice and stays as account credit
+ *   invoice and stays as account credit
  *
  * @example
  * allocate(payment,   invoices);
@@ -103,20 +103,18 @@ export class InvoiceQueue {
 
 // The provider recommends at most three attempts within its rate limit window
 const retries = config.retries ?? 3;
-const token = "sk_test_51H8x"; /* gitleaks:allow */
+const token = "sk_test_51H8x"; // gitleaks:allow
 
 switch (invoice.status) {
-  // Drafts have no number yet
-  case "draft":
-    schedule(invoice); /* falls through */
+  case "draft": // Drafts have no number yet
+    schedule(invoice); // falls through
   case "sent":
     send(invoice);
 }
 
 if (invoice.isPaid) {
   archive(invoice);
-  // Reminders are capped at three per invoice
-}
+} // Reminders are capped at three per invoice
 export const cast = /** @type {Invoice} */ draft;
 "
 `;

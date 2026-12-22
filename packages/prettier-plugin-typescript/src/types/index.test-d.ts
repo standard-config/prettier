@@ -5,8 +5,6 @@ import type {
 	Options as PrettierOptions,
 } from 'prettier';
 import type {
-	CommentEdit,
-	Conversion,
 	OxcLanguage,
 	OxcNode,
 	ParserHookName,
@@ -21,16 +19,6 @@ import type {
 import { expectTypeOf, test } from 'vite-plus/test';
 
 test('exposes valid types', () => {
-	expectTypeOf<CommentEdit>().toEqualTypeOf<
-		TextEdit & { conversions: Conversion[]; movedLine?: number }
-	>();
-
-	expectTypeOf<Conversion>().toEqualTypeOf<{
-		isTrailing: boolean;
-		line: number;
-		start: number;
-	}>();
-
 	expectTypeOf<OxcLanguage>().toEqualTypeOf<'js' | 'ts'>();
 
 	expectTypeOf<OxcNode>().toEqualTypeOf<{

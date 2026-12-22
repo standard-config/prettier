@@ -72,7 +72,7 @@ const TYPESCRIPT_LINE_SUPPRESSION_PATTERN =
 
 // A wrapped line can start with the tool name “ESLint” in ordinary prose.
 const UNSAFE_LINE_START_PATTERN =
-	/^(?:[#@]|c8|(?-i:eslint)|istanbul|pragma:|v8)$/i;
+	/^(?:[#@](?:debugId|source(?:Mapping)?URL)?|c8|(?-i:eslint)|istanbul|pragma:|v8)$/i;
 
 /**
  * Returns the syntax of `//` comments.
@@ -92,7 +92,7 @@ export default function createCommentSyntax(isLeading = false): CommentSyntax {
 			line.startsWith('//!') || LEGAL_TAG_PATTERN.test(line),
 		// ESLint ignores its configuration comments in `//` comments, so a line
 		// starting with `global` can join the prose above. Below a TypeScript
-		// suppression, `wrapComments` keeps such a line as written instead.
+		// suppression, `printComments` keeps such a line as written instead.
 		// Check case variants when reflow could create a directive.
 		// `isLineKept` preserves existing variants before spacing directives.
 		isDirective,
@@ -284,7 +284,7 @@ export function isDefaultCaseComment(comment: string): boolean {
  * whitespace after `/*` or spaces and tabs after `//`. In either form, the
  * directive prefix determines what else to trim.
  */
-export function getCommentText(comment: string): string {
+function getCommentText(comment: string): string {
 	return trimDirectiveWhitespace(
 		comment
 			.trim()
@@ -332,6 +332,11 @@ export function isNextLineDirective(comment: string): boolean {
 	const isBlock = comment.startsWith('/*');
 	const body = comment.slice(2, isBlock ? -2 : undefined);
 
+	// Prettier trims whitespace but keeps the extra asterisk in JSDoc.
+	if (isPrettierIgnore(commentText)) {
+		return isPrettierIgnore(body);
+	}
+
 	if (COVERAGE_DIRECTIVE_PREFIX.test(commentText)) {
 		return COVERAGE_NEXT_LINE_PATTERN.test(commentText);
 	}
@@ -342,10 +347,17 @@ export function isNextLineDirective(comment: string): boolean {
 
 	return (
 		NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
-		(isBlock
-			? hasClosingLineSuppression(comment)
-			: hasTypeScriptLineSuppression(comment))
+		hasTypeScriptSuppression(comment)
 	);
+}
+
+/**
+ * Checks for a TypeScript suppression in either comment syntax.
+ */
+export function hasTypeScriptSuppression(comment: string): boolean {
+	return comment.startsWith('//')
+		? hasTypeScriptLineSuppression(comment)
+		: hasClosingLineSuppression(comment);
 }
 
 /**
@@ -361,7 +373,7 @@ export function hasClosingLineSuppression(comment: string): boolean {
 /**
  * Checks for a TypeScript suppression after two or three leading slashes.
  */
-export function hasTypeScriptLineSuppression(comment: string): boolean {
+function hasTypeScriptLineSuppression(comment: string): boolean {
 	return TYPESCRIPT_LINE_SUPPRESSION_PATTERN.test(comment);
 }
 

@@ -11,10 +11,7 @@ async function move(text: string, options: Options = {}): Promise<string> {
 	});
 	const found = await findComments(text, 'babel', parserOptions);
 
-	return moveTrailingComments(text, found, parserOptions, {
-		indentations: new Map(),
-		keptStarts: new Set(),
-	})
+	return moveTrailingComments(text, found, parserOptions)
 		.toSorted((a, b) => a.start - b.start)
 		.toReversed()
 		.reduce(
@@ -28,7 +25,7 @@ async function move(text: string, options: Options = {}): Promise<string> {
 
 test('moves trailing comments above their lines', async () => {
 	await expect(move('foo(); // bar baz qux quux corge\n')).resolves.toBe(
-		'// bar baz qux quux\n// corge\nfoo();\n'
+		'// bar baz qux quux corge\nfoo();\n'
 	);
 	await expect(move('foo(); // bar\nbaz(); // qux\n')).resolves.toBe(
 		'// bar\nfoo();\n// qux\nbaz();\n'
@@ -41,22 +38,16 @@ test('moves comments above lines inside a statement', async () => {
 	);
 });
 
-test('moves comments on closing lines into the block body', async () => {
-	await expect(
-		move('if (foo) {\n  bar();\n} // baz qux quux corge\n', {
-			printWidth: 22,
-		})
-	).resolves.toBe('if (foo) {\n  bar();\n// baz qux quux\n// corge\n}\n');
+test('leaves comments on the closing line of a block in place', async () => {
+	const input = 'if (foo) {\n  bar();\n} // baz qux quux corge\n';
+
+	await expect(move(input)).resolves.toBe(input);
 });
 
-test('respects `useTabs`', async () => {
-	await expect(
-		move('if (foo) {\n\tbar();\n} // baz qux quux corge\n', {
-			printWidth: 24,
-			tabWidth: 4,
-			useTabs: true,
-		})
-	).resolves.toBe('if (foo) {\n\tbar();\n// baz qux quux\n// corge\n}\n');
+test('keeps the original indentation when moving a comment', async () => {
+	await expect(move('if (foo) {\n\tbar(); // baz\n}\n')).resolves.toBe(
+		'if (foo) {\n\t// baz\n\tbar();\n}\n'
+	);
 });
 
 test('moves comments after other comments on their line', async () => {
@@ -65,88 +56,18 @@ test('moves comments after other comments on their line', async () => {
 	);
 });
 
-test('moves comments after JSX text above the element that holds the text', async () => {
-	await expect(move('const foo = <div>\nbar</div>; // baz\n')).resolves.toBe(
-		'// baz\nconst foo = <div>\nbar</div>;\n'
-	);
-	await expect(
-		move('const foo = <div>\n{bar // baz\n}\n</div>;\n')
-	).resolves.toBe('// baz\nconst foo = <div>\n{bar\n}\n</div>;\n');
-	await expect(
-		move(
-			'const foo = (\n  <div>\n    <b\n    />\n    <i>\n      bar {baz // qux\n      }\n    </i>\n  </div>\n);\n'
-		)
-	).resolves.toBe(
-		'const foo = (\n  // qux\n  <div>\n    <b\n    />\n    <i>\n      bar {baz\n      }\n    </i>\n  </div>\n);\n'
-	);
-	await expect(move('const foo = <>\nbar</>; // baz\n')).resolves.toBe(
-		'// baz\nconst foo = <>\nbar</>;\n'
-	);
-	await expect(
-		move(
-			'const foo = (\n  <Bar>\n    {baz && (\n      <div>\n        qux {quux // corge\n        }\n      </div>\n    )}\n  </Bar>\n);\n'
-		)
-	).resolves.toBe(
-		'const foo = (\n  <Bar>\n    {baz && (\n      // corge\n      <div>\n        qux {quux\n        }\n      </div>\n    )}\n  </Bar>\n);\n'
-	);
-});
-
-test('separates moved comments from each other', async () => {
-	await expect(
-		move(
-			'const foo = (\n  <div>\n    bar {baz // qux\n    }\n    quux {corge // grault\n    }\n  </div>\n);\n'
-		)
-	).resolves.toBe(
-		'const foo = (\n  // qux\n  //\n  // grault\n  <div>\n    bar {baz\n    }\n    quux {corge\n    }\n  </div>\n);\n'
-	);
-});
-
-test('moves comments that change lines above next-line directives there', async () => {
-	await expect(
-		move(
-			'const foo = (\n  // eslint-disable-next-line\n  <div>\n    bar {baz // qux\n    }\n  </div>\n);\n'
-		)
-	).resolves.toBe(
-		'const foo = (\n  // qux\n  // eslint-disable-next-line\n  <div>\n    bar {baz\n    }\n  </div>\n);\n'
-	);
-	await expect(
-		move(
-			'const foo = (\n  // bar\n  // eslint-disable-next-line\n  <div>\n    baz {qux // quux\n    }\n    corge {grault // garply\n    }\n  </div>\n);\n'
-		)
-	).resolves.toBe(
-		'const foo = (\n  // quux\n  //\n  // garply\n  // bar\n  // eslint-disable-next-line\n  <div>\n    baz {qux\n    }\n    corge {grault\n    }\n  </div>\n);\n'
-	);
-	await expect(
-		move(
-			'const foo = (\n  <Bar>\n    {baz && ( // eslint-disable-next-line\n      <div>\n        qux {quux // corge\n        }\n      </div>\n    )}\n  </Bar>\n);\n'
-		)
-	).resolves.toBe(
-		'const foo = (\n  // corge\n  <Bar>\n    {baz && ( /* eslint-disable-next-line */\n      <div>\n        qux {quux\n        }\n      </div>\n    )}\n  </Bar>\n);\n'
-	);
-});
-
-test('moves comments that change lines below other directives', async () => {
-	await expect(
-		move(
-			'const foo = (\n  //#region\n  <div>\n    bar {baz // qux\n    }\n  </div>\n);\n'
-		)
-	).resolves.toBe(
-		'const foo = (\n  //#region\n  // qux\n  <div>\n    bar {baz\n    }\n  </div>\n);\n'
-	);
-	await expect(
-		move(
-			"const foo = 'bar'; // gitleaks:allow\nconst baz = <div>\n  qux {quux // corge\n}</div>;\n"
-		)
-	).resolves.toBe(
-		"const foo = 'bar'; /* gitleaks:allow */\n// corge\nconst baz = <div>\n  qux {quux\n}</div>;\n"
-	);
-	await expect(
-		move(
-			'const foo = (\n  <Bar>\n    {baz && ( // eslint-disable-line\n      <div>\n        qux {quux // corge\n        }\n      </div>\n    )}\n  </Bar>\n);\n'
-		)
-	).resolves.toBe(
-		'const foo = (\n  <Bar>\n    {baz && ( /* eslint-disable-line */\n      // corge\n      <div>\n        qux {quux\n        }\n      </div>\n    )}\n  </Bar>\n);\n'
-	);
+test.each([
+	['a closing JSX tag', 'const foo = <div>\nbar</div>; // baz\n'],
+	['a closing parenthesis', 'foo(\n  bar\n); // baz\n'],
+	['a switch label', 'switch (foo) {\ncase 1: // bar\ncase 2:\n}\n'],
+	['part of an expression', 'const foo = bar // baz\n  ? qux\n  : quux;\n'],
+	['a protected call', '// @ts-ignore\n\n// foo\nbar(); // baz\n'],
+	[
+		'an argument inside JSX text',
+		'const foo = <div>\nbar {baz // qux\n}\n</div>;\n',
+	],
+])('keeps a comment after %s in place', async (_, input) => {
+	await expect(move(input)).resolves.toBe(input);
 });
 
 test('keeps the line comment delimiter for a `detect-secrets` suppression', async () => {
@@ -155,82 +76,20 @@ test('keeps the line comment delimiter for a `detect-secrets` suppression', asyn
 	await expect(move(input)).resolves.toBe(input);
 });
 
-test('turns directives and suppressions into block comments in place', async () => {
-	await expect(move('foo(); // eslint-disable-line\n')).resolves.toBe(
-		'foo(); /* eslint-disable-line */\n'
-	);
-	await expect(move("foo = 'bar'; // gitleaks:allow\n")).resolves.toBe(
-		"foo = 'bar'; /* gitleaks:allow */\n"
-	);
-	await expect(
-		move('switch (foo) {\ncase 1:\nbar(); // falls through\ncase 2:\n}\n')
-	).resolves.toBe(
-		'switch (foo) {\ncase 1:\nbar(); /* falls through */\ncase 2:\n}\n'
-	);
-	await expect(move('foo(); // eslint-disable\n')).resolves.toBe(
-		'foo(); /* eslint-disable */\n'
-	);
-	await expect(move('foo(); // oxlint-enable\n')).resolves.toBe(
-		'foo(); /* oxlint-enable */\n'
-	);
-	await expect(move('foo = bar; // global bar\n')).resolves.toBe(
-		'foo = bar; /* global bar */\n'
-	);
-	await expect(move("foo(); // eslint 'no-console': off\n")).resolves.toBe(
-		"foo(); /* eslint 'no-console': off */\n"
-	);
-	await expect(move('foo = bar; // global bar,\n')).resolves.toBe(
-		'foo = bar; /* global bar, */\n'
-	);
-	await expect(move('// foo\nbar = baz; // global baz,')).resolves.toBe(
-		'// foo\nbar = baz; /* global baz, */'
-	);
-	await expect(move('foo(); // eslint no-console:\n')).resolves.toBe(
-		'foo(); // eslint no-console:\n'
-	);
-	await expect(move('foo(); // @ts-ignore foo,\n// bar\n')).resolves.toBe(
-		'foo(); /* @ts-ignore foo, */\n// bar\n'
-	);
-	await expect(move('foo(); // eslint-disable-line -- */\n')).resolves.toBe(
-		'foo(); // eslint-disable-line -- */\n'
-	);
-	await expect(move('foo(); /// eslint-disable-line\n')).resolves.toBe(
-		'foo(); /// eslint-disable-line\n'
-	);
-	await expect(
-		move(
-			'switch (foo) {\ncase 1: {\nbar(); // falls through\n}\ndefault:\n}\n'
-		)
-	).resolves.toBe(
-		'switch (foo) {\ncase 1: {\nbar(); /* falls through */\n}\ndefault:\n}\n'
-	);
-});
+test.each([
+	'@ts-ignore foo,',
+	'eslint-disable',
+	'eslint-disable-line',
+	'eslint-disable-line -- */',
+	'eslint no-console: off',
+	'falls through',
+	'gitleaks:allow',
+	'global bar,',
+	'oxlint-enable',
+])('keeps a trailing `%s` directive in line form', async (directive) => {
+	const input = `foo(); // ${directive}\n`;
 
-test('moves fall-through comments elsewhere like other comments', async () => {
-	await expect(move('foo(); // falls through\nbar();\n')).resolves.toBe(
-		'// falls through\nfoo();\nbar();\n'
-	);
-	await expect(move('foo(); // falls through')).resolves.toBe(
-		'// falls through\nfoo();'
-	);
-	await expect(
-		move('switch (foo) {\ncase 1:\nbar();\ncase 2: // falls through\n}\n')
-	).resolves.toBe(
-		'switch (foo) {\ncase 1:\nbar();\n// falls through\ncase 2:\n}\n'
-	);
-});
-
-test('moves comments above clauses that follow other comments', async () => {
-	await expect(
-		move('switch (foo) {\ncase 1:\nbreak;\n// bar\n\ncase 2: // baz\n}\n')
-	).resolves.toBe(
-		'switch (foo) {\ncase 1:\nbreak;\n// bar\n\n// baz\ncase 2:\n}\n'
-	);
-	await expect(
-		move('switch (foo) {\ncase 1:\nbreak;\n/* bar */\ncase 2: // baz\n}\n')
-	).resolves.toBe(
-		'switch (foo) {\ncase 1:\nbreak;\n/* bar */\n// baz\ncase 2:\n}\n'
-	);
+	await expect(move(input)).resolves.toBe(input);
 });
 
 test('keeps comments that would change meaning in place', async () => {
@@ -297,5 +156,5 @@ test('keeps comments that would change meaning in place', async () => {
 	);
 	await expect(
 		move('foo(); // eslint-disable-next-line\nbar(); // baz\n')
-	).resolves.toBe('foo(); /* eslint-disable-next-line */\nbar(); // baz\n');
+	).resolves.toBe('foo(); // eslint-disable-next-line\nbar(); // baz\n');
 });

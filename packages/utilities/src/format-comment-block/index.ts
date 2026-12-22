@@ -1,6 +1,18 @@
 import type { CommentBlockOptions, CommentSyntax } from '../types/index.d.ts';
 import { util } from 'prettier';
 
+export type CommentUnit =
+	| string
+	| {
+			continuation: string;
+			parts: string[];
+	  };
+
+export type CommentLayout = Omit<
+	CommentBlockOptions,
+	'indentation' | 'printWidth'
+>;
+
 type BlockNode =
 	| {
 			continuation: string;
@@ -51,11 +63,7 @@ const LINK_DEFINITION_PATTERN = /^\[(?:\\[^\n\r]|[^[\]\\])+\]:[ \t]*/;
 
 export const LIST_MARKER_PATTERN = /^([*+-]|\d+[).])(?:[ \t]+|$)/;
 
-const LIST_MARKERS_PATTERN = /^(?:(?:[*+-]|\d+[).])[ \t]+)+/;
-
 export const MARKDOWN_LIST_MARKER_PATTERN = /^([*+-]|\d{1,9}[).])(?:[ \t]+|$)/;
-
-const MARKDOWN_LIST_MARKERS_PATTERN = /^(?:(?:[*+-]|\d{1,9}[).])[ \t]+)+/;
 
 const MARKDOWN_SINGLE_LINE_PATTERN =
 	/^(?:#{1,6}(?=[ \t]|$)|>|(?:-{2,}|=+)[ \t]*$)/;
@@ -69,27 +77,69 @@ export default function formatCommentBlock(
 	lines: ReadonlyArray<string>,
 	options: CommentBlockOptions
 ): string[] {
+	const fits = (line: string) =>
+		getLineWidth(options.indentation + line, options.tabWidth) <=
+		options.printWidth;
+	return getCommentUnits(lines, options, fits).flatMap((unit) =>
+		typeof unit === 'string'
+			? unit
+			: unit.parts.map((part, index) =>
+					index === 0 ? part : unit.continuation + part
+				)
+	);
+}
+
+/**
+ * Separates verbatim lines from paragraphs with safe break points. The caller
+ * chooses the breaks at the indentation where the paragraph prints.
+ */
+export function getCommentUnits(
+	lines: ReadonlyArray<string>,
+	options: CommentLayout,
+	fits?: (line: string) => boolean
+): CommentUnit[] {
 	if (lines.some((line) => options.syntax.isBlockKept(line))) {
 		return [...lines];
 	}
 
 	const nodes = separateNodes(parseNodes(lines, options));
-	const markerPattern = getMarkerPattern(options.syntax.marker);
+	const { syntax } = options;
+	const markerPattern = getMarkerPattern(syntax.marker);
 
-	return nodes.flatMap((node) => {
-		const formatted = printNode(node, options);
+	return nodes.flatMap<CommentUnit>((node) => {
+		if (!('lines' in node)) {
+			return node.type === 'empty' ? syntax.marker : node.line;
+		}
 
-		return 'lines' in node &&
-			(isUnsafeMarkdownReflow(
-				formatted.map((line, index) =>
-					index === 0 && node.type === 'item'
-						? line.slice(node.prefix.length)
+		const continuation = node.continuation ?? `${syntax.marker} `;
+		const prefix = node.type === 'item' ? node.prefix : continuation;
+		const unit = getCommentParagraph(
+			node.texts.join(' '),
+			prefix,
+			continuation,
+			syntax,
+			fits
+		);
+		const starts = unit.parts.map((part, index) =>
+			index === 0 ? part : continuation + part
+		);
+
+		if (
+			isUnsafeMarkdownReflow(
+				starts.map((line, index) =>
+					index === 0
+						? line.slice(prefix.length)
 						: line.replace(markerPattern, '')
 				)
 			) ||
-				options.syntax.isUnsafeReflow?.(formatted) === true)
-			? node.lines
-			: formatted;
+			syntax.isUnsafeReflow?.(
+				fits ? starts : [...starts, unit.parts.join(' ')]
+			)
+		) {
+			return node.lines;
+		}
+
+		return unit;
 	});
 }
 
@@ -103,16 +153,16 @@ export function findLiteralBlockLines(
 	canOpenListItem?: (index: number) => boolean
 ): Set<number> {
 	const markerPattern = getMarkerPattern(marker);
-	const listMarkersPattern = canOpenListItem
-		? MARKDOWN_LIST_MARKERS_PATTERN
-		: LIST_MARKERS_PATTERN;
+	const listMarkerPattern = canOpenListItem
+		? MARKDOWN_LIST_MARKER_PATTERN
+		: LIST_MARKER_PATTERN;
+	const itemIndentations = [0];
 	const literalLines = new Set<number>();
 	let closingFencePattern: RegExp | undefined;
 	let fenceIndentation = 0;
 	let htmlEnd: RegExp | undefined;
 	let htmlIndentation = 0;
 	let inParagraph = false;
-	let itemIndentation = 0;
 
 	for (const [index, line] of lines.entries()) {
 		const content = line.replace(markerPattern, '').replace(/^ /, '');
@@ -153,27 +203,40 @@ export function findLiteralBlockLines(
 
 		if (text.startsWith('<') && isDirectiveTag?.(line)) {
 			inParagraph = false;
-			itemIndentation = 0;
+			itemIndentations.length = 1;
 			continue;
 		}
 
-		if (text !== '' && indentation < itemIndentation) {
-			itemIndentation = 0;
+		// A fence or HTML block can follow a nested list in an outer item.
+		if (text !== '') {
+			while (indentation < itemIndentations.at(-1)!) {
+				itemIndentations.pop();
+			}
 		}
 
-		const canOpenItem = canOpenListItem?.(index) !== false;
-		const listPrefix = canOpenItem
-			? (listMarkersPattern.exec(text)?.[0] ?? '')
-			: '';
+		let itemIndentation = itemIndentations.at(-1)!;
 		const canOpenBlock = indentation - itemIndentation < 4;
-		const blockText = text.slice(listPrefix.length);
+		let blockText = text;
 
-		if (canOpenBlock && listPrefix !== '') {
-			itemIndentation = indentation + getLineWidth(listPrefix, 4);
+		if (canOpenListItem?.(index) !== false && canOpenBlock) {
+			let width = 0;
+
+			for (;;) {
+				const marker = listMarkerPattern.exec(blockText);
+
+				if (!marker || marker[0] === marker[1]) {
+					break;
+				}
+
+				width = getLineWidth(marker[0], 4, width);
+				itemIndentation = indentation + width;
+				itemIndentations.push(itemIndentation);
+				blockText = blockText.slice(marker[0].length);
+			}
 		}
 
 		const htmlBlockEnd = canOpenBlock
-			? getHTMLBlockEnd(blockText, !inParagraph || listPrefix !== '')
+			? getHTMLBlockEnd(blockText, !inParagraph || blockText !== text)
 			: undefined;
 
 		if (htmlBlockEnd) {
@@ -258,19 +321,6 @@ export function isUnsafeMarkdownReflow(lines: ReadonlyArray<string>): boolean {
 }
 
 /**
- * Fills lines greedily using the print width as a target, starting the first
- * line with a prefix and later lines with a continuation prefix.
- */
-export function fillCommentText(
-	text: string,
-	prefix: string,
-	continuation: string,
-	options: CommentBlockOptions
-): string[] {
-	return fillWords(splitWords(text), prefix, continuation, options);
-}
-
-/**
  * Checks for a pipe outside code spans and inline tags.
  */
 export function hasPipeOutsideInlineMarkup(text: string): boolean {
@@ -340,7 +390,7 @@ export function findMultilineCodeSpanRanges(
  */
 export function findReflowBoundaryLines(
 	lines: ReadonlyArray<string>,
-	options: CommentBlockOptions
+	options: CommentLayout
 ): Set<number> {
 	const boundaries = new Set<number>();
 	parseNodes(lines, options, boundaries);
@@ -353,7 +403,7 @@ export function findReflowBoundaryLines(
  */
 function parseNodes(
 	lines: ReadonlyArray<string>,
-	{ getMarkdownBlock, keepCodeSpanLine, syntax }: CommentBlockOptions,
+	{ getMarkdownBlock, keepCodeSpanLine, syntax }: CommentLayout,
 	boundaries?: Set<number>
 ): BlockNode[] {
 	const { marker } = syntax;
@@ -449,10 +499,14 @@ function parseNodes(
 
 		if (listMarker) {
 			const itemIndentation = indentation || ' ';
+			const prefix =
+				listMarker[0] === listMarker[1]
+					? `${listMarker[0]} `
+					: listMarker[0];
 			openNode = {
-				continuation: `${marker}${itemIndentation}${' '.repeat(listMarker[1]!.length + 1)}`,
+				continuation: `${marker}${itemIndentation}${' '.repeat(prefix.length)}`,
 				lines: [line],
-				prefix: `${marker}${itemIndentation}${listMarker[1]!} `,
+				prefix: `${marker}${itemIndentation}${prefix}`,
 				texts: [text.slice(listMarker[0].length)],
 				type: 'item',
 			};
@@ -591,42 +645,6 @@ function isDirective(node: BlockNode): boolean {
 }
 
 /**
- * Prints a node as comment lines.
- */
-function printNode(node: BlockNode, options: CommentBlockOptions): string[] {
-	const { marker } = options.syntax;
-
-	switch (node.type) {
-		case 'empty':
-			return [marker];
-
-		case 'item':
-			return fillWords(
-				splitWords(node.texts.join(' ')),
-				node.prefix,
-				node.continuation,
-				options
-			);
-
-		case 'paragraph': {
-			const prefix = node.continuation ?? `${marker} `;
-
-			return fillWords(
-				splitWords(node.texts.join(' ')),
-				prefix,
-				prefix,
-				options
-			);
-		}
-
-		case 'kept':
-
-		case 'verbatim':
-			return [node.line];
-	}
-}
-
-/**
  * Splits text at spaces and tabs outside code spans and inline tags such as
  * `{@link …}`, which stay whole.
  */
@@ -735,33 +753,31 @@ function findCodeSpanEnds(text: string): Map<number, number> {
 }
 
 /**
- * Fills lines greedily without starting new markup or directives.
+ * Keeps words together when a break would create markup or a directive.
  */
-function fillWords(
-	words: ReadonlyArray<string>,
+export function getCommentParagraph(
+	text: string,
 	prefix: string,
 	continuation: string,
-	{ indentation, printWidth, syntax, tabWidth }: CommentBlockOptions
-): string[] {
+	syntax: CommentSyntax,
+	fits?: (line: string) => boolean
+): Exclude<CommentUnit, string> {
 	const markerPattern = getMarkerPattern(syntax.marker);
-	const fits = (line: string) =>
-		getLineWidth(indentation + line, tabWidth) <= printWidth;
+	const words = splitWords(text);
 
 	if (words.length === 0) {
-		return [prefix.trimEnd()];
+		return { continuation, parts: [prefix.trimEnd()] };
 	}
 
-	const lines: string[] = [];
+	const parts: string[] = [];
 	const lastWordIndex = words.findLastIndex((word) => word.trim() !== '');
 	let line = prefix + words[0]!;
 
 	for (const [index, word] of words.entries().drop(1)) {
-		const extendedLine = `${line} ${word}`;
-
 		// A break can start markup or a directive on the next line. It can also
 		// leave a marker like `prettier-ignore` alone on the current line.
 		if (
-			fits(extendedLine) ||
+			fits?.(`${line} ${word}`) === true ||
 			HARD_BREAK_PATTERN.test(line) ||
 			syntax.isBlockKept(line) ||
 			syntax.isDirective(
@@ -772,15 +788,17 @@ function fillWords(
 			/^(?:>|#{1,6}$)/.test(word) ||
 			syntax.isUnsafeLineStart(word, index === lastWordIndex)
 		) {
-			line = extendedLine;
+			line += ` ${word}`;
 		} else {
-			lines.push(line);
+			parts.push(
+				parts.length === 0 ? line : line.slice(continuation.length)
+			);
 			line = continuation + word;
 		}
 	}
 
-	lines.push(line);
-	return lines;
+	parts.push(parts.length === 0 ? line : line.slice(continuation.length));
+	return { continuation, parts };
 }
 
 /**
@@ -800,8 +818,8 @@ function getMarkerPattern(marker: string): RegExp {
 /**
  * Measures a line in columns, advancing each tab to the next tab stop.
  */
-function getLineWidth(line: string, tabWidth: number): number {
-	let width = 0;
+function getLineWidth(line: string, tabWidth: number, start = 0): number {
+	let width = start;
 
 	for (const [index, segment] of line.split('\t').entries()) {
 		if (index > 0) {

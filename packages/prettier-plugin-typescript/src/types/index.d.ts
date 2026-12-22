@@ -1,31 +1,5 @@
 import type { Parser, ParserOptions, Plugin } from 'prettier';
 
-export type CommentEdit = {
-	/**
-	 * These directives become block comments when the edit is applied.
-	 */
-	conversions: Conversion[];
-	/**
-	 * This index marks the moved comment’s first line in the replacement.
-	 */
-	movedLine?: number;
-} & TextEdit;
-
-export type Conversion = {
-	/**
-	 * This flag is set when the directive follows code on the same line.
-	 */
-	isTrailing: boolean;
-	/**
-	 * This index marks the converted line in the replacement text.
-	 */
-	line: number;
-	/**
-	 * This offset marks the start of the original comment.
-	 */
-	start: number;
-};
-
 export type OxcLanguage = 'js' | 'ts';
 
 export type OxcNode = {

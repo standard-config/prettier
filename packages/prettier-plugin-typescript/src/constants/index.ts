@@ -15,8 +15,6 @@ export const CONFIGURATION_COMMENT_PATTERN =
 export const COVERAGE_RANGE_PATTERN =
 	/(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:start|stop)(?=\W|$)/i;
 
-export const EXACT_FALL_THROUGH_PATTERN = /^falls?\s?through$/iu;
-
 export const FALL_THROUGH_PATTERN = /falls?\s?through/iu;
 
 export const LEGAL_TAG_PATTERN = /@(?:license|preserve)\b/i;
@@ -26,10 +24,6 @@ export const LEGAL_TAG_PATTERN = /@(?:license|preserve)\b/i;
 // whitespace there, including none.
 export const LINE_DIRECTIVE_PATTERN =
 	/^(?:#?(?:end)?region\b|[#@]\s*(?:debugId|source(?:Mapping)?URL)[ \t]*=)/;
-
-// These suppressions qualify for conversion to block comments only with the
-// exact spellings shown. A leading `NOSONAR` keeps its `//` form.
-export const SUPPRESSION_CONVERSION_PATTERN = /\b(?:gitleaks:allow|NOSONAR)\b/;
 
 // TypeScript reads these case-insensitive directives only in `//` comments.
 export const TYPESCRIPT_DIRECTIVE_PATTERN =

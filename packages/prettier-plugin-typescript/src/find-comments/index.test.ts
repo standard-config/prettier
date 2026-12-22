@@ -11,121 +11,73 @@ async function findCommentTexts(text: string, options: Options = {}) {
 		await getParserOptions(text, options)
 	);
 
-	return comments.map(({ end, indentation, isTrailing, start }) => [
-		indentation,
+	return comments.map(({ end, isTrailing, start }) => [
 		text.slice(start, end),
 		isTrailing,
 	]);
 }
 
-async function findTextRanges(text: string): Promise<string[]> {
-	const { textRanges } = await findComments(
-		text,
-		'babel',
-		await getParserOptions(text)
-	);
-
-	return textRanges
-		.map(({ end, start }) => text.slice(start, end))
-		.toSorted();
-}
-
-test('finds comments on lines of their own with their indentation', async () => {
+test('finds comments on lines of their own', async () => {
 	await expect(
 		findCommentTexts(
 			'// foo\nfunction bar() {\n// baz\n  if (qux) {\n        // quux\n  }\n}\n',
 			{ useTabs: true }
 		)
 	).resolves.toStrictEqual([
-		['', '// foo', false],
-		['\t', '// baz', false],
-		['\t\t', '// quux', false],
+		['// foo', false],
+		['// baz', false],
+		['// quux', false],
 	]);
 });
 
 test('finds comments that Prettier moves onto lines of their own', async () => {
 	await expect(
 		findCommentTexts('const foo = { // bar\n  baz: 1 };\n')
-	).resolves.toStrictEqual([['  ', '// bar', false]]);
+	).resolves.toStrictEqual([['// bar', false]]);
 });
 
 test('finds block comments on lines of their own', async () => {
 	await expect(
 		findCommentTexts('/* foo */\nfunction bar() {\n/**\n * baz\n */\n}\n')
 	).resolves.toStrictEqual([
-		['', '/* foo */', false],
-		['  ', '/**\n * baz\n */', false],
+		['/* foo */', false],
+		['/**\n * baz\n */', false],
 	]);
 	await expect(findCommentTexts('foo();\n/* bar */')).resolves.toStrictEqual([
-		['', '/* bar */', false],
+		['/* bar */', false],
 	]);
 });
 
-test('reports whether Prettier rewrites the lines of trailing comments', async () => {
-	const text = 'foo(a, b); // c\n';
-	const textWithRewrittenLines = 'foo(a,\n  b); // c\n';
-	const textWithCommentInArguments = 'foo(\n  // a\n);\n';
-
-	await expect(
-		findComments(text, 'babel', await getParserOptions(text))
-	).resolves.toHaveProperty('hasRewrittenLines', false);
-	await expect(
-		findComments(
-			textWithRewrittenLines,
-			'babel',
-			await getParserOptions(textWithRewrittenLines)
-		)
-	).resolves.toHaveProperty('hasRewrittenLines', true);
-	await expect(
-		findComments(
-			textWithCommentInArguments,
-			'babel',
-			await getParserOptions(textWithCommentInArguments)
-		)
-	).resolves.toHaveProperty('hasRewrittenLines', false);
-});
-
-test('finds `//` comments that follow code', async () => {
-	await expect(
-		findCommentTexts('if (foo) {\n  bar(); // baz\n}\n', { useTabs: true })
-	).resolves.toStrictEqual([['\t', '// baz', true]]);
-	await expect(
-		findCommentTexts('foo(/* bar */); // baz\n')
-	).resolves.toStrictEqual([['', '// baz', true]]);
-});
-
-test('finds the ranges of JSX elements and JSX text', async () => {
-	const text = 'foo(<a>bar</a>);\n';
-	const { jsxElementRanges, jsxTextRanges } = await findComments(
+test('finds no code after a TypeScript suppression followed by a final comment', async () => {
+	const text = '// @ts-ignore\n// foo';
+	const { directiveTargets } = await findComments(
 		text,
 		'babel',
 		await getParserOptions(text)
 	);
 
-	expect(
-		jsxElementRanges.map(({ end, start }) => text.slice(start, end))
-	).toStrictEqual(['<a>bar</a>']);
-	expect(
-		jsxTextRanges.map(({ end, start }) => text.slice(start, end))
-	).toStrictEqual(['bar']);
+	expect(directiveTargets).toStrictEqual(['']);
 });
 
-test('finds the ranges of strings, template text, and block comments', async () => {
-	const inputWithString = "foo('bar');\n";
-	/* oxlint-disable-next-line no-template-curly-in-string */
-	const inputWithTemplate = 'foo(`bar${baz}`);\n';
-	const inputWithBlockComment = 'foo();\n/* bar */\n';
+test('protects comments inside arrays of numbers, including signed numbers', async () => {
+	const text =
+		'const foo = [[-1, /* foo */ +2, 3], [1, , /* bar */ 2], [1, /* baz */ bar]];\n';
+	const { protectedStarts } = await findComments(
+		text,
+		'babel',
+		await getParserOptions(text)
+	);
 
-	await expect(findTextRanges(inputWithString)).resolves.toStrictEqual([
-		"'bar'",
-	]);
-	await expect(findTextRanges(inputWithTemplate)).resolves.toStrictEqual([
-		'',
-		'bar',
-	]);
-	await expect(findTextRanges(inputWithBlockComment)).resolves.toStrictEqual([
-		'/* bar */',
-	]);
+	expect(protectedStarts).toStrictEqual(new Set([text.indexOf('/* foo')]));
+});
+
+test('finds `//` comments that follow code', async () => {
+	await expect(
+		findCommentTexts('if (foo) {\n  bar(); // baz\n}\n', { useTabs: true })
+	).resolves.toStrictEqual([['// baz', true]]);
+	await expect(
+		findCommentTexts('foo(/* bar */); // baz\n')
+	).resolves.toStrictEqual([['// baz', true]]);
 });
 
 test('locates only the nodes whose ranges it records', async () => {
@@ -167,25 +119,10 @@ test('leaves out block comments that share a line with code', async () => {
 	).resolves.toStrictEqual([]);
 });
 
-test('finds the code that fall-through comments can precede', async () => {
-	const text =
-		'switch (foo) {\n  case 1: {\n    break;\n  }\n  default:\n}\nbar = { default: 1 };\n';
-	const { fallThroughOffsets } = await findComments(
-		text,
-		'babel',
-		await getParserOptions(text)
-	);
-
-	expect([...fallThroughOffsets].toSorted((a, b) => a - b)).toStrictEqual([
-		text.indexOf('}'),
-		text.indexOf('default'),
-	]);
-});
-
 test('leaves out comments in code that Prettier prints as written', async () => {
 	await expect(
 		findCommentTexts('// prettier-ignore\nconst foo = [\n// bar\n  1];\n')
-	).resolves.toStrictEqual([['', '// prettier-ignore', false]]);
+	).resolves.toStrictEqual([['// prettier-ignore', false]]);
 });
 
 test('leaves out comments in code embedded in the code', async () => {
@@ -193,7 +130,7 @@ test('leaves out comments in code embedded in the code', async () => {
 		findCommentTexts(
 			'// foo\nconst bar = html`<script>// baz\nqux();</script>`;\n'
 		)
-	).resolves.toStrictEqual([['', '// foo', false]]);
+	).resolves.toStrictEqual([['// foo', false]]);
 });
 
 test('finds no comments in code that holds a mark character', async () => {
@@ -255,15 +192,10 @@ test('finds no comments in code that fails to parse', async () => {
 	await expect(
 		findComments('// foo\nbar(\n', 'babel', options)
 	).resolves.toStrictEqual({
-		blockCommentRanges: [],
 		comments: [],
-		fallThroughOffsets: new Set(),
-		hasRewrittenLines: false,
-		hasRelocatedLineComment: false,
-		jsxElementRanges: [],
-		jsxTextRanges: [],
-		lineEndComments: new Map(),
-		textRanges: [],
+		directiveTargets: [],
+		hosts: new Map(),
+		protectedStarts: new Set(),
 	});
 });
 

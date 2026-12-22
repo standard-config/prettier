@@ -11,6 +11,12 @@ function formatComment(input: string, { printWidth = 80 } = {}): string {
 	}).join('\n');
 }
 
+test('preserves the spacing around case variants of block directives', () => {
+	const input = '// foo\n// @Jsx foo\n// bar';
+
+	expect(formatComment(input)).toBe(input);
+});
+
 test('joins configuration comments with the paragraph above', () => {
 	expect(formatComment('// foo\n// global bar')).toBe('// foo global bar');
 	expect(formatComment('// foo\n// eslint bar: off')).toBe(

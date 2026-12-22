@@ -7,8 +7,8 @@ import type {
 } from '../types/index.d.ts';
 
 /**
- * Both hooks share the nearest earlier parser, including the result or error of
- * a lazy initializer.
+ * Creates a resolver for the nearest earlier parser. Both hooks share the
+ * result or error of a lazy initializer.
  */
 export function createPriorParserResolver(
 	name: ParserName,
@@ -105,8 +105,9 @@ function assertCompatibleParser(
 }
 
 /**
- * Read the hook with its own parser options in effect. Keep explicit location
- * changes across hooks and use the successful parser’s locations for its AST.
+ * Runs the callback with the earlier parser’s options or calls the fallback if
+ * the parser or hook is missing. Preserves explicit location overrides across
+ * hooks and uses the successful parser’s location functions for its AST.
  */
 export async function withPriorParserOptions<T>(
 	options: ParserOptions,

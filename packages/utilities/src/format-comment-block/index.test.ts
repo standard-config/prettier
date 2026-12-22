@@ -1,8 +1,8 @@
 import type { CommentSyntax } from '../types/index.d.ts';
 import { expect, test } from 'vite-plus/test';
 import formatCommentBlock, {
-	fillCommentText,
 	findLiteralBlockLines,
+	getCommentParagraph,
 } from './index.ts';
 
 const TEST_SYNTAX: CommentSyntax = {
@@ -348,6 +348,15 @@ test('keeps code fences that open list items as written', () => {
 	).toBe('# - - ```sh\n#     foo  bar\n#     ```\n# baz qux');
 });
 
+test('keeps a fence in an outer item when several lists open on one line', () => {
+	const input =
+		'# - - - foo\n#     ~~~\n#     bar  baz\n#     ~~~\n# qux\n# quux';
+
+	expect(formatComment(input)).toBe(
+		'# - - - foo\n#     ~~~\n#     bar  baz\n#     ~~~\n# qux quux'
+	);
+});
+
 test('ends code fences only at a closing marker without a list marker', () => {
 	expect(
 		formatComment('# ```md\n# - ```\n# foo  bar\n# ```\n# baz\n# qux')
@@ -376,13 +385,11 @@ test('finds the lines of code fences', () => {
 	).toStrictEqual(new Set([1, 2, 3]));
 });
 
-test('fills text with a prefix and a continuation', () => {
+test('keeps the prefix and continuation for a paragraph', () => {
 	expect(
-		fillCommentText('bar baz qux quux', '# foo ', '#     ', {
-			indentation: '',
-			printWidth: 14,
-			syntax: TEST_SYNTAX,
-			tabWidth: 2,
-		})
-	).toStrictEqual(['# foo bar baz', '#     qux quux']);
+		getCommentParagraph('bar baz qux quux', '# foo ', '#     ', TEST_SYNTAX)
+	).toStrictEqual({
+		continuation: '#     ',
+		parts: ['# foo bar', 'baz', 'qux', 'quux'],
+	});
 });

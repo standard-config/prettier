@@ -1,72 +1,27 @@
 import type { Options, ParserOptions, Printer } from 'prettier';
+import type { CommentContext } from '../inspect-comments/index.ts';
 import type { ParserName, TextRange } from '../types/index.d.ts';
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { format, formatWithCursor, getSupportInfo } from 'prettier';
 import {
-	skipWhitespaceBackward,
-	skipWhitespaceForward,
-} from '../skip-whitespace/index.ts';
+	hasCSpellLineSuppression,
+	hasCSpellNextLineSuppression,
+} from '@standard-config/utilities/line-suppressions';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { format, getSupportInfo } from 'prettier';
+import {
+	hasSameLineLintDirective,
+	hasTypeScriptSuppression,
+	isNextLineDirective,
+} from '../create-comment-syntax/index.ts';
+import inspectComments from '../inspect-comments/index.ts';
 
-export type FoundComment = {
-	/**
-	 * The end offset points just past the comment.
-	 */
-	end: number;
-	/**
-	 * The indentation contains the spaces and tabs that begin the printed line.
-	 */
-	indentation: string;
-	/**
-	 * This flag is set when code precedes the comment on its printed line.
-	 */
-	isTrailing: boolean;
-	/**
-	 * The start offset points to the first character of the comment.
-	 */
-	start: number;
-};
+export type FoundComment = TextRange & { isTrailing: boolean };
 
-export type FoundComments = {
-	blockCommentRanges: TextRange[];
+export type FoundComments = Pick<
+	CommentContext,
+	'hosts' | 'protectedStarts'
+> & {
 	comments: FoundComment[];
-	/**
-	 * Linters look for fall-through comments at these offsets. They check the
-	 * start of each later clause and the closing brace when the preceding
-	 * clause consists of a single block.
-	 */
-	fallThroughOffsets: Set<number>;
-	/**
-	 * This flag is set when Prettier moves a `//` comment off a line of code or
-	 * changes its position relative to an opening brace.
-	 */
-	hasRelocatedLineComment: boolean;
-	/**
-	 * This flag is set when the code before a trailing `//` comment changes
-	 * during printing, ignoring whitespace.
-	 */
-	hasRewrittenLines: boolean;
-	/**
-	 * These ranges cover JSX elements and fragments.
-	 */
-	jsxElementRanges: TextRange[];
-	/**
-	 * These ranges cover JSX text, where Prettier can join or split lines.
-	 */
-	jsxTextRanges: TextRange[];
-	/**
-	 * For single-line comments at the end of a printed line, this map records
-	 * the trimmed text before each comment by source offset.
-	 */
-	lineEndComments: Map<number, string>;
-	/**
-	 * Insertions inside these strings, template text, or block comments would
-	 * become part of the text.
-	 */
-	textRanges: TextRange[];
-};
-
-type SwitchStatement = {
-	cases: Array<{ consequent: Array<{ type: string }> }>;
+	directiveTargets: string[];
 };
 
 // Prettier handles pragmas, the cursor, and ranges outside the parser.
@@ -86,6 +41,13 @@ const EXCLUDED_OPTIONS = new Set([
 /* oxlint-disable-next-line no-control-regex */
 const MARK_PATTERN = /\u0001([\u0010-\u0019]+)\u0002/g;
 
+// Position marks distinguish comments from slashes inside strings when
+// comparing the code covered by a directive.
+const MARKED_COMMENT_PATTERN = new RegExp(
+	String.raw`${MARK_PATTERN.source}(?://[^\n]*|/\*.*?(?:\*/|$))`,
+	'g'
+);
+
 const findingComments = new AsyncLocalStorage<true>();
 
 /**
@@ -100,25 +62,15 @@ export default async function findComments(
 ): Promise<FoundComments> {
 	const printer = options.printer as Printer;
 	const markedComments: Array<Pick<FoundComment, 'end' | 'start'>> = [];
-	let blockCommentRanges: TextRange[] = [];
-	let fallThroughOffsets = new Set<number>();
-	let jsxElementRanges: TextRange[] = [];
-	let jsxTextRanges: TextRange[] = [];
-	let textRanges: TextRange[] = [];
+	const found: FoundComments = {
+		comments: [],
+		directiveTargets: [],
+		hosts: new Map(),
+		protectedStarts: new Set(),
+	};
 
-	// Code that holds a mark character can’t be marked reliably.
 	if (text.includes('\u0001')) {
-		return {
-			blockCommentRanges,
-			comments: [],
-			fallThroughOffsets,
-			hasRelocatedLineComment: false,
-			hasRewrittenLines: false,
-			jsxElementRanges,
-			jsxTextRanges,
-			lineEndComments: new Map(),
-			textRanges,
-		};
+		return found;
 	}
 
 	// Mark comments as Prettier prints them so it parses the original code.
@@ -126,13 +78,14 @@ export default async function findComments(
 		...printer,
 		preprocess(ast: unknown, printOptions) {
 			if (printOptions.originalText === text) {
-				({
-					blockCommentRanges,
-					fallThroughOffsets,
-					jsxElementRanges,
-					jsxTextRanges,
-					textRanges,
-				} = collectNodes(ast, printOptions));
+				const { hosts, protectedStarts } = inspectComments(
+					ast,
+					printOptions
+				);
+				Object.assign(found, {
+					hosts,
+					protectedStarts,
+				});
 			}
 
 			return printer.preprocess
@@ -180,23 +133,13 @@ export default async function findComments(
 		);
 	} catch {
 		// Prettier reports errors in the code when it parses the code itself.
-		return {
-			blockCommentRanges,
-			comments: [],
-			fallThroughOffsets,
-			hasRelocatedLineComment: false,
-			hasRewrittenLines: false,
-			jsxElementRanges,
-			jsxTextRanges,
-			lineEndComments: new Map(),
-			textRanges,
-		};
+		return found;
 	}
 
 	const comments = new Map<number, FoundComment>();
-	const lineEndComments = new Map<number, string>();
-	let hasRelocatedLineComment = false;
-	let hasRewrittenLines = false;
+	const { directiveTargets } = found;
+	let previousStart = -1;
+	let previousEnd = 0;
 
 	for (const match of markedCode.matchAll(MARK_PATTERN)) {
 		const index = match[1]!
@@ -204,119 +147,97 @@ export default async function findComments(
 			.map((digit) => digit.codePointAt(0)! - 0x10)
 			.join('');
 		const comment = markedComments[Number(index)]!;
+
+		// Reordered comments are unsafe to edit. A line comment can even print
+		// inside a block, where converting it would close the block.
+		if (match.index < previousEnd || comment.start <= previousStart) {
+			return found;
+		}
+
+		previousStart = comment.start;
 		const lineStart = markedCode.lastIndexOf('\n', match.index - 1) + 1;
 
 		// A line can hold several comments, each with its own mark.
 		const linePrefix = markedCode
 			.slice(lineStart, match.index)
 			.replaceAll(MARK_PATTERN, '');
-		const [indentation] = /^[ \t]*/.exec(linePrefix)!;
 		const isTrailing = linePrefix.trim() !== '';
 		// Prettier prints `//` comments without trailing whitespace.
 		const commentText = text.slice(comment.start, comment.end).trimEnd();
-		const printedEnd = match.index + match[0].length + commentText.length;
+		// Prettier can also reindent or trim lines inside a block comment.
+		const printedStart = match.index + match[0].length;
+		const printedEnd = commentText.startsWith('/*')
+			? markedCode.indexOf('*/', printedStart + 2) + 2
+			: printedStart + commentText.length;
 
+		previousEnd = printedEnd;
+
+		// A conversion can leave a directive in place but split the line it
+		// covers. Compare printed code without our position marks.
 		if (
-			!commentText.includes('\n') &&
-			/^[ \t]*(?:\n|$)/.test(markedCode.slice(printedEnd))
+			hasSameLineLintDirective(commentText) ||
+			hasCSpellLineSuppression(commentText)
 		) {
-			lineEndComments.set(comment.start, linePrefix.trim());
+			const prefix = markedCode.slice(lineStart, match.index);
+			const suffix = markedCode.slice(printedEnd).split('\n', 1)[0]!;
+			directiveTargets.push(
+				`${prefix.replaceAll(MARKED_COMMENT_PATTERN, '').trim()}\n${suffix.replaceAll(MARKED_COMMENT_PATTERN, '').trim()}`
+			);
 		}
 
-		const sourcePrefix = text.slice(
-			text.lastIndexOf('\n', comment.start - 1) + 1,
-			comment.start
-		);
+		const isTypeScript = hasTypeScriptSuppression(commentText);
 
-		if (commentText.startsWith('//')) {
-			if (isTrailing) {
-				hasRewrittenLines ||=
-					sourcePrefix.replaceAll(/\s/g, '') !==
-					linePrefix.replaceAll(/\s/g, '');
+		if (
+			isTypeScript ||
+			hasCSpellNextLineSuppression(commentText) ||
+			isNextLineDirective(commentText)
+		) {
+			// Prettier terminates every printed script with a line break.
+			let start = markedCode.indexOf('\n', printedEnd) + 1;
 
-				// Prettier can print the brace before the comment on one pass
-				// and move the comment into the body on the next.
-				hasRelocatedLineComment ||=
-					linePrefix.trimEnd().endsWith('{') &&
-					!sourcePrefix.trimEnd().endsWith('{');
-			} else {
-				// On its own line, a comment can reflow with a new group.
-				hasRelocatedLineComment ||=
-					sourcePrefix.trim() !== '' ||
-					followsOpeningBrace(text, comment.start) !==
-						followsOpeningBrace(markedCode, match.index);
+			if (isTypeScript) {
+				// TypeScript skips blank and `//` lines, including comments
+				// that Prettier moved across tokens while printing.
+				while (start < markedCode.length) {
+					const end = markedCode.indexOf('\n', start);
+					const line = markedCode
+						.slice(start, end)
+						.replaceAll(MARK_PATTERN, '')
+						.trim();
+
+					if (line && !line.startsWith('//')) {
+						break;
+					}
+
+					start = end + 1;
+				}
 			}
+
+			const next = markedCode.slice(start).split('\n', 1)[0]!;
+			directiveTargets.push(
+				next.replaceAll(MARKED_COMMENT_PATTERN, '').trim()
+			);
 		}
 
 		// A block comment can share a line with code on either side, so leave
 		// it as written unless it occupies its own lines.
 		if (
 			text.startsWith('//', comment.start) ||
-			(!isTrailing && isOnOwnLine(text, comment.start, comment.end))
+			(!isTrailing &&
+				isOnOwnLine(text, comment.start, comment.end) &&
+				/^[ \t]*(?:\n|$)/.test(markedCode.slice(printedEnd)))
 		) {
 			comments.set(comment.start, {
 				...comment,
-				indentation,
 				isTrailing,
 			});
 		}
 	}
 
-	return {
-		blockCommentRanges,
-		comments: [...comments.values()].toSorted((a, b) => a.start - b.start),
-		fallThroughOffsets,
-		hasRelocatedLineComment,
-		hasRewrittenLines,
-		jsxElementRanges,
-		jsxTextRanges,
-		lineEndComments,
-		textRanges,
-	};
-}
-
-/**
- * Checks whether only whitespace separates the comment from an opening brace.
- */
-function followsOpeningBrace(text: string, offset: number): boolean {
-	return text[skipWhitespaceBackward(text, offset) - 1] === '{';
-}
-
-/**
- * Formats code with Prettier and its plugins, with this plugin’s changes
- * disabled. Returns the formatted text and its cursor offset.
- */
-export async function formatCode(
-	text: string,
-	name: ParserName,
-	options: ParserOptions
-): Promise<{ cursorOffset: number; text: string }> {
-	const { cursorOffset, formatted } = await findingComments.run(
-		true,
-		async () =>
-			formatWithCursor(text, {
-				...(await getFormatOptions(options)),
-				cursorOffset: options.cursorOffset as number,
-				endOfLine: 'lf',
-				parser: name,
-				plugins: options.plugins,
-			})
+	found.comments = [...comments.values()].toSorted(
+		(a, b) => a.start - b.start
 	);
-
-	return { cursorOffset, text: formatted };
-}
-
-/**
- * Checks whether `no-fallthrough` looks for a marker here. The comment must
- * immediately precede the next `case` or `default`, or the closing brace if the
- * preceding clause consists of a single block.
- */
-export function isAtFallThroughPosition(
-	text: string,
-	end: number,
-	{ fallThroughOffsets }: FoundComments
-): boolean {
-	return fallThroughOffsets.has(skipWhitespaceForward(text, end));
+	return found;
 }
 
 /**
@@ -338,119 +259,9 @@ function createMark(index: number): string {
 }
 
 /**
- * Collects clause starts and closing braces used to check fall-through comment
- * placement, and the ranges of JSX elements, JSX text, strings, template text,
- * and block comments.
- */
-function collectNodes(
-	ast: unknown,
-	options: ParserOptions
-): Omit<
-	FoundComments,
-	| 'comments'
-	| 'hasRelocatedLineComment'
-	| 'hasRewrittenLines'
-	| 'lineEndComments'
-> {
-	const blockCommentRanges: TextRange[] = [];
-	const fallThroughOffsets = new Set<number>();
-	const jsxElementRanges: TextRange[] = [];
-	const jsxTextRanges: TextRange[] = [];
-	const textRanges: TextRange[] = [];
-	const visited = new Set<unknown>();
-	const nodes = [ast];
-
-	while (nodes.length > 0) {
-		const node = nodes.pop();
-
-		if (typeof node !== 'object' || node === null || visited.has(node)) {
-			continue;
-		}
-
-		visited.add(node);
-
-		const { type, value } = node as { type?: unknown; value?: unknown };
-		const isBlockComment = type === 'Block' || type === 'CommentBlock';
-
-		if (type === 'SwitchStatement') {
-			addFallThroughOffsets(
-				node as SwitchStatement,
-				fallThroughOffsets,
-				options
-			);
-		}
-
-		// Parsers can require their location functions to receive nodes, so the
-		// walk measures only the nodes it records.
-		if (type === 'JSXElement' || type === 'JSXFragment') {
-			jsxElementRanges.push({
-				end: options.locEnd(node),
-				start: options.locStart(node),
-			});
-		} else if (type === 'JSXText') {
-			jsxTextRanges.push({
-				end: options.locEnd(node),
-				start: options.locStart(node),
-			});
-		} else if (
-			isBlockComment ||
-			type === 'TemplateElement' ||
-			(typeof value === 'string' && String(type).endsWith('Literal'))
-		) {
-			const range = {
-				end: options.locEnd(node),
-				start: options.locStart(node),
-			};
-			textRanges.push(range);
-
-			if (isBlockComment) {
-				blockCommentRanges.push(range);
-			}
-		}
-
-		// Prettier links comments to the nodes around them, so the walk skips
-		// nodes it has seen. Pushing values one at a time keeps a large array
-		// from overflowing the call stack.
-		for (const value of Object.values(node as Record<string, unknown>)) {
-			nodes.push(value);
-		}
-	}
-
-	return {
-		blockCommentRanges,
-		fallThroughOffsets,
-		jsxElementRanges,
-		jsxTextRanges,
-		textRanges,
-	};
-}
-
-/**
- * Adds offsets before later clauses and at the end of a block that forms the
- * whole body of a clause with a successor.
- */
-function addFallThroughOffsets(
-	{ cases }: SwitchStatement,
-	offsets: Set<number>,
-	options: ParserOptions
-): void {
-	for (const [index, clause] of cases.entries().drop(1)) {
-		offsets.add(options.locStart(clause));
-		const { consequent } = cases[index - 1]!;
-
-		if (
-			consequent.length === 1 &&
-			consequent[0]!.type === 'BlockStatement'
-		) {
-			offsets.add(options.locEnd(consequent[0]) - 1);
-		}
-	}
-}
-
-/**
  * Returns whether nothing but whitespace surrounds a comment on its lines.
  */
-function isOnOwnLine(text: string, start: number, end: number): boolean {
+export function isOnOwnLine(text: string, start: number, end: number): boolean {
 	const lineStart = text.lastIndexOf('\n', start - 1) + 1;
 	const lineEnd = text.indexOf('\n', end);
 

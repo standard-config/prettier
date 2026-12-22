@@ -10,6 +10,7 @@ import {
 	createPriorParserResolver,
 	withPriorParserOptions,
 } from '../plugin-hooks/index.ts';
+import printComments from '../print-comments/index.ts';
 import wrapComments from '../wrap-comments/index.ts';
 
 /**
@@ -64,8 +65,10 @@ export default function wrapParser(
 			);
 		}
 
+		let ast: unknown;
+
 		try {
-			return await parseText(text);
+			ast = await parseText(text);
 		} catch (error) {
 			if (
 				!retry ||
@@ -88,6 +91,16 @@ export default function wrapParser(
 
 			throw new Error(message, { cause: error });
 		}
+
+		if (
+			unchangedText !== undefined &&
+			(options as PluginOptions).tsCommentWrap !== 'none' &&
+			!text.includes('\u0001') &&
+			/\/[*/]/.test(text)
+		) {
+			options.printer = printComments(options.printer as Printer);
+		}
+		return ast;
 	}
 
 	const preprocess: NonNullable<Parser['preprocess']> = async (
@@ -128,8 +141,8 @@ export default function wrapParser(
 		return separateShebangLine(wrappedText, options);
 	};
 
-	// Give these defaults their own identity so the resolver can recognize an
-	// earlier parser’s explicit choice of the native location functions.
+	// Distinct defaults let the resolver tell when an earlier parser explicitly
+	// chose the native location functions.
 	const parser = {
 		...baseParser,
 		locEnd: baseParser.locEnd.bind(baseParser),

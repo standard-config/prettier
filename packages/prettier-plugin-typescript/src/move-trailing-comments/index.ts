@@ -1,26 +1,20 @@
 import type { ParserOptions } from 'prettier';
-import type { FoundComment, FoundComments } from '../find-comments/index.ts';
-import type { CommentEdit, TextRange } from '../types/index.d.ts';
+import type { FoundComments } from '../find-comments/index.ts';
+import type { TextEdit } from '../types/index.d.ts';
 import {
 	NEXT_LINE_DIRECTIVE_PATTERN,
 	NOSONAR_PATTERN,
 } from '@standard-config/utilities/constants';
 import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
-import formatCommentBlock from '@standard-config/utilities/format-comment-block';
 import {
 	hasCSpellDirective,
 	hasPhysicalLineSuppression,
-	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
 import {
-	BLOCK_DIRECTIVE_PATTERN,
-	EXACT_FALL_THROUGH_PATTERN,
-	SUPPRESSION_CONVERSION_PATTERN,
 	TYPESCRIPT_DIRECTIVE_PATTERN,
 	UNFINISHED_SETTING_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
-	getCommentText,
 	hasFallThroughMarker,
 	hasFlowPragma,
 	hasLineSensitiveMarker,
@@ -30,135 +24,66 @@ import createCommentSyntax, {
 	isBlockDirectiveInAnyCase,
 	isDefaultCaseComment,
 	isLineDirectiveInAnyCase,
-	isNextLineDirective,
 	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
-import { isAtFallThroughPosition } from '../find-comments/index.ts';
-import { skipWhitespaceBackward } from '../skip-whitespace/index.ts';
-
-type CommentIndex = {
-	/**
-	 * Returns the comment containing the character just before the offset.
-	 */
-	findAround: (offset: number) => TextRange | undefined;
-	/**
-	 * Returns the comment that starts at an offset.
-	 */
-	findAt: (offset: number) => TextRange | undefined;
-};
-
-type MoveContext = {
-	/**
-	 * Each moved comment’s source offset maps to its printed indentation.
-	 */
-	indentations: ReadonlyMap<number, string>;
-	/**
-	 * These offsets mark trailing directives that must stay as `//` comments.
-	 */
-	keptStarts: ReadonlySet<number>;
-};
 
 /**
- * Moves eligible trailing `//` comments above their code, using the measured
- * indentation when available. Outside embedded code, converts supported
- * suppressions and directives to block comments on the same line unless
- * `keptStarts` protects them.
+ * Moves prose above its host only when the entire host occupies the same source
+ * line. A closing delimiter or part of an expression is insufficient.
  */
 export default function moveTrailingComments(
 	text: string,
-	found: FoundComments,
-	options: ParserOptions,
-	{ indentations, keptStarts }: MoveContext
-): CommentEdit[] {
-	const { blockCommentRanges, comments, fallThroughOffsets, textRanges } =
-		found;
-	const edits: CommentEdit[] = [];
+	{ comments, hosts, protectedStarts }: FoundComments,
+	options: ParserOptions
+): TextEdit[] {
+	const edits: TextEdit[] = [];
 	const syntax = createCommentSyntax();
 
-	const movedTargets = new Set<number>();
+	for (const [index, comment] of comments.entries()) {
+		const { end, isTrailing, start } = comment;
 
-	for (const comment of comments) {
-		const lineStart = text.lastIndexOf('\n', comment.start - 1) + 1;
-		const line = text.slice(lineStart, comment.end);
-		const code = text.slice(lineStart, comment.start);
-		const codeStart = lineStart + /^[ \t]*/.exec(code)![0].length;
-		const commentText = text.slice(comment.start, comment.end).trimEnd();
-
-		// When converting `//` to a block comment, strip initial spaces and
-		// tabs but preserve the rest of the leading whitespace.
-		const body = commentText.replace(/^\/+[ \t]*/, '');
-		const directive = trimDirectiveWhitespace(body);
-
-		// CSpell can read trailing comment text as part of an earlier setting.
 		if (
-			!comment.isTrailing ||
-			code.trim() === '' ||
-			!commentText.startsWith('//') ||
+			!isTrailing ||
+			protectedStarts.has(start) ||
+			!text.startsWith('//', start)
+		) {
+			continue;
+		}
+
+		const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+		const code = text.slice(lineStart, start).trimEnd();
+		const insertion = lineStart + code.length - code.trimStart().length;
+		const codeEnd = lineStart + code.length;
+		const line = text.slice(lineStart, end);
+		const raw = text.slice(start, end).trimEnd();
+		const directive = trimDirectiveWhitespace(
+			raw.replace(/^\/+[ \t]*/, '')
+		);
+
+		// Parsers can include a statement’s semicolon in its range. A comma
+		// between elements belongs to the enclosing list.
+		if (
+			(hosts.get(codeEnd) !== insertion &&
+				(!/[,;]$/.test(code) ||
+					hosts.get(
+						lineStart + code.slice(0, -1).trimEnd().length
+					) !== insertion)) ||
+			(options.parentParser === 'mdx' &&
+				options.parser === 'babel' &&
+				text.slice(0, insertion).trim() === '') ||
+			directive === '' ||
+			syntax.isBlockKept(raw) ||
 			hasCSpellDirective(line) ||
 			hasEditorModeline(line) ||
-			hasFlowPragma(commentText) ||
-			hasPhysicalLineSuppression(commentText) ||
+			hasFlowPragma(raw) ||
 			hasPhysicalLineSuppression(line) ||
-			hasSonarMarker(commentText.slice(2)) ||
-			isBelowPhysicalSuppression(text, lineStart) ||
-			findDirectiveAbove(text, lineStart, found) !== undefined ||
-			keptStarts.has(comment.start) ||
-			syntax.isBlockKept(commentText) ||
-			isInsideText(codeStart, textRanges)
-		) {
-			continue;
-		}
-
-		const isFallThrough =
-			hasFallThroughMarker(commentText) &&
-			isAtFallThroughPosition(text, comment.end, found);
-
-		// A moved suppression could cover different code, and a moved directive
-		// could start applying to the code around it.
-		if (
-			BLOCK_DIRECTIVE_PATTERN.test(directive) ||
-			isFallThrough ||
-			SUPPRESSION_CONVERSION_PATTERN.test(directive)
-		) {
-			const block = `/* ${body} */`;
-
-			// Checking embedded code in isolation misses the surrounding file’s
-			// layout, which can split a line and change which code the
-			// directive covers. CSpell can read `*/` as an argument.
-			if (
-				options.parentParser === undefined &&
-				/^\/\/(?!\/)/.test(commentText) &&
-				(!isFallThrough ||
-					EXACT_FALL_THROUGH_PATTERN.test(directive)) &&
-				!body.includes('*/') &&
-				!hasCSpellDirective(code + block) &&
-				hasSameLineLintDirective(block) ===
-					hasSameLineLintDirective(commentText)
-			) {
-				edits.push({
-					conversions: [
-						{ isTrailing: true, line: 0, start: comment.start },
-					],
-					end: comment.end,
-					start: comment.start,
-					text: block,
-				});
-			}
-
-			continue;
-		}
-
-		// Keep line-sensitive comments here when the conversion rules above
-		// don’t handle them. An unfinished rule setting can continue below. For
-		// `default-case`, ESLint checks the last comment after the final
-		// clause. Oxlint starts at the final `case` label, so the last comment
-		// can also trail the label or a statement.
-		if (
-			directive === '' ||
-			hasLineSensitiveMarker(commentText) ||
-			isDefaultCaseComment(commentText) ||
-			hasReactRefreshReset(commentText) ||
-			hasSameLineLintDirective(commentText) ||
+			hasPhysicalLineSuppression(raw) ||
+			hasSonarMarker(raw.slice(2)) ||
+			hasFallThroughMarker(raw) ||
+			hasLineSensitiveMarker(raw) ||
+			isDefaultCaseComment(raw) ||
+			hasReactRefreshReset(raw) ||
+			hasSameLineLintDirective(raw) ||
 			isBlockDirectiveInAnyCase(directive) ||
 			isLineDirectiveInAnyCase(directive) ||
 			NEXT_LINE_DIRECTIVE_PATTERN.test(directive) ||
@@ -169,397 +94,22 @@ export default function moveTrailingComments(
 			continue;
 		}
 
-		let [targetLineStart, targetCodeStart] = findTargetLine(
-			text,
-			codeStart,
-			found
-		);
-
-		const isRelocated = targetLineStart !== lineStart;
-
-		// Prettier can rewrite the lines around a comment that moves to another
-		// line, so place the comment above any directive covering the target
-		// line and any comments grouped with that directive.
-		let commentAbove = isRelocated
-			? findDirectiveAbove(text, targetLineStart, found)
-			: undefined;
-
-		while (commentAbove) {
-			const lineAboveStart =
-				text.lastIndexOf('\n', commentAbove.start - 1) + 1;
-
-			// The line above can continue JSX text too.
-			[targetLineStart, targetCodeStart] = findTargetLine(
-				text,
-				lineAboveStart +
-					/^[ \t]*/.exec(text.slice(lineAboveStart))![0].length,
-				found
-			);
-			commentAbove =
-				findDirectiveAbove(text, targetLineStart, found) ??
-				findOwnLineCommentAbove(text, targetLineStart, found);
-		}
-
-		// MDX reads an import or export block as a paragraph if a `//` comment
-		// comes first. Prettier uses `babel` for these blocks, and this plugin
-		// uses Oxc for JavaScript and TypeScript fences.
-		if (
-			options.parentParser === 'mdx' &&
-			options.parser === 'babel' &&
-			text.slice(0, targetCodeStart).trim() === ''
-		) {
-			continue;
-		}
-
-		// Switch labels and closing braces can follow whitespace or line
-		// terminators. Only LF ends a line for the plugin’s comment scan.
-		const markerStart = skipLineSpace(text, targetCodeStart);
-
-		// By default, ESLint’s `no-fallthrough` rule can report an empty clause
-		// if moving this comment puts an extra line between the two labels.
-		const labelStart =
-			fallThroughOffsets.size > 0
-				? findCodeOnLine(text, markerStart, found)
-				: markerStart;
-
-		if (
-			fallThroughOffsets.has(labelStart) &&
-			isAfterEmptyClause(text, labelStart, found)
-		) {
-			continue;
-		}
-
-		// An intervening comment can hide a fall-through marker from ESLint.
-		// Its `no-fallthrough` rule reads only the last comment before the next
-		// `case` or `default`, or just inside the closing brace of a block that
-		// forms the whole clause body.
-		if (
-			isInsideText(targetCodeStart, textRanges) ||
-			isBelowPhysicalSuppression(text, targetLineStart) ||
-			findDirectiveAbove(text, targetLineStart, found) !== undefined ||
-			blockCommentRanges.some(
-				({ end, start }) =>
-					start >= targetCodeStart &&
-					end <= comment.start &&
-					/^(?:eslint|oxlint)-(?:disable|enable)(?=\s|$)/i.test(
-						getCommentText(text.slice(start, end))
-					)
-			) ||
-			(fallThroughOffsets.has(markerStart) &&
-				isAfterFallThrough(text, markerStart, found))
-		) {
-			continue;
-		}
-
-		// Reflow uses the indentation measured where the comment prints, if
-		// any. Otherwise, use a different target line’s source indentation, or
-		// add an indent before a closing delimiter on the original line.
-		const measuredIndentation = indentations.get(comment.start);
-		let indentation = measuredIndentation ?? comment.indentation;
-
-		if (measuredIndentation === undefined && isRelocated) {
-			indentation = text.slice(targetLineStart, targetCodeStart);
-		} else if (
-			measuredIndentation === undefined &&
-			/^[)\]}]/.test(text.slice(targetCodeStart))
-		) {
-			indentation += options.useTabs
-				? '\t'
-				: ' '.repeat(options.tabWidth);
-		}
-
-		const movedLines = formatCommentBlock([commentText], {
-			indentation,
-			printWidth: options.printWidth,
-			syntax,
-			tabWidth: options.tabWidth,
-		});
-
-		// An empty `//` line keeps a moved comment apart from the one moved
-		// above the same line before it.
-		const isAfterComment = movedTargets.has(targetCodeStart);
-
-		if (isAfterComment) {
-			movedLines.unshift('//');
-		}
-
-		movedTargets.add(targetCodeStart);
-
-		const linePrefix = text.slice(targetLineStart, targetCodeStart);
-
+		const above = comments[index - 1];
+		const indentation = text.slice(lineStart, insertion);
+		const separate =
+			above &&
+			!above.isTrailing &&
+			text.startsWith('//', above.start) &&
+			/^[ \t]*\n[ \t]*$/.test(text.slice(above.end, insertion));
 		edits.push(
 			{
-				conversions: [],
-				end: targetCodeStart,
-				movedLine: isAfterComment ? 1 : 0,
-				source: { end: comment.end, start: comment.start },
-				start: targetCodeStart,
-				text: `${movedLines.join(`\n${linePrefix}`)}\n${linePrefix}`,
+				end: insertion,
+				source: { end, start },
+				start: insertion,
+				text: `${separate ? `//\n${indentation}` : ''}${raw}\n${indentation}`,
 			},
-			{
-				conversions: [],
-				end: comment.end,
-				start: lineStart + code.trimEnd().length,
-				text: '',
-			}
+			{ end, start: codeEnd, text: '' }
 		);
 	}
-
 	return edits;
-}
-
-/**
- * Finds where to insert a moved comment without turning it into JSX text.
- * Returns the start of the target line and the offset where its code begins.
- */
-function findTargetLine(
-	text: string,
-	codeStart: number,
-	{ jsxElementRanges, jsxTextRanges }: FoundComments
-): [number, number] {
-	let lineStart = text.lastIndexOf('\n', codeStart - 1) + 1;
-	let targetStart = codeStart;
-	let textRange = findRange(targetStart, jsxTextRanges);
-
-	while (textRange) {
-		const element = findJSXElement(textRange, jsxElementRanges);
-
-		lineStart = text.lastIndexOf('\n', element.start - 1) + 1;
-		targetStart =
-			lineStart + /^[ \t]*/.exec(text.slice(lineStart))![0].length;
-		textRange = findRange(targetStart, jsxTextRanges);
-	}
-
-	return [lineStart, targetStart];
-}
-
-/**
- * Returns the innermost JSX element or fragment that holds a range of JSX text.
- */
-function findJSXElement(
-	range: TextRange,
-	elements: ReadonlyArray<TextRange>
-): TextRange {
-	// JSX text always sits inside an element or a fragment.
-	return elements
-		.filter(
-			(element) => element.start < range.start && range.end <= element.end
-		)
-		.toSorted((a, b) => b.start - a.start)[0]!;
-}
-
-/**
- * Returns the range that an offset falls inside or at the end of.
- */
-function findRange(
-	offset: number,
-	ranges: ReadonlyArray<TextRange>
-): TextRange | undefined {
-	return ranges.find(({ end, start }) => start < offset && offset <= end);
-}
-
-/**
- * Returns all comment ranges, including inline block comments.
- */
-function getAllComments({
-	blockCommentRanges,
-	comments,
-}: FoundComments): TextRange[] {
-	return [...comments, ...blockCommentRanges];
-}
-
-/**
- * Returns the previous line’s starting offset, or `0` on the first line.
- */
-function getPreviousLineStart(text: string, lineStart: number): number {
-	// `lastIndexOf` treats a negative position as `0`, so it would find the
-	// newline at offset `0` again.
-	return lineStart > 1 ? text.lastIndexOf('\n', lineStart - 2) + 1 : 0;
-}
-
-/**
- * Returns a comment ending on the previous line that holds a directive covering
- * the line below it, which a moved comment could separate from its code.
- */
-export function findDirectiveAbove(
-	text: string,
-	lineStart: number,
-	found: FoundComments
-): TextRange | undefined {
-	const previousLineStart = getPreviousLineStart(text, lineStart);
-	const followsSuppression = isBelowPhysicalSuppression(text, lineStart);
-
-	return getAllComments(found).find(
-		({ end, start }) =>
-			end >= previousLineStart &&
-			end < lineStart &&
-			(followsSuppression || isNextLineDirective(text.slice(start, end)))
-	);
-}
-
-/**
- * Checks the preceding physical line for a next-line suppression.
- */
-export function isBelowPhysicalSuppression(
-	text: string,
-	lineStart: number
-): boolean {
-	if (lineStart === 0) {
-		return false;
-	}
-
-	return hasPhysicalNextLineSuppression(
-		text.slice(getPreviousLineStart(text, lineStart), lineStart - 1)
-	);
-}
-
-/**
- * Returns a `//` comment that Prettier prints on a line of its own and that
- * ends on the line before the one that starts at an offset.
- */
-function findOwnLineCommentAbove(
-	text: string,
-	lineStart: number,
-	{ comments }: FoundComments
-): FoundComment | undefined {
-	const previousLineStart = getPreviousLineStart(text, lineStart);
-
-	return comments.find(
-		({ end, isTrailing, start }) =>
-			!isTrailing &&
-			text.startsWith('//', start) &&
-			end >= previousLineStart &&
-			end < lineStart
-	);
-}
-
-const commentIndexes = new WeakMap<FoundComments, CommentIndex>();
-
-/**
- * Indexes comment ranges so scans can skip comments in either direction.
- */
-function getCommentIndex(found: FoundComments): CommentIndex {
-	const cached = commentIndexes.get(found);
-
-	if (cached !== undefined) {
-		return cached;
-	}
-
-	const byStart = new Map(
-		getAllComments(found).map((comment) => [comment.start, comment])
-	);
-	const starts = [...byStart.keys()].toSorted((a, b) => a - b);
-	const index: CommentIndex = {
-		findAround: (offset) => {
-			let low = 0;
-			let high = starts.length;
-
-			// Comments don’t overlap. Only the last comment starting before the
-			// offset can contain the preceding character.
-			while (low < high) {
-				const middle = Math.floor((low + high) / 2);
-
-				if (starts[middle]! < offset) {
-					low = middle + 1;
-				} else {
-					high = middle;
-				}
-			}
-
-			const comment = low > 0 ? byStart.get(starts[low - 1]!) : undefined;
-
-			return comment !== undefined && offset <= comment.end
-				? comment
-				: undefined;
-		},
-		findAt: (offset) => byStart.get(offset),
-	};
-
-	commentIndexes.set(found, index);
-	return index;
-}
-
-/**
- * Skips whitespace from the given offset, stopping at a line feed.
- */
-function skipLineSpace(text: string, offset: number): number {
-	const spacePattern = /[^\S\n]*/y;
-	spacePattern.lastIndex = offset;
-	spacePattern.exec(text);
-	return spacePattern.lastIndex;
-}
-
-/**
- * Skips whitespace and comments, stopping at code or LF outside comments.
- */
-function findCodeOnLine(
-	text: string,
-	offset: number,
-	found: FoundComments
-): number {
-	const comments = getCommentIndex(found);
-	let index = offset;
-
-	for (;;) {
-		index = skipLineSpace(text, index);
-
-		const comment = comments.findAt(index);
-
-		if (comment === undefined) {
-			return index;
-		}
-
-		index = comment.end;
-	}
-}
-
-/**
- * Checks whether a switch label’s colon is the last token before the offset.
- */
-function isAfterEmptyClause(
-	text: string,
-	offset: number,
-	found: FoundComments
-): boolean {
-	const comments = getCommentIndex(found);
-	let index = offset;
-
-	for (;;) {
-		index = skipWhitespaceBackward(text, index);
-		const previous = comments.findAround(index);
-
-		if (previous === undefined) {
-			return text[index - 1] === ':';
-		}
-
-		index = previous.start;
-	}
-}
-
-/**
- * Skips whitespace before a switch boundary to look for a fall-through marker.
- */
-function isAfterFallThrough(
-	text: string,
-	offset: number,
-	found: FoundComments
-): boolean {
-	const index = skipWhitespaceBackward(text, offset);
-	const previous = getCommentIndex(found).findAround(index);
-
-	return (
-		previous !== undefined &&
-		hasFallThroughMarker(text.slice(previous.start, previous.end))
-	);
-}
-
-/**
- * Returns whether an offset falls inside or at the end of a string, template
- * text, or block comment.
- */
-function isInsideText(
-	offset: number,
-	ranges: ReadonlyArray<TextRange>
-): boolean {
-	return findRange(offset, ranges) !== undefined;
 }

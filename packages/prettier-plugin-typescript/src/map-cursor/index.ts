@@ -40,7 +40,7 @@ export default function mapCursor(
 			break;
 		}
 
-		if (cursorOffset < edit.end) {
+		if (edit.end > edit.start && cursorOffset <= edit.end) {
 			return (
 				edit.start +
 				shift +
@@ -90,30 +90,23 @@ function findOffset(
  * whitespace and the markers that start and end comment lines.
  */
 function getTextOffsets(text: string): number[] {
-	const isBlock = text.startsWith('/*');
 	const offsets: number[] = [];
 	let lineStart = 0;
 
 	for (const line of text.split('\n')) {
-		const [prefix] = /^[ \t]*(?:\/\*+|\*(?!\/)|\/+)?/.exec(line)!;
+		const [prefix] = /^[ \t]*(?:\/\*|\/+)?/.exec(line)!;
 
 		// Only lines of block comments end with a marker.
 		const [suffix = ''] = prefix.trimStart().startsWith('//')
 			? []
 			: (/\*\/[ \t]*$/.exec(line) ?? []);
 
-		// Mask touching delimiters after reading the prefix. A slash or
-		// asterisk in the next comment’s prose can look like a new prefix.
-		const contents = isBlock
-			? line.replaceAll(/\*\/\/\*\*?/g, (pair) => ' '.repeat(pair.length))
-			: line;
-
 		for (
 			let index = prefix.length;
 			index < line.length - suffix.length;
 			index += 1
 		) {
-			if (!/\s/.test(contents[index]!)) {
+			if (!/\s/.test(line[index]!)) {
 				offsets.push(lineStart + index);
 			}
 		}

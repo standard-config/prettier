@@ -1,11 +1,22 @@
+import { doc } from 'prettier';
 import { expect, test } from 'vite-plus/test';
+import { printUnits } from '../print-comments/index.ts';
 import formatBlockComment from './index.ts';
 
 function formatComment(
 	input: string,
 	{ indentation = '', printWidth = 80 } = {}
 ): string | undefined {
-	return formatBlockComment(input, { indentation, printWidth, tabWidth: 4 });
+	const units = formatBlockComment(input, { tabWidth: 4 });
+
+	if (!units) {
+		return undefined;
+	}
+	return doc.printer.printDocToString(printUnits(units, true), {
+		printWidth: printWidth - indentation.replaceAll('\t', '    ').length,
+		tabWidth: 4,
+		useTabs: false,
+	}).formatted;
 }
 
 test('reflows doc comment descriptions', () => {
@@ -17,6 +28,49 @@ test('reflows doc comment descriptions', () => {
 	expect(formatComment('/**\n * foo\n * bar\n *\n *\n * baz\n */')).toBe(
 		'/**\n * foo bar\n *\n * baz\n */'
 	);
+});
+
+test('keeps a list aligned with a tag description that cannot wrap', () => {
+	const input =
+		'/**\n * @param foo foo bar baz\n * grault grault <div> garply\n * - first\n * - second\n */';
+
+	expect(formatComment(input, { printWidth: 24 })).toBe(input);
+});
+
+test('keeps list markers at the gutter when the items start with HTML', () => {
+	const input =
+		'/**\n * @param foo foo bar baz\n * grault grault <div> garply\n *\n * - <div> for blocks\n */';
+
+	expect(formatComment(input, { printWidth: 24 })).toBe(input);
+});
+
+test('keeps an HTML list aligned with an HTML description', () => {
+	const input =
+		'/**\n * @param foo <details>text</details>\n *\n * 1. <p>First</p>\n * 2. <p>Second</p>\n */';
+
+	expect(formatComment(input, { printWidth: 40 })).toBe(input);
+});
+
+test('keeps a code fence at the gutter below an unwrapped description', () => {
+	const input =
+		'/**\n * @param foo foo bar baz\n * grault grault <div> garply\n *\n * ```\n * - code\n * ```\n */';
+
+	expect(formatComment(input, { printWidth: 40 })).toBe(input);
+});
+
+test('aligns a list with a thematic break on the tag line', () => {
+	const input = '/**\n * @param foo ---\n *\n * - first\n * - second\n */';
+
+	expect(formatComment(input, { printWidth: 24 })).toBe(input);
+});
+
+test('keeps a separated list and the following paragraph at the gutter', () => {
+	const input =
+		'/**\n * @param foo foo bar baz\n * grault grault <div> garply\n *\n * - first\n * - second\n *\n * foo bar baz qux quux corge grault garply waldo\n */';
+	const options = { printWidth: 24 };
+	const output = formatComment(input, options);
+
+	expect(output).toBe(input);
 });
 
 test('opens single-line doc comments into several lines', () => {
@@ -118,9 +172,9 @@ test('separates the description and tags of different kinds', () => {
 	);
 });
 
-test('formats content after a tag on a line of its own as a block', () => {
+test('keeps the body of a standalone tag as written', () => {
 	expect(formatComment('/**\n * @remarks\n * foo\n * bar\n */')).toBe(
-		'/**\n * @remarks\n * foo bar\n */'
+		'/**\n * @remarks\n * foo\n * bar\n */'
 	);
 	expect(formatComment('/**\n * @internal\n */')).toBe(
 		'/**\n * @internal\n */'
@@ -133,22 +187,20 @@ test('ends tag text at an empty line or a list', () => {
 			'/**\n * @param foo bar\n *     baz\n *\n *     qux   quux\n * @param corge One of:\n *     - grault\n */'
 		)
 	).toBe(
-		'/**\n * @param foo bar baz\n *\n *     qux quux\n * @param corge One of:\n *     - grault\n */'
+		'/**\n * @param foo bar baz\n *\n *     qux   quux\n * @param corge One of:\n *     - grault\n */'
 	);
 });
 
-test('reflows later paragraphs of tag text at the hanging indent', () => {
+test('preserves later paragraphs of a tag description', () => {
 	expect(
 		formatComment(
 			'/**\n * @returns foo\n *\n * bar baz qux quux corge grault\n */',
 			{ printWidth: 24 }
 		)
-	).toBe(
-		'/**\n * @returns foo\n *\n *     bar baz qux quux\n *     corge grault\n */'
-	);
+	).toBe('/**\n * @returns foo\n *\n * bar baz qux quux corge grault\n */');
 	expect(
 		formatComment('/**\n * @returns foo\n *\n * bar\n *\n * baz\n */')
-	).toBe('/**\n * @returns foo\n *\n *     bar\n *\n *     baz\n */');
+	).toBe('/**\n * @returns foo\n *\n * bar\n *\n * baz\n */');
 });
 
 test('ends tag text at a code fence with a language', () => {
@@ -156,7 +208,7 @@ test('ends tag text at a code fence with a language', () => {
 		'/**\n * @returns foo\n * ```ts\n * const bar =   1;\n * ```\n */';
 
 	expect(formatComment(input)).toBe(
-		'/**\n * @returns foo\n *     ```ts\n *     const bar =   1;\n *     ```\n */'
+		'/**\n * @returns foo\n * ```ts\n * const bar =   1;\n * ```\n */'
 	);
 });
 
@@ -247,19 +299,19 @@ test('keeps relative indentation after the first paragraph of tag text', () => {
 	expect(formatComment(input)).toBe(input);
 	expect(
 		formatComment('/**\n * @returns foo\n *\n * - bar\n *   - baz\n */')
-	).toBe('/**\n * @returns foo\n *\n *     - bar\n *       - baz\n */');
+	).toBe('/**\n * @returns foo\n *\n * - bar\n *   - baz\n */');
 	expect(
 		formatComment(
 			'/**\n * @returns foo\n * ```ts\n * if (bar) {\n *   baz();\n * }\n * ```\n */'
 		)
 	).toBe(
-		'/**\n * @returns foo\n *     ```ts\n *     if (bar) {\n *       baz();\n *     }\n *     ```\n */'
+		'/**\n * @returns foo\n * ```ts\n * if (bar) {\n *   baz();\n * }\n * ```\n */'
 	);
 	expect(
 		formatComment(
 			'/**\n * @returns foo\n *\n *   bar = 1\n *   baz = 2\n */'
 		)
-	).toBe('/**\n * @returns foo\n *\n *       bar = 1\n *       baz = 2\n */');
+	).toBe('/**\n * @returns foo\n *\n *   bar = 1\n *   baz = 2\n */');
 	expect(
 		formatComment(
 			'/**\n * @returns foo\n *\n * - bar:\n *\n *     ```sh\n *     baz\n *     ```\n */'
@@ -307,7 +359,7 @@ test('keeps tabs after the gutter in content kept as written', () => {
 
 test('keeps words that would start a tag with the word before them', () => {
 	expect(formatComment('/** foo bar @baz */', { printWidth: 12 })).toBe(
-		'/**\n * foo bar @baz\n */'
+		'/**\n * foo\n * bar @baz\n */'
 	);
 });
 
@@ -417,7 +469,7 @@ test('reflows prose with an inactive Semgrep mention', () => {
 	const input = '/**\n * foo   bar baz qux `nosemgrep` quux\n */';
 
 	expect(formatComment(input, { printWidth: 20 })).toBe(
-		'/**\n * foo bar baz qux `nosemgrep`\n * quux\n */'
+		'/**\n * foo bar baz\n * qux `nosemgrep`\n * quux\n */'
 	);
 });
 
@@ -516,10 +568,10 @@ test('keeps list items and tag text from creating coverage range markers', () =>
 		'/**\n * - foo node:coverage ignore\n *   stop\n * - bar baz\n */'
 	);
 	expect(formatComment(inputWithTag)).toBe(
-		'/**\n * @returns foo c8\n * ignore start\n *\n *     bar baz\n */'
+		'/**\n * @returns foo c8\n * ignore start\n *\n * bar   baz\n */'
 	);
 	expect(formatComment(inputWithTagBlock)).toBe(
-		'/**\n * @remarks\n * foo c8\n * ignore start\n *\n * bar baz\n */'
+		'/**\n * @remarks\n * foo c8\n * ignore start\n *\n * bar   baz\n */'
 	);
 });
 
@@ -537,10 +589,10 @@ test.each(['# bar', '* * *', '--', '---', '==', '> bar', 'a | b'])(
 				`/**\n * @returns foo\n *\n *     bar   baz\n *     ${block}\n */`
 			)
 		).toBe(
-			`/**\n * @returns foo\n *\n *     bar baz\n *     ${block}\n */`
+			`/**\n * @returns foo\n *\n *     bar   baz\n *     ${block}\n */`
 		);
 		expect(formatComment(`/**\n * @returns foo\n * ${block}\n */`)).toBe(
-			`/**\n * @returns foo\n *     ${block}\n */`
+			`/**\n * @returns foo\n * ${block}\n */`
 		);
 	}
 );
@@ -575,9 +627,7 @@ test('keeps Markdown table rows on lines of their own', () => {
 		formatComment(
 			'/**\n * @returns foo   bar:\n * Baz\n * | ---\n * | Qux\n */'
 		)
-	).toBe(
-		'/**\n * @returns foo bar:\n *     Baz\n *     | ---\n *     | Qux\n */'
-	);
+	).toBe('/**\n * @returns foo bar:\n * Baz\n * | ---\n * | Qux\n */');
 
 	const tableUnderTag =
 		'/**\n * @returns foo bar baz qux\n * | ---\n * | quux\n */';
@@ -625,28 +675,16 @@ test('reflows comments around content kept as written', () => {
 	);
 });
 
-test('keeps words that would start a Markdown block with the word before them', () => {
-	const options = { printWidth: 11 };
-
-	expect(formatComment('/**\n * foo bar ## baz\n */', options)).toBe(
-		'/**\n * foo bar ##\n * baz\n */'
-	);
-	expect(formatComment('/**\n * foo bar *** baz\n */', options)).toBe(
-		'/**\n * foo bar ***\n * baz\n */'
-	);
-	expect(formatComment('/**\n * foo bar --- baz\n */', options)).toBe(
-		'/**\n * foo bar ---\n * baz\n */'
-	);
-	expect(formatComment('/**\n * foo bar == baz\n */', options)).toBe(
-		'/**\n * foo bar ==\n * baz\n */'
-	);
-	expect(formatComment('/**\n * foo bar > baz\n */', options)).toBe(
-		'/**\n * foo bar >\n * baz\n */'
-	);
-	expect(formatComment('/**\n * foo bar ___ baz\n */', options)).toBe(
-		'/**\n * foo bar ___\n * baz\n */'
-	);
-});
+test.each(['##', '***', '---', '==', '>', '___'])(
+	'keeps `%s` with the preceding word',
+	(marker) => {
+		expect(
+			formatComment(`/**\n * foo bar ${marker} baz\n */`, {
+				printWidth: 11,
+			})
+		).toBe(`/**\n * foo\n * bar ${marker}\n * baz\n */`);
+	}
+);
 
 test('keeps prose from wrapping into standalone thematic breaks', () => {
 	const options = { printWidth: 16 };
@@ -691,7 +729,7 @@ test('preserves thematic breaks and prose in tag descriptions', () => {
 		inputWithContinuation
 	);
 	expect(formatComment('/**\n * @returns _ _ _\n * foo   bar\n */')).toBe(
-		'/**\n * @returns _ _ _\n *     foo bar\n */'
+		'/**\n * @returns _ _ _\n * foo   bar\n */'
 	);
 });
 
