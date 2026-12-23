@@ -10884,32 +10884,42 @@ test.each([
 	);
 });
 
-test.each(['all', 'none'] as const)(
-	'matches Babel comment placement near methods and directives with `%s` wrapping',
-	async (tsCommentWrap) => {
-		const input = `class Foo {
-  foo( // Comment 1
-    bar
-  ) {}
-}
-
-const foo = {
-  set bar
-  // Comment 2
-  (value) {}
-};
-
-function bar() // Comment 3
-{
-  "use strict";
-  return 1;
-}
-
-function baz() // Comment 4
-{
-  "use strict";
-}
-`;
+test.each(
+	[
+		{
+			context: 'in a class method’s parameter list',
+			input: 'class Foo {\n  foo( // Comment\n    bar\n  ) {}\n}\n',
+		},
+		{
+			context: 'in an object method’s parameter list',
+			input: 'const foo = {\n  bar( // Comment\n    baz\n  ) {}\n};\n',
+		},
+		{
+			context: 'before a getter’s parameter list',
+			input: 'const foo = {\n  get bar\n  // Comment\n  () {}\n};\n',
+		},
+		{
+			context: 'before a setter’s parameter list',
+			input: 'const foo = {\n  set bar\n  // Comment\n  (value) {}\n};\n',
+		},
+		{
+			context:
+				'before a function body with a directive and a return statement',
+			input: 'function foo() // Comment\n{\n  "use strict";\n  return 1;\n}\n',
+		},
+		{
+			context: 'before a function body with only a directive',
+			input: 'function foo() // Comment\n{\n  "use strict";\n}\n',
+		},
+	].flatMap((example) =>
+		(['all', 'none'] as const).map((tsCommentWrap) => ({
+			...example,
+			tsCommentWrap,
+		}))
+	)
+)(
+	'matches Babel with `$tsCommentWrap` wrapping when a comment starts $context',
+	async ({ input, tsCommentWrap }) => {
 		const options = {
 			parser: 'oxc',
 			plugins: [pluginTypeScript],
