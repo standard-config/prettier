@@ -232,6 +232,8 @@ const BASE_CONFIG: StandardConfigDefaults = {
 					'skills',
 					'notGrouped',
 					'groupings',
+					'hidden',
+					'redirects',
 				],
 			},
 		},

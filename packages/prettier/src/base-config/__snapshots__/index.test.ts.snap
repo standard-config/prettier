@@ -344,6 +344,8 @@ exports[`is a valid Prettier config 2`] = `
           "skills",
           "notGrouped",
           "groupings",
+          "hidden",
+          "redirects",
         ],
       },
     },
