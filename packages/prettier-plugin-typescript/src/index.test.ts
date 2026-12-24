@@ -250,6 +250,10 @@ test('exposes correct public API', () => {
 	expect(pluginTypeScript.parsers).toHaveProperty('oxc-ts');
 	expect(pluginTypeScript.parsers).toHaveProperty('typescript');
 
+	expectTypeOf(pluginTypeScript.options.tsCommentWrap.choices)
+		.items.toHaveProperty('value')
+		.toEqualTypeOf<NonNullable<PluginOptions['tsCommentWrap']>>();
+
 	expectTypeOf<PluginOptions>().toEqualTypeOf<{
 		tsCommentWrap?: 'all' | 'full-line' | 'none' | undefined;
 	}>();
@@ -792,6 +796,11 @@ ${code}
 			input: 'const choice = isReady // prefer the cached result\n\t? /* node:coverage ignore next */\n\t\tfoo\n\t: bar;\n',
 		},
 		{
+			directive: '`cspell:disable-next-line` in an array',
+			input: 'const foo = [ /* cspell:disable-next-line */\n\t1,\n\t"misspeling", // Comment\n];\n',
+			output: 'const foo = [\n\t/* cspell:disable-next-line */ 1,\n\t"misspeling", // Comment\n];\n',
+		},
+		{
 			directive: 'a multi-line `cspell:disable-next-line`',
 			input: 'switch (\n\tfoo\n\t/*\n\t * explanation                  \n\t * cspell:disable-next-line */\n) {\n\tcase 1: // one\n\t\tbreak;\n}\n',
 			output: 'switch (foo) {\n\t/*\n\t * explanation\n\t * cspell:disable-next-line */\n\tcase 1: // one\n\t\tbreak;\n}\n',
@@ -829,7 +838,7 @@ ${code}
 			output: 'switch (foo) {\n\t/* cspell:disable-next-line */\n\tcase 1: // one\n\t\tbreak;\n}\n',
 		},
 	])(
-		'preserves the target of $directive',
+		'matches Prettier’s placement of $directive and nearby code',
 		async ({ input, output: expected = input }) => {
 			const options = {
 				parser,
@@ -1565,6 +1574,26 @@ bar(missing);
 		await expect(format(output, options)).resolves.toBe(output);
 	});
 
+	test('keeps trailing comments when converting directives with `full-line` wrapping', async () => {
+		const input =
+			'// eslint-disable-next-line no-undef\nfoo();\n\nbar(); // Comment\n';
+		const options: Options = {
+			parser,
+			plugins: [pluginTypeScript],
+			tsCommentWrap: 'full-line',
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			'/* eslint-disable-next-line no-undef */\nfoo();\n\nbar(); // Comment\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
 	test('keeps comments right below a directive in place', async () => {
 		const options = {
 			parser,
@@ -1748,6 +1777,20 @@ bar(missing);
 					output: 'class Foo {\n  foo: // bar\n  // baz qux quux\n  T;\n}\n',
 					printWidth: 14,
 					title: 'keeps wrapped prose below a trailing comment on a class field',
+				},
+				{
+					input: '// Comment before the istanbul ignore next hint\nfoo();\n',
+					output: '// Comment before\n// the istanbul ignore\n// next hint\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 24,
+					title: 'wraps prose without creating an `istanbul` coverage hint',
+				},
+				{
+					input: '// Comment before the v8 ignore next hint\nfoo();\n',
+					output: '// Comment before\n// the v8 ignore next\n// hint\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 22,
+					title: 'wraps prose without creating a `v8` coverage hint',
 				},
 				{
 					input: '/// <reference types="vite/client" />\n// foo bar baz qux quux corge\n',
@@ -2109,6 +2152,57 @@ plugh(); // xyzzy thud
 			);
 		});
 	}
+
+	test.each(['all', 'full-line'] as const)(
+		'protects directive targets after touching comments with `tsCommentWrap: %s`',
+		async (tsCommentWrap) => {
+			const protectedCode = `/*
+ * foo
+ *//* eslint-disable-next-line no-console
+ */
+console.log(1); // bar
+
+/*
+ * baz
+ *//* c8 ignore next
+ */
+// foo bar baz qux quux corge grault garply waldo fred
+// eslint-disable-next-line no-console
+console.log(2);
+`;
+			const input = `${protectedCode}
+// independent prose must also wrap at the chosen width
+foo();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+				tsCommentWrap,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+
+			const output = await format(input, options);
+
+			expect(output).toBe(`${protectedCode}
+// independent prose must also
+// wrap at the chosen width
+foo();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		}
+	);
 
 	test('keeps empty lines and trailing comments under next-line directives', async () => {
 		const input = `/* cspell:disable-next-line */
@@ -4007,14 +4101,32 @@ const garply = 7;
 					subject: 'an Oxlint next-line directive',
 				},
 				{
+					input: 'export const foo = bar(/*\u0085eslint-disable no-warning-comments */); // TODO: fix\n',
+					printWidth: 120,
+					space: '`U+0085`',
+					subject: 'an `eslint-disable` boundary',
+				},
+				{
+					input: 'export const foo = bar(/*\u0085oxlint-disable no-warning-comments */); // TODO: fix\n',
+					printWidth: 120,
+					space: '`U+0085`',
+					subject: 'an `oxlint-disable` boundary',
+				},
+				{
+					input: '/* oxlint-disable no-warning-comments */\nexport const foo = bar(/*\u0085oxlint-enable no-warning-comments */); // TODO: fix\n',
+					printWidth: 120,
+					space: '`U+0085`',
+					subject: 'an `oxlint-enable` boundary',
+				},
+				{
 					input: '/*\u0085oxlint-disable-next-line no-debugger */\ndebugger; // foo\n',
-					space: 'a next line character',
+					space: '`U+0085`',
 					subject: 'an Oxlint block directive',
 				},
 				{
 					input: '/*\u0085oxlint-disable no-debugger -- foo bar\n * baz qux quux corge grault\n */\ndebugger;\n',
 					printWidth: 40,
-					space: 'a next line character',
+					space: '`U+0085`',
 					subject: 'a multi-line Oxlint block directive',
 				},
 				{
@@ -4027,7 +4139,7 @@ const garply = 7;
 				{
 					input: 'debugger; //\u0085eslint-disable-line no-debugger\n',
 					output: 'debugger; //\u0085eslint-disable-line no-debugger\n',
-					space: 'a next line character',
+					space: '`U+0085`',
 					subject: 'a trailing `eslint-disable-line` comment',
 				},
 				{
@@ -6201,8 +6313,6 @@ qux();
 					],
 					output: 'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n  case 1: // baz\n    qux();\n}\n',
 					subject: 'a label after a fall-through comment',
-					unwrapped:
-						'switch (foo) {\n  case 0:\n    bar();\n  // falls through\n  case 1: // baz\n    qux();\n}\n',
 				},
 				{
 					input: [
@@ -6211,8 +6321,6 @@ qux();
 					],
 					output: 'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
 					subject: 'a block’s `}` after `falls through`',
-					unwrapped:
-						'switch (foo) {\n  case 0: {\n    bar();\n    // falls through\n  } // baz\n  default:\n    qux();\n}\n',
 				},
 			].flatMap((example) =>
 				[
@@ -6232,7 +6340,7 @@ qux();
 			)
 		)(
 			'keeps trailing comments when $space precedes $subject',
-			async ({ input, output: expectedOutput, unwrapped }) => {
+			async ({ input, output: expectedOutput }) => {
 				const options = { parser, plugins: [pluginTypeScript] };
 				const referenceOptions = {
 					...options,
@@ -6243,13 +6351,13 @@ qux();
 
 				await expect(
 					format(input, { ...options, tsCommentWrap: 'none' })
-				).resolves.toBe(unwrapped);
+				).resolves.toBe(expectedOutput);
 				await expect(
 					format(input, {
 						...referenceOptions,
 						tsCommentWrap: 'none',
 					})
-				).resolves.toBe(unwrapped);
+				).resolves.toBe(expectedOutput);
 				expect(output).toBe(expectedOutput);
 				await expect(format(output, options)).resolves.toBe(output);
 				await expect(format(input, referenceOptions)).resolves.toBe(
@@ -6840,6 +6948,62 @@ bar(  );
 		await expect(format(wideOutput, options)).resolves.toBe(wideOutput);
 		await expect(format(narrowOutput, options)).resolves.toBe(wideOutput);
 	});
+
+	test('inserts one separator before a region directive after an open list fence', async () => {
+		const input =
+			'// Run foo with the arguments from bar.\n// - ```\n// #region Setup\nfoo();\n// #endregion\n';
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 24 };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			'// Run foo with the\n// arguments from bar.\n// - ```\n//\n// #region Setup\nfoo();\n// #endregion\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test.each([
+		{
+			context: 'after a list item containing an HTML block',
+			input: '// - <pre>\n//   foo  bar\n// This paragraph should wrap after the list.\nfoo();\n',
+			output: '// - <pre>\n//   foo  bar\n// This paragraph should\n// wrap after the list.\nfoo();\n',
+			printWidth: 24,
+		},
+		{
+			context: 'with an unmatched backtick after a quoted code fence',
+			input: '/**\n * > ```\n * This paragraph has an unmatched ` at the end.\n * > foo ` bar\n */\n',
+			output: '/**\n * > ```\n * This paragraph has\n * an unmatched ` at\n * the end.\n * > foo ` bar\n */\n',
+			printWidth: 23,
+		},
+		{
+			context: 'with a numbered continuation after a quoted code fence',
+			input: '/**\n * > ```\n * Foo bar baz qux\n * 2. quux corge grault garply waldo\n */\nfoo();\n',
+			output: '/**\n * > ```\n * Foo bar baz qux 2.\n * quux corge grault\n * garply waldo\n */\nfoo();\n',
+			printWidth: 24,
+		},
+		{
+			context: 'after a heading with an unmatched backtick',
+			input: '/**\n * Intro.\n * ## Foo` bar\n * A `code span` and some more words here\n * foo ` | bar\n */\nfoo();\n',
+			output: '/**\n * Intro.\n * ## Foo` bar\n * A `code span` and\n * some more words here\n * foo ` | bar\n */\nfoo();\n',
+			printWidth: 23,
+		},
+	])(
+		'wraps prose $context',
+		async ({ input, output: expectedOutput, printWidth }) => {
+			const options = { parser, plugins: [pluginTypeScript], printWidth };
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
 
 	test('keeps a code fence in a parent list item after a nested JSDoc list', async () => {
 		const input =
@@ -10390,7 +10554,7 @@ test.each([
 			rangeStart,
 			rangeEnd: rangeStart + 1,
 		};
-		const expected = await format(input, {
+		const expectedOutput = await format(input, {
 			...options,
 			parser: BUILT_IN_PARSER_NAMES[parser],
 		});
@@ -10401,7 +10565,7 @@ test.each([
 			plugins: [pluginTypeScript],
 		});
 
-		expect(output).toBe(expected);
+		expect(output).toBe(expectedOutput);
 		expect(output).toBe(input.replace(/ {2,}/, ' '));
 	}
 );
@@ -10943,26 +11107,21 @@ test.each(
 			context: 'an object property',
 			input: 'const foo = { bar :\n// Comment\n(baz?.qux) , quux : 3 };',
 			output: 'const foo = {\n  bar:\n    // Comment\n    baz?.qux,\n  quux: 3,\n};\n',
-			wrapped:
-				'const foo = {\n  bar:\n    // Comment\n    baz?.qux,\n  quux: 3,\n};\n',
 		},
 		{
 			context: 'unary negation',
 			input: 'const foo = !/* Comment */ bar?.baz;\n',
 			output: 'const foo = !(/* Comment */ bar?.baz);\n',
-			wrapped: 'const foo = !(/* Comment */ bar?.baz);\n',
 		},
 		{
 			context: 'a for-in loop',
 			input: 'for (const foo in // Comment\nbar?.baz) {}\n',
 			output: 'for (const foo in // Comment\nbar?.baz) {\n}\n',
-			wrapped: 'for (const foo in // Comment\nbar?.baz) {\n}\n',
 		},
 		{
 			context: 'a constructor call',
 			input: 'const foo = new /* Comment */ (bar?.baz)(qux);\n',
 			output: 'const foo = new /* Comment */ (bar?.baz)(qux);\n',
-			wrapped: 'const foo = new /* Comment */ (bar?.baz)(qux);\n',
 		},
 		{
 			context: 'optional calls and grouping',
@@ -10972,53 +11131,42 @@ test.each(
 			output:
 				'const foo = baz.qux?.(/* Comment */ quux?.[0]).corge;\n' +
 				'const bar = (baz?.qux)(quux).corge?.grault;\n',
-			wrapped:
-				'const foo = baz.qux?.(/* Comment */ quux?.[0]).corge;\n' +
-				'const bar = (baz?.qux)(quux).corge?.grault;\n',
 		},
 		{
 			context: 'logical OR',
 			input: 'const foo = baz?.qux // Comment\n|| bar;\n',
 			output: 'const foo =\n  baz?.qux || // Comment\n  bar;\n',
-			wrapped: 'const foo =\n  baz?.qux || // Comment\n  bar;\n',
 		},
 		{
 			context: 'nullish coalescing',
 			input: 'const foo = baz?.qux // Comment\n?? bar;\n',
 			output: 'const foo =\n  baz?.qux ?? // Comment\n  bar;\n',
-			wrapped: 'const foo =\n  baz?.qux ?? // Comment\n  bar;\n',
 		},
 		{
 			context: 'addition',
 			input: 'const foo = baz?.qux.quux(corge)?.[grault] // Comment\n+ bar;\n',
 			output: 'const foo =\n  baz?.qux.quux(corge)?.[grault] + // Comment\n  bar;\n',
-			wrapped:
-				'const foo =\n  baz?.qux.quux(corge)?.[grault] + // Comment\n  bar;\n',
 		},
 		{
 			context: 'a doubly grouped chain',
 			input: 'const foo = ((baz?.qux)) // Comment\n|| bar;\n',
 			output: 'const foo =\n  baz?.qux || // Comment\n  bar;\n',
-			wrapped: 'const foo =\n  baz?.qux || // Comment\n  bar;\n',
 		},
 		{
 			context: 'a comment inside a group',
 			input: 'const foo = (baz?.qux // Comment\n) || bar;\n',
 			output: 'const foo =\n  baz?.qux || // Comment\n  bar;\n',
-			wrapped: 'const foo =\n  baz?.qux || // Comment\n  bar;\n',
 		},
 		{
 			context: 'a namespace export',
 			input: 'export /* Comment */ * as foo from "bar";\n',
 			output: 'export /* Comment */ * as foo from "bar";\n',
-			wrapped: 'export /* Comment */ * as foo from "bar";\n',
 		},
-	].flatMap(
-		({ context, input, output, wrapped }) =>
-			[
-				{ context, input, output: wrapped, tsCommentWrap: 'all' },
-				{ context, input, output, tsCommentWrap: 'none' },
-			] as const
+	].flatMap((example) =>
+		(['all', 'none'] as const).map((tsCommentWrap) => ({
+			...example,
+			tsCommentWrap,
+		}))
 	)
 )(
 	'matches paired parsers’ comment placement around $context with `$tsCommentWrap`',
@@ -11052,7 +11200,7 @@ test.each(
 	}
 );
 
-test('stabilizes two passes after the one that merges a pragma into a docblock', async () => {
+test('keeps a trailing comment beside the second docblock after merging a pragma', async () => {
 	const input = `/**
  * Existing docblock.
  */
@@ -11075,9 +11223,7 @@ const foo = 2;
 const foo = 2;
 `;
 
-	const firstPass = await format(input, options);
-	const secondPass = await format(firstPass, options);
-	const thirdPass = await format(secondPass, options);
+	const output = await format(input, options);
 
 	await expect(
 		format(input, { ...options, tsCommentWrap: 'none' })
@@ -11085,12 +11231,8 @@ const foo = 2;
 	await expect(
 		format(merged, { ...options, tsCommentWrap: 'none' })
 	).resolves.toBe(merged);
-	expect(firstPass).toBe(merged);
-	expect(secondPass).toBe(merged);
-	expect(thirdPass).toBe(merged);
-	await expect(format(thirdPass, options)).resolves.toBe(thirdPass);
-	await expect(format(input, referenceOptions)).resolves.toBe(firstPass);
-	await expect(format(firstPass, referenceOptions)).resolves.toBe(secondPass);
-	await expect(format(secondPass, referenceOptions)).resolves.toBe(thirdPass);
-	await expect(format(thirdPass, referenceOptions)).resolves.toBe(thirdPass);
+	expect(output).toBe(merged);
+	await expect(format(output, options)).resolves.toBe(output);
+	await expect(format(input, referenceOptions)).resolves.toBe(output);
+	await expect(format(output, referenceOptions)).resolves.toBe(output);
 });

@@ -27,7 +27,7 @@ import hasTrailingDirectiveMarker from '../has-trailing-directive-marker/index.t
 // prose keep their exact spellings. The guard matches `bats` in any case
 // because it can start a file or test tag directive.
 const UNSAFE_LINE_START_PATTERN =
-	/^(?:#|\$-[a-z]|-\*-|(?:BSUB|MSUB|PBS|PJM|SBATCH)["']?-|(?:cspell|spell-?checker):|dotenv-linter:|pragma:|SPDX-|(?:\$|bats|BSUB|c8|endregion|istanbul|MSUB|PBS|PJM|prettier-ignore|SBATCH|v8)$|(?-i:OAR["']?-|(?:flux|FLUX):|shellcheck|vi:|vim:|(?:OAR|region)$))/i;
+	/^(?:#|\$-[a-z]|-\*-|(?:BSUB|MSUB|PBS|PJM|SBATCH)["']?-|(?:cspell|spell-?checker):|dotenv-linter:|pragma:|SPDX-|(?:\$|bats|BSUB|c8|endregion|istanbul|MSUB|PBS|PJM|SBATCH|v8)$|(?-i:OAR["']?-|(?:flux|FLUX):|shellcheck|vi:|vim:|(?:OAR|region)$))/i;
 
 /**
  * Returns the syntax of shell comments, where pragmas count as directives only

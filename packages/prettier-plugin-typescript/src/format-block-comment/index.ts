@@ -27,6 +27,7 @@ import {
 import {
 	COVERAGE_RANGE_PATTERN,
 	LEGAL_TAG_PATTERN,
+	TOUCHING_BLOCK_COMMENT_BOUNDARY,
 } from '../constants/index.ts';
 import {
 	hasClosingLineSuppression,
@@ -218,7 +219,7 @@ function joinProseComments(
 	const contents: string[] = [];
 	const isDocComment = DOC_COMMENT_PATTERN.test(comment);
 
-	for (const part of comment.split(/(?<=\*\/)(?=\/\*)/)) {
+	for (const part of comment.split(TOUCHING_BLOCK_COMMENT_BOUNDARY)) {
 		if (DOC_COMMENT_PATTERN.test(part) !== isDocComment) {
 			return undefined;
 		}
@@ -723,6 +724,12 @@ function formatSection(
 	}
 
 	const [prefix, text] = splitTagText(tag, tagText);
+
+	// A type or name alone doesn’t start the description.
+	if (!text && rest.length > 0) {
+		return toCommentLines([tagLine, ...rest]);
+	}
+
 	const indent = ' '.repeat(Math.min(options.tabWidth, 4));
 	const markdownContents = [
 		text,

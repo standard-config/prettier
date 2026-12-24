@@ -204,7 +204,11 @@ export default function inspectComments(
 
 		// Moving a comment above a lint range boundary can change which rules
 		// apply to the comment itself.
-		if (/^\/\*\s*(?:eslint|oxlint)-(?:disable|enable)\b/i.test(comment)) {
+		if (
+			/^\/\*(?:\s*|\p{White_Space}*)(?:eslint|oxlint)-(?:disable|enable)\b/iu.test(
+				comment
+			)
+		) {
 			lintEnd = lineEnd(text, end);
 		}
 

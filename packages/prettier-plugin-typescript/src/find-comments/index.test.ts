@@ -48,6 +48,31 @@ test('finds block comments on lines of their own', async () => {
 	]);
 });
 
+test.each(['eslint', 'oxlint'])(
+	'tracks the target of `%s-disable-line` after `U+0085`',
+	async (tool) => {
+		const text = `console.log(1); //\u0085${tool}-disable-line no-console\n`;
+		const { directiveTargets } = await findComments(
+			text,
+			'babel',
+			await getParserOptions(text)
+		);
+
+		expect(directiveTargets).toStrictEqual(['console.log(1);\n']);
+	}
+);
+
+test('tracks the target after a group of touching block comments', async () => {
+	const text = '/*\n * foo\n *//*\n * @ts-expect-error */\nconst bar = 1;\n';
+	const { directiveTargets } = await findComments(
+		text,
+		'babel',
+		await getParserOptions(text)
+	);
+
+	expect(directiveTargets).toStrictEqual(['const bar = 1;']);
+});
+
 test('finds no code after a TypeScript suppression followed by a final comment', async () => {
 	const text = '// @ts-ignore\n// foo';
 	const { directiveTargets } = await findComments(

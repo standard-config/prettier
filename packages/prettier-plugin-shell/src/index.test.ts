@@ -241,6 +241,36 @@ test.each(['all', 'full-line'] as const)(
 	}
 );
 
+test.each([
+	{
+		context: 'an open code fence',
+		input: '# Run foo with the arguments from bar.\n# - ```sh\n# shellcheck disable=SC2086\nfoo $bar\n',
+		output: '# Run foo with the\n# arguments from bar.\n# - ```sh\n#\n# shellcheck disable=SC2086\nfoo $bar\n',
+	},
+	{
+		context: 'an open HTML block',
+		input: '# - <div>\n# shellcheck disable=SC2086\nfoo $bar\n',
+		output: '# - <div>\n#\n# shellcheck disable=SC2086\nfoo $bar\n',
+	},
+])(
+	'inserts one separator before a directive after $context',
+	async ({ input, output: expectedOutput }) => {
+		const options = {
+			parser: 'sh',
+			plugins: [pluginShell],
+			printWidth: 24,
+		};
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
 test('keeps directives that cover the next line next to their code', async () => {
 	const options = {
 		parser: 'sh',
@@ -511,21 +541,34 @@ foo
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('doesn’t start wrapped lines with directives that cover the next line', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
+test.each([
+	{
+		input: '# foo bar baz qux quux corge grault pragma: allowlist nextline secret\nfoo=bar\n',
+		output: '# foo bar baz qux quux corge grault pragma:\n# allowlist nextline secret\nfoo=bar\n',
 		printWidth: 40,
-	};
+		title: 'doesn’t start wrapped lines with directives that cover the next line',
+	},
+	{
+		input: '# Comment before the istanbul ignore next hint\necho foo\n',
+		output: '# Comment before the istanbul\n# ignore next hint\necho foo\n',
+		printWidth: 23,
+		title: 'wraps prose without creating an `istanbul` coverage hint',
+	},
+	{
+		input: '# Comment before the v8 ignore next hint\necho foo\n',
+		output: '# Comment before the v8\n# ignore next hint\necho foo\n',
+		printWidth: 21,
+		title: 'wraps prose without creating a `v8` coverage hint',
+	},
+])('$title', async ({ input, output: expectedOutput, printWidth }) => {
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth };
 
-	const output = await format(
-		'# foo bar baz qux quux corge grault pragma: allowlist nextline secret\nfoo=bar\n',
-		options
-	);
+	const output = await format(input, options);
 
-	expect(output).toBe(
-		'# foo bar baz qux quux corge grault pragma:\n# allowlist nextline secret\nfoo=bar\n'
-	);
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(expectedOutput);
 	await expect(format(output, options)).resolves.toBe(output);
 });
 

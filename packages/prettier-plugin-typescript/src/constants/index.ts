@@ -25,6 +25,8 @@ export const LEGAL_TAG_PATTERN = /@(?:license|preserve)\b/i;
 export const LINE_DIRECTIVE_PATTERN =
 	/^(?:#?(?:end)?region\b|[#@]\s*(?:debugId|source(?:Mapping)?URL)[ \t]*=)/;
 
+export const TOUCHING_BLOCK_COMMENT_BOUNDARY = /(?<=\*\/)(?=\/\*)/;
+
 // TypeScript reads these case-insensitive directives only in `//` comments.
 export const TYPESCRIPT_DIRECTIVE_PATTERN =
 	/^(?:<(?:amd-dependency|amd-module|reference)\b|@ts-(?:check|nocheck)\b)/i;

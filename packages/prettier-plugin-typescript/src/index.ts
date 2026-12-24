@@ -1,4 +1,4 @@
-import type { Plugin, SupportLanguage } from 'prettier';
+import type { ChoiceSupportOption, Plugin, SupportLanguage } from 'prettier';
 import type { ParserName, PluginOptions } from './types/index.d.ts';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginEstree from 'prettier/plugins/estree';
@@ -46,7 +46,9 @@ export const options = {
 				value: 'none',
 			},
 		],
-	},
+	} satisfies ChoiceSupportOption<
+		NonNullable<PluginOptions['tsCommentWrap']>
+	>,
 } satisfies NonNullable<Plugin['options']>;
 
 export const parsers = {

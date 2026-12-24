@@ -16,6 +16,7 @@ import {
 	FALL_THROUGH_PATTERN,
 	LEGAL_TAG_PATTERN,
 	LINE_DIRECTIVE_PATTERN,
+	TOUCHING_BLOCK_COMMENT_BOUNDARY,
 	TYPESCRIPT_DIRECTIVE_PATTERN,
 	TYPESCRIPT_SUPPRESSION_PATTERN,
 	UNFINISHED_SETTING_PATTERN,
@@ -40,7 +41,7 @@ const ECMASCRIPT_WHITESPACE_DIRECTIVE_PATTERN =
 	/^(?:@ts-|<(?:amd-dependency|amd-module|reference)\b|#(?:end)?region\b|(?:c8|istanbul|v8)\b|eslint|exported\b|globals?\b|node:coverage\b|prettier-ignore)/i;
 
 const ESLINT_DIRECTIVE_PATTERN =
-	/^(?:eslint(?:-env|-enable|-disable(?:(?:-next)?-line)?)?|exported|globals?)(?:\s|$)/u;
+	/^(?:eslint(?:-disable(?:(?:-next)?-line)?|-enable|-env)?|exported|globals?)(?:\s|$)/u;
 
 // Flow accepts spaces, tabs, and line breaks around a pragma, as well as
 // slashes, backslashes, and asterisks.
@@ -65,7 +66,8 @@ const OXLINT_DIRECTIVE_PATTERN = /^(?:eslint|oxlint)-(?:disable|enable)/i;
 
 const PRETTIER_IGNORE_PATTERN = /^prettier-ignore$/i;
 
-const SAME_LINE_LINT_PATTERN = /^\s*(?:eslint|oxlint)-disable-line\b/i;
+const SAME_LINE_LINT_PATTERN =
+	/^(?:\s*|\p{White_Space}*)(?:eslint|oxlint)-disable-line\b/iu;
 
 const TYPESCRIPT_LINE_SUPPRESSION_PATTERN =
 	/^\/\/\/?\s*@ts-(?:expect-error|ignore)/i;
@@ -328,6 +330,13 @@ function getLastCommentLine(comment: string): string {
  * Checks for a directive that applies to the next line.
  */
 export function isNextLineDirective(comment: string): boolean {
+	// Prettier can group touching block comments under one source range.
+	if (comment.startsWith('/*') && comment.includes('*//*', 2)) {
+		return comment
+			.split(TOUCHING_BLOCK_COMMENT_BOUNDARY)
+			.some(isNextLineDirective);
+	}
+
 	const commentText = getCommentText(comment);
 	const isBlock = comment.startsWith('/*');
 	const body = comment.slice(2, isBlock ? -2 : undefined);

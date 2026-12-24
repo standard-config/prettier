@@ -136,6 +136,8 @@ export default async function findComments(
 		return found;
 	}
 
+	// A single position mark can cover several touching block comments.
+	const blockEnd = /\*\/(?!\/\*)/g;
 	const comments = new Map<number, FoundComment>();
 	const { directiveTargets } = found;
 	let previousStart = -1;
@@ -166,8 +168,9 @@ export default async function findComments(
 		const commentText = text.slice(comment.start, comment.end).trimEnd();
 		// Prettier can also reindent or trim lines inside a block comment.
 		const printedStart = match.index + match[0].length;
+		blockEnd.lastIndex = printedStart + 2;
 		const printedEnd = commentText.startsWith('/*')
-			? markedCode.indexOf('*/', printedStart + 2) + 2
+			? blockEnd.exec(markedCode)!.index + 2
 			: printedStart + commentText.length;
 
 		previousEnd = printedEnd;

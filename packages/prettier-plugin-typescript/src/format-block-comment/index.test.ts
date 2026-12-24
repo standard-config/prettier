@@ -30,6 +30,17 @@ test('reflows doc comment descriptions', () => {
 	);
 });
 
+test('keeps descriptions that start below a tag on their own lines', () => {
+	const inputWithCode =
+		'/**\n * @param {string} foo\n *         deeply indented code block\n */';
+	const inputWithProse =
+		'/**\n * @returns {string}\n *   A description that starts below the tag.\n */';
+	const options = { printWidth: 24 };
+
+	expect(formatComment(inputWithCode, options)).toBe(inputWithCode);
+	expect(formatComment(inputWithProse, options)).toBe(inputWithProse);
+});
+
 test('keeps a list aligned with a tag description that cannot wrap', () => {
 	const input =
 		'/**\n * @param foo foo bar baz\n * grault grault <div> garply\n * - first\n * - second\n */';
@@ -733,7 +744,14 @@ test('preserves thematic breaks and prose in tag descriptions', () => {
 	);
 });
 
+test('preserves the `c8 ignore if` coverage hint', () => {
+	expect(formatComment('/** c8 ignore if */')).toBeUndefined();
+});
+
 test('keeps doc comments with a pragma on any line as written', () => {
+	expect(
+		formatComment('/**\n * foo   bar\n * @jsxFrag Fragment\n */')
+	).toBeUndefined();
 	expect(formatComment('/** @format */')).toBeUndefined();
 	expect(
 		formatComment('/*\n * foo   bar\n * @jsxImportSource preact\n */')

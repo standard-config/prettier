@@ -283,6 +283,24 @@ test('reflows prose that starts with `eslint`', async () => {
 	).resolves.toBe('// foo eslint bar\nbaz();\n');
 });
 
+test.each(['@ts-check', '@ts-nocheck'])(
+	'avoids creating `%s` at a line break',
+	async (directive) => {
+		const input = `// This module predates the strict settings ${directive} was removed from.\n`;
+
+		const options = { printWidth: 45 };
+		const output = await wrap(input, options);
+
+		await expect(
+			wrap(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			`// This module predates the strict\n// settings ${directive} was removed from.\n`
+		);
+		await expect(wrap(output, options)).resolves.toBe(output);
+	}
+);
+
 test('keeps lines from joining into a directive', async () => {
 	const input = '// c8\n// ignore next\nfoo();\n';
 
@@ -353,6 +371,28 @@ test('keeps the line below a directive that covers it as written', async () => {
 	).resolves.toBe(inputBelowIgnoreMarker);
 	await expect(wrap(inputBelowIgnoreMarker)).resolves.toBe(
 		inputBelowIgnoreMarker
+	);
+});
+
+test('converts a JSX runtime directive to a block comment', async () => {
+	const input = '// @jsxRuntime automatic\nfoo();\n';
+	const output = await wrap(input);
+
+	await expect(wrap(input, { tsCommentWrap: 'none' })).resolves.toBe(input);
+	expect(output).toBe('/* @jsxRuntime automatic */\nfoo();\n');
+	await expect(wrap(output)).resolves.toBe(output);
+});
+
+test('keeps directives with a suppression or modeline as line comments', async () => {
+	const inputWithSuppression = '// @ts-ignore -- nosemgrep\nfoo();\n';
+	const inputWithModeline = '// @ts-ignore -- vim: set ts=4:\nfoo();\n';
+	const options = { printWidth: 80 };
+
+	await expect(wrap(inputWithSuppression, options)).resolves.toBe(
+		inputWithSuppression
+	);
+	await expect(wrap(inputWithModeline, options)).resolves.toBe(
+		inputWithModeline
 	);
 });
 

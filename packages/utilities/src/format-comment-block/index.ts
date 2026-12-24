@@ -431,9 +431,14 @@ function parseNodes(
 		const text = rest.slice(indentation.length);
 		const linePrefix = marker + indentation;
 
-		// These blocks keep their content as written, including empty lines.
+		// Keep literal lines as written. An empty one already separates the
+		// block from a following directive.
 		if (isLiteral(index)) {
-			nodes.push({ isDirective: false, line, type: 'verbatim' });
+			nodes.push(
+				text === ''
+					? { line, type: 'kept' }
+					: { isDirective: false, line, type: 'verbatim' }
+			);
 			openNode = undefined;
 			continue;
 		}
