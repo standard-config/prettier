@@ -194,6 +194,10 @@ test('exposes correct public API', () => {
 	expect(pluginShell).toHaveProperty('printers');
 	expect(pluginShell.printers).toHaveProperty('sh');
 
+	expectTypeOf(pluginShell.options.shCommentWrap.choices)
+		.items.toHaveProperty('value')
+		.toEqualTypeOf<NonNullable<PluginOptions['shCommentWrap']>>();
+
 	expectTypeOf<PluginOptions>().toEqualTypeOf<{
 		shCommentWrap?: 'all' | 'full-line' | 'none' | undefined;
 		shTabWidth?: number | undefined;
@@ -1397,6 +1401,27 @@ describe.each([
 	['Markdown', 'markdown'],
 	['MDX', 'mdx'],
 ])('%s', (_, parser) => {
+	test.each([
+		{
+			container: 'a list',
+			input: '- foo\n\n  ```sh\n  echo    foo\n\n  cat << EOF\n  foo  \n    \n\n  bar\n  EOF\n  ```\n',
+		},
+		{
+			container: 'a block quote',
+			input: '> ```sh\n> echo    foo\n>\n> echo bar\n> ```\n',
+		},
+	])(
+		'keeps blank lines empty in a shell fence inside $container',
+		async ({ input }) => {
+			const options = { parser, plugins: [pluginShell] };
+
+			const output = await format(input, options);
+
+			expect(output).toBe(input.replace('echo    foo', 'echo foo'));
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
 	test('preserves repeated hash comments in shell fences', async () => {
 		const input = `\`\`\`sh
 ## Usage: foo [options]

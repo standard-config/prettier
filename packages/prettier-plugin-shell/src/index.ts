@@ -1,4 +1,6 @@
 import type {
+	ChoiceSupportOption,
+	Doc,
 	Parser,
 	ParserOptions,
 	Plugin,
@@ -10,6 +12,7 @@ import type { PluginOptions, ShellOptions } from './types/index.d.ts';
 import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { basename, dirname } from 'node:path';
+import { builders } from 'prettier/doc';
 import { createSourceIndex, ParseError, processor, walk } from 'sh-syntax';
 import {
 	LEADING_TRIVIA_LINE_PATTERN,
@@ -67,7 +70,7 @@ function getVariant(text: string, options: ParserOptions): number {
  */
 async function printShell(
 	...[, options]: Parameters<Printer<File>['print']>
-): Promise<string> {
+): Promise<Doc> {
 	const shOptions: ShellOptions = {
 		...getShOptions(options),
 		variant: getVariant(options.originalText, options),
@@ -86,19 +89,20 @@ async function printShell(
 		return preservePrefixedComments(text, printed, shOptions);
 	};
 
-	const separated = separateShebang(await printText(options.originalText));
 	const { shCommentWrap } = options as PluginOptions;
+	let text = separateShebang(await printText(options.originalText));
 
-	if (shCommentWrap === 'none') {
-		return separated;
+	if (shCommentWrap === 'all') {
+		text = await moveTrailingComments(text, shOptions, printText);
 	}
 
-	const text =
-		shCommentWrap === 'all'
-			? await moveTrailingComments(separated, shOptions, printText)
-			: separated;
+	if (shCommentWrap !== 'none') {
+		text = await wrapComments(text, shOptions);
+	}
 
-	return wrapComments(text, shOptions);
+	// Let Markdown strip indentation on blank lines. Raw line breaks preserve
+	// significant trailing spaces on other lines.
+	return builders.join(builders.hardline, text.split(/(?<=\n)\n/v));
 }
 
 // Shell file names, extensions, and interpreters are curated for `sh-syntax`.
@@ -201,7 +205,9 @@ export const options = {
 				value: 'none',
 			},
 		],
-	},
+	} satisfies ChoiceSupportOption<
+		NonNullable<PluginOptions['shCommentWrap']>
+	>,
 	shTabWidth: {
 		category: 'Shell',
 		description: 'Number of spaces per indentation level.',
