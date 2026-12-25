@@ -17,10 +17,6 @@ export async function formatEach(
 	return Object.fromEntries(entries) as Record<string, string>;
 }
 
-export function getErrorStart(error: unknown): unknown {
-	return (error as SyntaxError & { loc: { start: unknown } }).loc.start;
-}
-
 export async function getParserOptions(
 	text: string,
 	options: Options = {}

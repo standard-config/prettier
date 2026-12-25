@@ -36,10 +36,7 @@ async function createDelegationFixture() {
 		parser: 'babel',
 		plugins,
 	} as unknown as ParserOptions;
-	const resolvePriorParser = createPriorParserResolver(
-		'babel',
-		currentParser
-	);
+	const resolvePriorParser = createPriorParserResolver(currentParser);
 	const resolvedPriorParser = await resolvePriorParser(options);
 
 	assert.isDefined(resolvedPriorParser);
@@ -56,11 +53,11 @@ async function createDelegationFixture() {
 
 test('returns `undefined` without a prior parser', async () => {
 	const resolvePriorParser = createPriorParserResolver(
-		'babel',
 		pluginTypeScript.parsers.babel
 	);
 
 	const options = {
+		parser: 'babel',
 		plugins: [
 			null,
 			'missing-plugin',
@@ -123,10 +120,7 @@ test('doesn’t resolve canonical parsers for aliased exports', async () => {
 		parsers: { 'typescript-alias': currentParser },
 	};
 
-	const resolvePriorParser = createPriorParserResolver(
-		'typescript',
-		currentParser
-	);
+	const resolvePriorParser = createPriorParserResolver(currentParser);
 
 	const options = {
 		parser: 'typescript-alias',
@@ -530,13 +524,13 @@ test('shares the nearest lazy parser across both hooks', async () => {
 		tsCommentWrap: 'none' as const,
 	};
 
-	const expected = await format(TEST_JAVASCRIPT, {
+	const expectedOutput = await format(TEST_JAVASCRIPT, {
 		...options,
 		plugins: [pluginTypeScript],
 	});
 	const output = await format(TEST_JAVASCRIPT, options);
 
-	expect(output).toBe(expected);
+	expect(output).toBe(expectedOutput);
 	expect(initialize).toHaveBeenCalledTimes(1);
 	expect(preprocess).toHaveBeenCalledTimes(1);
 	expect(parse).toHaveBeenCalledTimes(1);
@@ -573,13 +567,13 @@ test('stops at the nearest parser even when it omits `preprocess`', async () => 
 		tsCommentWrap: 'none' as const,
 	};
 
-	const expected = await format(TEST_JAVASCRIPT, {
+	const expectedOutput = await format(TEST_JAVASCRIPT, {
 		...options,
 		plugins: [pluginTypeScript],
 	});
 	const output = await format(TEST_JAVASCRIPT, options);
 
-	expect(output).toBe(expected);
+	expect(output).toBe(expectedOutput);
 	expect(preprocess).not.toHaveBeenCalled();
 	expect(parse).toHaveBeenCalledTimes(1);
 });
@@ -638,14 +632,49 @@ test('uses location functions the earlier parser changes during preprocessing', 
 		plugins: [{ parsers: { babel: prior } }, pluginTypeScript],
 		tsCommentWrap: 'none' as const,
 	};
-	const expected = await format(TEST_JAVASCRIPT, {
+	const expectedOutput = await format(TEST_JAVASCRIPT, {
 		...options,
 		plugins: [pluginTypeScript],
 	});
 	const output = await format(TEST_JAVASCRIPT, options);
 
-	expect(output).toBe(expected);
+	expect(output).toBe(expectedOutput);
 	expect(parse).toHaveBeenCalledTimes(1);
+});
+
+test('initializes a separate lazy parser when Prettier reparses a selection', async () => {
+	const input = 'const foo = [1,  2];\nconst bar = 3;\n';
+	const initialize = vi.fn(() => ({
+		...babelParsers.babel,
+		parse: vi.fn(babelParsers.babel.parse),
+		preprocess: vi.fn((text: string) => text),
+	}));
+	const prior = { parsers: { babel: initialize } } as unknown as Plugin;
+	const options = {
+		parser: 'babel',
+		rangeStart: input.indexOf('['),
+		rangeEnd: input.indexOf(']') + 1,
+		tsCommentWrap: 'none' as const,
+	};
+	const expectedOutput = await format(input, {
+		...options,
+		plugins: [pluginTypeScript],
+	});
+
+	const output = await format(input, {
+		...options,
+		plugins: [prior, pluginTypeScript],
+	});
+
+	expect(output).toBe(expectedOutput);
+	expect(initialize).toHaveBeenCalledTimes(2);
+
+	for (const result of initialize.mock.results) {
+		assert(result.type === 'return');
+
+		expect(result.value.preprocess).toHaveBeenCalledTimes(1);
+		expect(result.value.parse).toHaveBeenCalledTimes(1);
+	}
 });
 
 test('keeps location overrides when Prettier reparses a selection', async () => {
@@ -677,13 +706,13 @@ test('keeps location overrides when Prettier reparses a selection', async () => 
 		rangeEnd: input.indexOf(']') + 1,
 		tsCommentWrap: 'none' as const,
 	};
-	const expected = await format(input, options);
+	const expectedOutput = await format(input, options);
 	const output = await format(input, {
 		...options,
 		plugins: [prior, pluginTypeScript],
 	});
 
-	expect(output).toBe(expected);
+	expect(output).toBe(expectedOutput);
 	expect(parse).toHaveBeenCalledTimes(2);
 	expect(selectedLocations).toHaveBeenCalledExactlyOnceWith(locEnd, locStart);
 });

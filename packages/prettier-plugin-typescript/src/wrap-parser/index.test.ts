@@ -12,6 +12,7 @@ function createOptions(
 ): ParserOptions {
 	return {
 		cursorOffset: -1,
+		parser: 'babel',
 		plugins: [],
 		rangeEnd: text.length,
 		rangeStart: 0,
@@ -324,6 +325,20 @@ test('leaves a range that ends before the end to Prettier when inserting pragmas
 			})
 		)
 	).resolves.toBe(input);
+});
+
+test('leaves a partial range to Prettier when pragma insertion is disabled', async () => {
+	const text = estreePrinters.estree.insertPragma!(TEST_JAVASCRIPT);
+
+	await expect(
+		preprocess(
+			text,
+			createOptions(TEST_JAVASCRIPT, {
+				insertPragma: false,
+				printer: estreePrinters.estree,
+			})
+		)
+	).resolves.toBe(text);
 });
 
 test('leaves a range that ends before the end to Prettier when requiring pragmas', async () => {

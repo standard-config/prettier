@@ -151,7 +151,7 @@ export default function wrapParser(
 		preprocess,
 	};
 
-	const resolvePriorParser = createPriorParserResolver(name, parser);
+	const resolvePriorParser = createPriorParserResolver(parser);
 
 	return parser;
 }

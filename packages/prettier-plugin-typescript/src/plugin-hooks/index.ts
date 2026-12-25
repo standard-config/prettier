@@ -1,7 +1,6 @@
 import type { Parser, ParserOptions } from 'prettier';
 import type {
 	ParserHookName,
-	ParserName,
 	PluginWithParsers,
 	ResolvedPriorParser,
 } from '../types/index.d.ts';
@@ -11,7 +10,6 @@ import type {
  * result or error of a lazy initializer.
  */
 export function createPriorParserResolver(
-	name: ParserName,
 	currentParser: Parser
 ): (options: ParserOptions) => Promise<ResolvedPriorParser | undefined> {
 	const cache = new WeakMap<
@@ -23,8 +21,7 @@ export function createPriorParserResolver(
 		options: ParserOptions
 	): Promise<ResolvedPriorParser | undefined> {
 		const { plugins } = options;
-		const selectedName =
-			typeof options.parser === 'string' ? options.parser : name;
+		const selectedName = options.parser as string;
 		let delegatedPlugins = plugins;
 
 		for (let index = plugins.length - 1; index >= 0; index -= 1) {

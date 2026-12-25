@@ -23,7 +23,7 @@ import {
 	TYPESCRIPT_CASES,
 	TYPESCRIPT_PATH_CASES,
 } from './oxc-parity-cases/index.ts';
-import { formatEach, getErrorStart } from './test-utilities/index.ts';
+import { formatEach } from './test-utilities/index.ts';
 
 const PARSERS = [
 	['Babel', 'babel'],
@@ -201,6 +201,10 @@ function describeError(error: unknown): unknown {
 	};
 
 	return { codeFrame, loc, message };
+}
+
+function getErrorStart(error: unknown): unknown {
+	return (error as SyntaxError & { loc: { start: unknown } }).loc.start;
 }
 
 async function getFormatErrors(

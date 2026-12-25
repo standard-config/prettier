@@ -13,7 +13,7 @@ import {
 	TYPESCRIPT_PATH_CASES,
 } from '../oxc-parity-cases/index.ts';
 import parseOxc from '../parse-oxc/index.ts';
-import { formatEach, getErrorStart } from '../test-utilities/index.ts';
+import { formatEach } from '../test-utilities/index.ts';
 import createOxcParser from './index.ts';
 
 const PARSERS = [
@@ -40,6 +40,10 @@ function getCases(
 	return Object.entries(casesByGroup).flatMap(([group, inputs]) =>
 		inputs.map((input) => ({ group, input }))
 	);
+}
+
+function getErrorStart(error: unknown): unknown {
+	return (error as SyntaxError & { loc: { start: unknown } }).loc.start;
 }
 
 function getNodeTypes(input: string, language: OxcLanguage): string[] {

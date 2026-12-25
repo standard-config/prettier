@@ -45,7 +45,7 @@ const OPTIONAL_CHAIN_VISITOR_KEYS: Record<string, ReadonlyArray<string>> = {
 	OptionalMemberExpression: visitorKeys.MemberExpression!,
 };
 
-const TYPE_CAST_PATTERN = /@(?:type|satisfies)\b/;
+const TYPE_CAST_PATTERN = /@(?:satisfies|type)\b/;
 
 /**
  * Adapts the Oxc tree to Prettier’s `babel` conventions for JavaScript and
