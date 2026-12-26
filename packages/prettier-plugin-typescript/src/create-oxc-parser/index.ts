@@ -73,7 +73,10 @@ export default function createOxcParser(language: OxcLanguage): Parser {
  * Follows Prettier’s Babel parser in recognizing Flow by the `.js.flow` suffix
  * or a pragma in the leading comments.
  */
-function isFlowFile(text: string, filepath: string | undefined): boolean {
+export function isFlowFile(
+	text: string,
+	filepath: string | undefined
+): boolean {
 	if (filepath?.endsWith('.js.flow')) {
 		return true;
 	}

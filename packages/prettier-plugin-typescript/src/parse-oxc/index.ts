@@ -141,7 +141,7 @@ function getAttempts(
  * Selects JSX for JavaScript. For TypeScript, orders the parsing modes by path
  * and source text to match Prettier’s built-in `typescript` parser.
  */
-function getLanguages(
+export function getLanguages(
 	text: string,
 	filepath: string | undefined,
 	language: OxcLanguage

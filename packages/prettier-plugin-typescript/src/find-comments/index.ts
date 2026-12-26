@@ -12,6 +12,7 @@ import {
 	hasTypeScriptSuppression,
 	isNextLineDirective,
 } from '../create-comment-syntax/index.ts';
+import { isFlowFile } from '../create-oxc-parser/index.ts';
 import inspectComments from '../inspect-comments/index.ts';
 
 export type FoundComment = TextRange & { isTrailing: boolean };
@@ -134,6 +135,16 @@ export default async function findComments(
 	} catch {
 		// Prettier reports errors in the code when it parses the code itself.
 		return found;
+	}
+
+	// Dropping a leading semicolon can expose a Flow pragma on the next pass.
+	if ((name === 'babel' || name === 'oxc') && text.includes('@')) {
+		const printed = markedCode.replaceAll(MARK_PATTERN, '');
+		const { filepath } = options;
+
+		if (isFlowFile(text, filepath) !== isFlowFile(printed, filepath)) {
+			return found;
+		}
 	}
 
 	// A single position mark can cover several touching block comments.

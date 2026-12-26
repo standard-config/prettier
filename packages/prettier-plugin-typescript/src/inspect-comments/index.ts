@@ -2,6 +2,7 @@ import type { ParserOptions } from 'prettier';
 import type { TextRange } from '../types/index.ts';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { isNextLineDirective } from '../create-comment-syntax/index.ts';
+import { getLanguages } from '../parse-oxc/index.ts';
 import { skipWhitespaceForward } from '../skip-whitespace/index.ts';
 
 export type AttachedComment = {
@@ -63,6 +64,8 @@ export default function inspectComments(
 	const text = options.originalText;
 	const visited = new Set<unknown>();
 	const stack = [{ node: ast, key: '' }];
+	let firstJSX = text.length;
+	let hasTypeSyntax = false;
 
 	while (stack.length > 0) {
 		const { key, node } = stack.pop()!;
@@ -122,6 +125,17 @@ export default function inspectComments(
 			hosts.set(options.locEnd(node), options.locStart(node));
 		}
 
+		if (type === 'JSXElement' || type === 'JSXFragment') {
+			firstJSX = Math.min(firstJSX, options.locStart(node));
+		} else if (
+			type === 'TSTypeAssertion' ||
+			(type === 'ArrowFunctionExpression' &&
+				'typeParameters' in node &&
+				Boolean(node.typeParameters))
+		) {
+			hasTypeSyntax = true;
+		}
+
 		if (type === 'SwitchStatement') {
 			addFallThroughOffsets(
 				node as SwitchStatement,
@@ -169,6 +183,27 @@ export default function inspectComments(
 		}
 	}
 
+	// When both TypeScript and TSX are possible, editing a comment can change
+	// whether `<T>` starts a type assertion, a generic arrow function, or JSX.
+	const hasJSX = firstJSX < text.length;
+	const languages =
+		(hasJSX || hasTypeSyntax) &&
+		(options.parser === 'oxc-ts' || options.parser === 'typescript')
+			? getLanguages(text, options.filepath, 'ts')
+			: [];
+	const checkJSX = languages.includes('ts') && languages.includes('tsx');
+
+	ranges.sort((a, b) => a.start - b.start);
+
+	// When Prettier joins lines, a backtick or `/*` in a trailing comment after
+	// JSX can start a template literal or block comment. Joining comment lines
+	// can also balance braces so a type assertion parses as JSX.
+	const protectAll =
+		checkJSX &&
+		(hasJSX
+			? text.includes('`', firstJSX) ||
+				hasStrayBlockCommentStart(text, ranges)
+			: text.includes('</') || text.includes('/>'));
 	let searchFrom: number | undefined;
 	let targetEnd = -1;
 	let lintEnd = -1;
@@ -176,7 +211,7 @@ export default function inspectComments(
 	// comments to keep the scan linear after sorting.
 	numericArrays.sort((a, b) => b.start - a.start);
 
-	for (const { end, start } of ranges.toSorted((a, b) => a.start - b.start)) {
+	for (const { end, start } of ranges) {
 		while (numericArrays.length > 0 && numericArrays.at(-1)!.end <= start) {
 			numericArrays.pop();
 		}
@@ -202,6 +237,13 @@ export default function inspectComments(
 
 		const comment = text.slice(start, end);
 
+		if (
+			protectAll ||
+			(checkJSX && (comment.includes('</') || comment.includes('/>')))
+		) {
+			protectedStarts.add(start);
+		}
+
 		// Moving a comment above a lint range boundary can change which rules
 		// apply to the comment itself.
 		if (
@@ -223,7 +265,12 @@ export default function inspectComments(
 			searchFrom = Math.max(searchFrom, end);
 		}
 	}
-	return { attachments, fallThroughOffsets, hosts, protectedStarts };
+	return {
+		attachments,
+		fallThroughOffsets,
+		hosts,
+		protectedStarts,
+	};
 }
 
 /**
@@ -247,6 +294,29 @@ function addFallThroughOffsets(
 			offsets.add(options.locEnd(consequent[0]) - 1);
 		}
 	}
+}
+
+/**
+ * Checks for `/*` outside block comments. Prettier can move a line comment
+ * containing `/*` past a closing JSX tag.
+ */
+function hasStrayBlockCommentStart(
+	text: string,
+	ranges: ReadonlyArray<TextRange>
+): boolean {
+	let opener = text.indexOf('/*');
+
+	for (const { end, start } of ranges) {
+		if (opener < start) {
+			break;
+		}
+
+		// Converted directives count as block comments too.
+		if (opener === start) {
+			opener = text.indexOf('/*', end);
+		}
+	}
+	return opener !== -1;
 }
 
 function lineEnd(text: string, start: number): number {

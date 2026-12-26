@@ -11,6 +11,7 @@ import createCommentSyntax, {
 	hasSameLineLintDirective,
 	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
+import { isFlowFile } from '../create-oxc-parser/index.ts';
 import findComments, { isOnOwnLine } from '../find-comments/index.ts';
 import mapCursor from '../map-cursor/index.ts';
 import moveTrailingComments from '../move-trailing-comments/index.ts';
@@ -93,6 +94,17 @@ export default async function wrapComments(
 
 	edits.sort((a, b) => a.start - b.start);
 	const edited = applyEdits(text, edits);
+
+	// Moving a comment above the first statement can turn `@flow` in an email
+	// address into a pragma.
+	if (
+		(name === 'babel' || name === 'oxc') &&
+		isFlowFile(text, options.filepath) !==
+			isFlowFile(edited, options.filepath)
+	) {
+		return text;
+	}
+
 	// A move or conversion can split a suppressed line. Discard all edits if
 	// any directive’s target changes.
 	const { comments, directiveTargets, protectedStarts } = await findComments(

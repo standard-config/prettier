@@ -708,6 +708,379 @@ test('stabilizes a JSDoc comment containing `prettier-ignore` in two passes', as
 	await expect(format(second, reference)).resolves.toBe(second);
 });
 
+test.each(['babel', 'oxc'])(
+	'keeps an email address from enabling Flow with `%s`',
+	async (parser) => {
+		const input =
+			'init(); // help@flow.example\nconst flag = score < threshold > (previousScore + adjustment);\n';
+		const expected =
+			'init(); // help@flow.example\nconst flag =\n  (score < threshold) >\n  previousScore +\n    adjustment;\n';
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 25,
+			trailingComma: 'all',
+		} satisfies Options;
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expected);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	}
+);
+
+test.each(['babel', 'oxc'])(
+	'keeps Flow disabled when `%s` drops a leading semicolon',
+	async (parser) => {
+		const input =
+			';\ninit(); // help@flow.example\nconst flags = [low < value, high > (limit ?? 10)];\n';
+		const expected =
+			'init(); // help@flow.example\nconst flags = [low < value, high > (limit ?? 10)];\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expected);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	}
+);
+
+describe.each(['oxc-ts', 'typescript'])('`%s` JSX detection', (parser) => {
+	test('moves comments on the first pass when Prettier breaks a line before JSX', async () => {
+		const input =
+			'const el = render("sidebar", <Panel>Some longer text for the panel body here</Panel>); // ordinary note\nfoo(); // another note\n';
+		const expected =
+			'// ordinary note\nconst el = render(\n  "sidebar",\n  <Panel>Some longer text for the panel body here</Panel>,\n);\n// another note\nfoo();\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(
+			'const el = render(\n  "sidebar",\n  <Panel>Some longer text for the panel body here</Panel>,\n); // ordinary note\nfoo(); // another note\n'
+		);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
+	test.each([
+		{
+			input: 'const el = "k" && <kbd>x/*</kbd>;\n// The formula is x */ + 1; users can change it.\nfoo();\n',
+			printWidth: 34,
+			syntax: 'block comment',
+			wrapped:
+				'const el = "k" && <kbd>x/*</kbd>;\n// The formula is x */ + 1; users\n// can change it.\nfoo();\n',
+		},
+		{
+			input: 'const key = <kbd>`</kbd>;\n// Press the key marked `. Users can reassign it.\nfoo();\n',
+			printWidth: 32,
+			syntax: 'template literal',
+			wrapped:
+				'const key = <kbd>`</kbd>;\n// Press the key marked `. Users\n// can reassign it.\nfoo();\n',
+		},
+	])(
+		'keeps JSX text from starting a $syntax on the next pass',
+		async ({ input, printWidth, wrapped }) => {
+			const options = {
+				filepath: 'foo.vue',
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth,
+			};
+			const tsx = { ...options, filepath: 'foo.tsx' };
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(format(input, options)).resolves.toBe(input);
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'full-line' })
+			).resolves.toBe(input);
+			await expect(format(input, tsx)).resolves.toBe(wrapped);
+			await expect(format(wrapped, tsx)).resolves.toBe(wrapped);
+		}
+	);
+
+	test('keeps a backtick after a closing tag from turning prose into code', async () => {
+		const input =
+			'// eslint-disable-next-line eqeqeq\nconst key = os == "mac" && <kbd>x</kbd>; // ` is the default\n// The default key for opening the developer console on a US keyboard is `. Users can change it.\nfoo();\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(format(input, options)).resolves.toBe(input);
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'full-line' })
+		).resolves.toBe(input);
+	});
+
+	test.each([
+		{
+			edit: 'converting a directive',
+			input: 'const files = kind === "all" && (\n  <kbd>src</kbd>\n); // src/* only\n// eslint-disable no-console\nfoo();\n',
+			output: 'const files = kind === "all" && <kbd>src</kbd>; // src/* only\n// eslint-disable no-console\nfoo();\n',
+		},
+		{
+			edit: 'wrapping prose',
+			input: 'render(\n  "mac",\n  <kbd>x</kbd>,\n); // ` is the default\n// Open the developer console on a US keyboard with the backtick key (`). Users can change it.\nfoo();\n',
+			output: 'render("mac", <kbd>x</kbd>); // ` is the default\n// Open the developer console on a US keyboard with the backtick key (`). Users can change it.\nfoo();\n',
+		},
+	])(
+		'skips $edit to preserve JSX after Prettier joins lines',
+		async ({ input, output }) => {
+			const options = {
+				filepath: 'foo.vue',
+				parser,
+				plugins: [pluginTypeScript],
+			};
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(output);
+			await expect(format(input, options)).resolves.toBe(output);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
+	test('moves and wraps comments when a backtick precedes the first JSX element', async () => {
+		const input =
+			'// Use `render` for the label.\nconst key = <kbd>x</kbd>; // keyboard shortcut\n// This paragraph is long enough to wrap onto another line.\nfoo();\n';
+		const expected =
+			'// Use `render` for the label.\n//\n// keyboard shortcut\nconst key = <kbd>x</kbd>;\n// This paragraph is long enough to wrap\n// onto another line.\nfoo();\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 40,
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
+	test('moves prose and converts a directive after JSX in one pass', async () => {
+		const input =
+			'const el = <Panel>text</Panel>;\nfoo(); // ordinary note\n// eslint-disable-next-line no-console\nconsole.log(1);\n';
+		const expected =
+			'const el = <Panel>text</Panel>;\n// ordinary note\nfoo();\n/* eslint-disable-next-line no-console */\nconsole.log(1);\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
+	test('preserves JSX when Prettier moves `// src/* only` past the closing tag', async () => {
+		const input =
+			'const files =\n  kind === "all" && // src/* only\n  <kbd>src</kbd>;\n// The build copies all of the files that match this pattern below src: */ + 1; users can change it.\nfoo();\n';
+		const expected =
+			'const files = kind === "all" && <kbd>src</kbd>; // src/* only\n// The build copies all of the files that match this pattern below src: */ + 1; users can change it.\nfoo();\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expected);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
+	test('preserves a type assertion when moving a comment would turn it into JSX', async () => {
+		const input =
+			'const value = <T>input; // string -> T\n// closes </T>\nfoo();\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(format(input, options)).resolves.toBe(input);
+	});
+
+	test('preserves a type assertion when Prettier prints `<T,>` in an arrow function', async () => {
+		const input =
+			'const value = <T>input; // string -> T\n// closes </T>\nconst identity = <T>(x: T) => x;\n';
+		const expected =
+			'const value = <T>input; // string -> T\n// closes </T>\nconst identity = <T,>(x: T) => x;\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expected);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
+	test.each(['all', 'full-line'] as const)(
+		'keeps braces on separate comment lines to avoid JSX in `%s` mode',
+		async (tsCommentWrap) => {
+			const input =
+				'const value = <T>input;\n// Accepts { name\n// } as input.\n// closes </T>\nfoo();\n';
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				tsCommentWrap,
+			};
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(format(input, options)).resolves.toBe(input);
+		}
+	);
+
+	test('preserves a generic arrow function when moving a comment would enable JSX', async () => {
+		const input =
+			"x // ordinary note\n// close <a />\nconst wrap = <T>(value: T, open = '{') => open + value + '}';\n// It's closed by </T>\nfoo();\n";
+		const expected =
+			'x // ordinary note\n// close <a />\nconst wrap = <T,>(value: T, open = "{") => open + value + "}"\n// It\'s closed by </T>\nfoo()\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+			semi: false,
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expected);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
+	test.each([
+		{
+			effect: 'disabling',
+			input: "const tag = 'a'; // close <a />\nconst test = foo('b', <T>b</T>/g);\n",
+			output: 'const tag = "a"; // close <a />\nconst test = foo("b", <T>b</T> / g);\n',
+		},
+		{
+			effect: 'enabling',
+			input: "const tag = 'a'; // close </a>\nconst test = foo('b', <T>b</T>/g);\n",
+			output: 'const tag = "a"; // close </a>\nconst test = foo("b", <T>b < /T>/g);\n',
+		},
+	])(
+		'leaves a trailing comment in place to avoid $effect JSX',
+		async ({ input, output }) => {
+			const options = {
+				filepath: 'foo.vue',
+				parser,
+				plugins: [pluginTypeScript],
+			};
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(output);
+			await expect(format(input, options)).resolves.toBe(output);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
+	test('leaves a comment in place when moving it would enable JSX on a later line', async () => {
+		const input =
+			"x // ordinary note\n// close <a />\nconst test = foo('b', <T>b</T>/g);\n";
+		const expected =
+			'x // ordinary note\n// close <a />\nconst test = foo("b", <T>b < /T>/g)\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+			semi: false,
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expected);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
+	test('keeps JSX detection stable when a block expands onto separate lines', async () => {
+		const input =
+			"{} // ordinary note\n// close <a />\nconst test = foo('b', <T>b</T>/g);\n";
+		const expected =
+			'{\n} // ordinary note\n// close <a />\nconst test = foo("b", <T>b < /T>/g)\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+			semi: false,
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expected);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
+	test('moves comments that mention tags in code without JSX or type assertions', async () => {
+		const input =
+			'const isOpen = ref(false); // toggles <Modal />\nconst count = ref(0); // number of clicks\n';
+		const expected =
+			'// toggles <Modal />\nconst isOpen = ref(false);\n// number of clicks\nconst count = ref(0);\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
+	test('wraps a comment with a closing tag in `.ts` and leaves it intact in `.vue`', async () => {
+		const input =
+			"// Use 'text' before the closing </a> tag.\nconst test = foo('b', <T>b</T>/g);\n";
+		const expected =
+			'// Use \'text\' before the closing </a> tag.\nconst test = foo(\n  "b",\n  <T>b < /T>/g,\n);\n';
+		const options = {
+			filepath: 'foo.vue',
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 25,
+		};
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(expected);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+
+		const tsOptions = { ...options, filepath: 'foo.ts' };
+		const output = await format(input, tsOptions);
+
+		expect(output).toBe(
+			'// Use \'text\' before the\n// closing </a> tag.\nconst test = foo(\n  "b",\n  <T>b < /T>/g,\n);\n'
+		);
+		await expect(format(output, tsOptions)).resolves.toBe(output);
+	});
+});
+
 describe.each(PARSERS)('%s', (_, parser) => {
 	test.each([
 		{ syntax: 'empty imports', code: 'import {} from "./foo.js";' },
