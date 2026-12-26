@@ -1,5 +1,6 @@
 import type { ParserOptions } from 'prettier';
 
+/* oxlint-disable-next-line typescript/consistent-type-definitions */
 export interface PluginOptions {
 	/**
 	 * Wrap comments to the preferred line length. `full-line` skips trailing
@@ -25,6 +26,7 @@ export interface PluginOptions {
 }
 
 declare module 'prettier' {
+	/* oxlint-disable-next-line typescript/consistent-type-definitions, typescript/no-empty-object-type */
 	interface Options extends PluginOptions {}
 }
 

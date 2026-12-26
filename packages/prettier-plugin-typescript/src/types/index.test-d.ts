@@ -15,7 +15,7 @@ import type {
 	ResolvedPriorParser,
 	TextEdit,
 	TextRange,
-} from './index.d.ts';
+} from './index.ts';
 import { expectTypeOf, test } from 'vite-plus/test';
 
 test('exposes valid types', () => {

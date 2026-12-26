@@ -1,4 +1,4 @@
-import type { CommentSyntax } from '../types/index.d.ts';
+import type { CommentSyntax } from '../types/index.ts';
 import { expect, test } from 'vite-plus/test';
 import formatCommentBlock, {
 	findLiteralBlockLines,

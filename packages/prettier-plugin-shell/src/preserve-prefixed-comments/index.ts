@@ -1,4 +1,4 @@
-import type { ShellOptions } from '../types/index.d.ts';
+import type { ShellOptions } from '../types/index.ts';
 import {
 	PBS_DIRECTIVE_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,

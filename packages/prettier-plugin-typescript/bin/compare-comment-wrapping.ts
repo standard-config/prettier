@@ -4,7 +4,7 @@
  * the second pass.
  */
 import type { ParserOptions } from 'prettier';
-import type { ParserName } from '../src/types/index.d.ts';
+import type { ParserName } from '../src/types/index.ts';
 import { readFileSync } from 'node:fs';
 import { format } from 'prettier';
 import * as plugin from '../src/index.ts';

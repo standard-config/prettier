@@ -1,4 +1,4 @@
-import type { ShellOptions } from '../types/index.d.ts';
+import type { ShellOptions } from '../types/index.ts';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { createSourceIndex, parse, walk } from 'sh-syntax';

@@ -1,5 +1,5 @@
 import type { Config as PrettierConfig } from 'prettier';
-import type { StandardConfig } from '../types/index.d.ts';
+import type { StandardConfig } from '../types/index.ts';
 import BASE_CONFIG from '../base-config/index.ts';
 import mergeConfig from '../merge-config/index.ts';
 import transformConfig from '../transform-config/index.ts';

@@ -1,6 +1,6 @@
 import type { Options, ParserOptions, Printer } from 'prettier';
 import type { CommentContext } from '../inspect-comments/index.ts';
-import type { ParserName, TextRange } from '../types/index.d.ts';
+import type { ParserName, TextRange } from '../types/index.ts';
 import {
 	hasCSpellLineSuppression,
 	hasCSpellNextLineSuppression,

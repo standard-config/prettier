@@ -1,4 +1,4 @@
-import type { StandardOptions } from './index.d.ts';
+import type { StandardOptions } from './index.ts';
 import { expectTypeOf, test } from 'vite-plus/test';
 
 test('exposes valid types', () => {

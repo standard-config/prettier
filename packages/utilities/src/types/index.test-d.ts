@@ -3,7 +3,7 @@ import type {
 	CommentSyntax,
 	EditorConfigProperties,
 	EditorConfigSection,
-} from './index.d.ts';
+} from './index.ts';
 import { expectTypeOf, test } from 'vite-plus/test';
 
 test('exposes valid types', () => {

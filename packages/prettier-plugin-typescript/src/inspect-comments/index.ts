@@ -1,5 +1,5 @@
 import type { ParserOptions } from 'prettier';
-import type { TextRange } from '../types/index.d.ts';
+import type { TextRange } from '../types/index.ts';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { isNextLineDirective } from '../create-comment-syntax/index.ts';
 import { skipWhitespaceForward } from '../skip-whitespace/index.ts';

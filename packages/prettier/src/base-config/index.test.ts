@@ -1,4 +1,4 @@
-import type { StandardConfigDefaults } from '../types/index.d.ts';
+import type { StandardConfigDefaults } from '../types/index.ts';
 import { expect, expectTypeOf, test } from 'vite-plus/test';
 import BASE_CONFIG from './index.ts';
 

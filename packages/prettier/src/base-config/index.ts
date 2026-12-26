@@ -1,4 +1,4 @@
-import type { StandardConfigDefaults } from '../types/index.d.ts';
+import type { StandardConfigDefaults } from '../types/index.ts';
 import createGlobSet from '@standard-config/utilities/create-glob-set';
 import {
 	GLOB_SET_CSS,

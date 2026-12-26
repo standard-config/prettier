@@ -1,4 +1,4 @@
-import type { TextEdit } from '../types/index.d.ts';
+import type { TextEdit } from '../types/index.ts';
 
 /**
  * Maps a cursor offset through edits ordered by their starting positions in the

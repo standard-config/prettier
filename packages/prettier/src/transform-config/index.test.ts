@@ -1,5 +1,5 @@
 import type { Plugin, Config as PrettierConfig } from 'prettier';
-import type { StandardConfigDefaults } from '../types/index.d.ts';
+import type { StandardConfigDefaults } from '../types/index.ts';
 import prioritizeKeys from '@standard-config/utilities/prioritize-keys';
 import * as pluginShell from 'prettier-plugin-shell';
 import { expect, expectTypeOf, test } from 'vite-plus/test';

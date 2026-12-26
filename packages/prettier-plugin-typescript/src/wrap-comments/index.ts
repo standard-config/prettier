@@ -1,6 +1,6 @@
 import type { ParserOptions } from 'prettier';
 import type { FoundComment } from '../find-comments/index.ts';
-import type { ParserName, PluginOptions, TextEdit } from '../types/index.d.ts';
+import type { ParserName, PluginOptions, TextEdit } from '../types/index.ts';
 import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import { findLiteralBlockLines } from '@standard-config/utilities/format-comment-block';
 import { hasCSpellDirective } from '@standard-config/utilities/line-suppressions';

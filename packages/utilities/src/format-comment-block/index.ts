@@ -1,4 +1,4 @@
-import type { CommentBlockOptions, CommentSyntax } from '../types/index.d.ts';
+import type { CommentBlockOptions, CommentSyntax } from '../types/index.ts';
 import { util } from 'prettier';
 
 export type CommentUnit =

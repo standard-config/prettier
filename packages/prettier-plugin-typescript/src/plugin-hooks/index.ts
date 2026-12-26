@@ -3,7 +3,7 @@ import type {
 	ParserHookName,
 	PluginWithParsers,
 	ResolvedPriorParser,
-} from '../types/index.d.ts';
+} from '../types/index.ts';
 
 /**
  * Creates a resolver for the nearest earlier parser. Both hooks share the

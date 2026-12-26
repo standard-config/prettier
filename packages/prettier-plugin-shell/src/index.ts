@@ -8,7 +8,7 @@ import type {
 	SupportLanguage,
 } from 'prettier';
 import type { File, Node } from 'sh-syntax';
-import type { PluginOptions, ShellOptions } from './types/index.d.ts';
+import type { PluginOptions, ShellOptions } from './types/index.ts';
 import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { basename, dirname } from 'node:path';

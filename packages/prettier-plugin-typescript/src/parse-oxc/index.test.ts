@@ -1,5 +1,5 @@
 import type { OxcError, Severity } from 'oxc-parser';
-import type { OxcNode } from '../types/index.d.ts';
+import type { OxcNode } from '../types/index.ts';
 import { expect, test } from 'vite-plus/test';
 import parseOxc, { createSyntaxError } from './index.ts';
 

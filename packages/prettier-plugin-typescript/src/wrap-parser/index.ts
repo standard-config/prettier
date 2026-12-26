@@ -3,7 +3,7 @@ import type {
 	ParserName,
 	ParseWithCompatibility,
 	PluginOptions,
-} from '../types/index.d.ts';
+} from '../types/index.ts';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { isFindingComments } from '../find-comments/index.ts';
 import {

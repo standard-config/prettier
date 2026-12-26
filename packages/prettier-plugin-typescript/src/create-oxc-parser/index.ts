@@ -1,6 +1,6 @@
 import type { Comment } from 'oxc-parser';
 import type { Parser } from 'prettier';
-import type { OxcLanguage, OxcNode } from '../types/index.d.ts';
+import type { OxcLanguage, OxcNode } from '../types/index.ts';
 import { visitorKeys } from 'oxc-parser';
 import { util } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';

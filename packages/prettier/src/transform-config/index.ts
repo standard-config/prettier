@@ -6,7 +6,7 @@ import type {
 import type {
 	StandardConfigDefaults,
 	StandardOptions,
-} from '../types/index.d.ts';
+} from '../types/index.ts';
 import prioritizeKeys from '@standard-config/utilities/prioritize-keys';
 import { fileURLToPath } from 'node:url';
 import * as pluginJSON from 'prettier-plugin-json-jsonc';

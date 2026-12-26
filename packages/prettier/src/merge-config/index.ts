@@ -1,7 +1,4 @@
-import type {
-	StandardConfig,
-	StandardConfigDefaults,
-} from '../types/index.d.ts';
+import type { StandardConfig, StandardConfigDefaults } from '../types/index.ts';
 import clone from '@standard-config/utilities/clone';
 
 /**

@@ -1,4 +1,4 @@
-import type { OxcLanguage, OxcNode } from '../types/index.d.ts';
+import type { OxcLanguage, OxcNode } from '../types/index.ts';
 import { expect, test } from 'vite-plus/test';
 import parseOxc from '../parse-oxc/index.ts';
 import normalizeOxcAST from './index.ts';

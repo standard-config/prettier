@@ -1,5 +1,5 @@
 import type { Options, Parser, Plugin } from 'prettier';
-import type { OxcLanguage } from '../types/index.d.ts';
+import type { OxcLanguage } from '../types/index.ts';
 import { visitorKeys } from 'oxc-parser';
 import { format, formatWithCursor } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';

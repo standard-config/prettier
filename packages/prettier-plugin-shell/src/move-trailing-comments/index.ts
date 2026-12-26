@@ -1,4 +1,4 @@
-import type { ShellOptions } from '../types/index.d.ts';
+import type { ShellOptions } from '../types/index.ts';
 import {
 	GITLEAKS_ALLOW_PATTERN,
 	NEXT_LINE_DIRECTIVE_PATTERN,

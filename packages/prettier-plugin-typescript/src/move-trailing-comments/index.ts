@@ -1,6 +1,6 @@
 import type { ParserOptions } from 'prettier';
 import type { FoundComments } from '../find-comments/index.ts';
-import type { TextEdit } from '../types/index.d.ts';
+import type { TextEdit } from '../types/index.ts';
 import {
 	NEXT_LINE_DIRECTIVE_PATTERN,
 	NOSONAR_PATTERN,

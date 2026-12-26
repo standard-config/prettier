@@ -1,9 +1,11 @@
 import type { Options as PrettierOptions } from 'prettier';
-import type {} from 'prettier-plugin-json-jsonc';
-import type {} from 'prettier-plugin-markdown-html';
-import type {} from 'prettier-plugin-shell/types';
-import type {} from 'prettier-plugin-typescript/types';
-import type {} from 'prettier-plugin-yaml';
+/* oxlint-disable import/no-unassigned-import */
+import 'prettier-plugin-json-jsonc';
+import 'prettier-plugin-markdown-html';
+import 'prettier-plugin-shell/types';
+import 'prettier-plugin-typescript/types';
+import 'prettier-plugin-yaml';
+/* oxlint-enable import/no-unassigned-import */
 
 type DefaultOptions = {
 	/**

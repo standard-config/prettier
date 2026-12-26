@@ -1,5 +1,5 @@
 import type { Comment, OxcError, ParserOptions } from 'oxc-parser';
-import type { OxcLanguage, OxcNode } from '../types/index.d.ts';
+import type { OxcLanguage, OxcNode } from '../types/index.ts';
 import { parseSync } from 'oxc-parser';
 
 type Attempt = Required<Pick<ParserOptions, 'lang' | 'sourceType'>>;
