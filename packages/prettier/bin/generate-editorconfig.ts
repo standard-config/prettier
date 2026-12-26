@@ -7,12 +7,14 @@ import createGlobSet from '@standard-config/utilities/create-glob-set';
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { getSupportInfo } from 'prettier';
-import { options as shellOptions } from 'prettier-plugin-shell';
+import {
+	languages as shellLanguages,
+	options as shellOptions,
+} from 'prettier-plugin-shell';
 import BASE_CONFIG from '../src/base-config/index.ts';
 import {
 	GLOB_SET_MARKDOWN,
 	GLOB_SET_MDX,
-	GLOB_SET_SHELL,
 	GLOB_SET_YAML,
 } from '../src/constants/index.ts';
 
@@ -59,6 +61,13 @@ const hookExceptions = createGlobSet(
 	)
 );
 
+const shellPatterns = createGlobSet(
+	...shellLanguages.flatMap(({ extensions = [], filenames = [] }) => [
+		extensions.map((extension) => `*${extension}`),
+		filenames,
+	])
+);
+
 const sections: EditorConfigSection[] = [
 	['Hooks', [`${hookDirectories}/*`], shellIndentation],
 	[
@@ -73,7 +82,7 @@ const sections: EditorConfigSection[] = [
 			indent_style: 'space',
 		},
 	],
-	['Shell', GLOB_SET_SHELL, shellIndentation],
+	['Shell', shellPatterns, shellIndentation],
 	[
 		'YAML',
 		GLOB_SET_YAML,

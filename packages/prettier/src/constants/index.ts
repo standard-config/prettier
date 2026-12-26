@@ -1,6 +1,4 @@
-import createGlobSet from '@standard-config/utilities/create-glob-set';
 import getSupportedLanguagePatterns from '@standard-config/utilities/get-supported-language-patterns';
-import * as pluginShell from 'prettier-plugin-shell';
 
 export const GLOB_SET_CSS = getSupportedLanguagePatterns(
 	'CSS',
@@ -24,13 +22,5 @@ export const GLOB_SET_JSON = getSupportedLanguagePatterns(
 export const GLOB_SET_MARKDOWN = getSupportedLanguagePatterns('Markdown');
 
 export const GLOB_SET_MDX = getSupportedLanguagePatterns('MDX');
-
-// Include every extension and file name that the shell plugin recognizes.
-export const GLOB_SET_SHELL = createGlobSet(
-	...pluginShell.languages.flatMap(({ extensions = [], filenames = [] }) => [
-		extensions.map((extension) => `*${extension}`),
-		filenames,
-	])
-);
 
 export const GLOB_SET_YAML = getSupportedLanguagePatterns('YAML');
