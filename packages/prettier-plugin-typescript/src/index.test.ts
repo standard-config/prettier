@@ -638,12 +638,14 @@ const plugh = 1;
 	await expect(format(output, referenceOptions)).resolves.toBe(output);
 });
 
-test('preserves a block comment containing lowercase `@jsximportsource`', async () => {
+test('preserves the `@jsximportsource` block and converts the `@jsxFrag` line comment', async () => {
 	const input = `/*
  * Module description text
  * @jsximportsource preact
  */
-export const el = <div />;
+// Description of the rendering behavior and its options.
+// @jsxFrag Fragment
+export const el = <></>;
 
 /*
  * This is a long comment without a pragma, so it still wraps.
@@ -670,7 +672,10 @@ foo();
  * Module description text
  * @jsximportsource preact
  */
-export const el = <div />;
+// Description of the rendering behavior
+// and its options.
+/* @jsxFrag Fragment */
+export const el = <></>;
 
 /*
  * This is a long comment without a
@@ -1421,7 +1426,7 @@ bar(missing);
 	});
 
 	test.each(['all', 'full-line'] as const)(
-		'joins comments one pass after Prettier puts them on their own lines with `%s`',
+		'joins comments with `%s` one pass after Prettier puts both on their own lines',
 		async (tsCommentWrap) => {
 			const input =
 				'function foo( // Comment 1\nbar\n) { // Comment 2\n}\n';
@@ -1449,7 +1454,7 @@ bar(missing);
 	);
 
 	test.each(['all', 'full-line'] as const)(
-		'parenthesizes the ternary branch after directive conversion with `%s`',
+		'parenthesizes the ternary branch only when `%s` converts the directive',
 		async (tsCommentWrap) => {
 			const input =
 				'const foo = bar ? baz :\n// eslint-disable no-undef\nqux;\n';
@@ -2347,16 +2352,21 @@ bar(missing);
 
 		test.each([
 			{
+				input: '/** v8 ignore next */\nfoo(); // bar\n',
+				printWidth: 18,
+				subject: 'in JSDoc directly above a statement',
+			},
+			{
 				input: '/* v8 ignore next */\nfoo(); // bar\n',
-				subject: 'directly above',
+				subject: 'in a block comment directly above a statement',
 			},
 			{
 				input: 'const foo = [\n  /* v8 ignore next */\n  <div>\n    bar baz qux quux corge grault garply\n  </div>, // waldo\n];\n',
 				printWidth: 41,
-				subject: 'directly above JSX text',
+				subject: 'directly above a JSX element',
 			},
 		])(
-			'keeps a coverage hint next to its code $subject',
+			'keeps a coverage hint $subject',
 			async ({ input, printWidth = 80 }) => {
 				const options = {
 					parser,
@@ -6057,6 +6067,8 @@ baz(); // c8 ignore next
   // Execution falls through so the next case can run
   case 3:
     bar();
+  // Extra notes
+  // Falls through
   default:
     baz();
 }
@@ -6093,6 +6105,8 @@ qux();
   // Execution falls through so the next case can run
   case 3:
     bar();
+  // Extra notes
+  // Falls through
   default:
     baz();
 }
@@ -11070,6 +11084,26 @@ test('reports Oxc errors when an earlier parser reparses the whole file', async 
 			rangeEnd: rangeStart + 1,
 		})
 	).rejects.toBeInstanceOf(SyntaxError);
+});
+
+test('uses the empty string returned by an earlier preprocessor', async () => {
+	const priorPlugin: Plugin = {
+		parsers: {
+			typescript: {
+				...typescriptParsers.typescript,
+				preprocess: () => '',
+			},
+		},
+	};
+	const input = '// Comment\n';
+	const parser = 'typescript';
+
+	await expect(
+		format(input, { parser, plugins: [priorPlugin] })
+	).resolves.toBe('');
+	await expect(
+		format(input, { parser, plugins: [priorPlugin, pluginTypeScript] })
+	).resolves.toBe('');
 });
 
 test('formats output from other plugins’ parser hooks', async () => {

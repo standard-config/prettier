@@ -1,7 +1,7 @@
 /**
- * Compares output from the same parser with comment wrapping on and off.
- * Reports changes to code layout and flags possible delayed comment edits on
- * the third pass.
+ * Compares code layout with comment wrapping on and off. Reports changes after
+ * the second pass, distinguishing possible delayed edits from changes Prettier
+ * makes on its own.
  */
 import type { ParserOptions } from 'prettier';
 import type { ParserName } from '../src/types/index.ts';
@@ -88,8 +88,9 @@ for (const file of files) {
 			const stable = third === (await format(third, settings));
 			const withoutWrapping = await format(second, disabled);
 
-			// Prettier alone must need a second pass. If it still changes the
-			// wrapped output on pass three, check the original input too.
+			// A delayed edit requires a second pass even without wrapping. If
+			// Prettier alone changes the wrapped output on pass three, check
+			// for a third-pass change with wrapping off throughout.
 			if (
 				stable &&
 				reference !== referenceSecond &&

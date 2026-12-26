@@ -2529,6 +2529,32 @@ bar
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('keeps a versioned Vim modeline and a bare region marker on their command lines', async () => {
+	const input = `echo foo # vim700: set tabstop=4 shiftwidth=2 expandtab:
+echo bar # region
+echo baz # Print the remaining results here
+`;
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 30,
+	};
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output)
+		.toBe(`echo foo # vim700: set tabstop=4 shiftwidth=2 expandtab:
+echo bar # region
+# Print the remaining results
+# here
+echo baz
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('wraps uppercase text that resembles an editor modeline', async () => {
 	const input = `# foo bar baz
 # VIM: set foo bar baz qux quux corge grault
