@@ -1,7 +1,7 @@
 /**
  * Compares output from the same parser with comment wrapping on and off.
- * Reports changes to code layout and checks whether formatting stabilizes by
- * the second pass.
+ * Reports changes to code layout and flags possible delayed comment edits on
+ * the third pass.
  */
 import type { ParserOptions } from 'prettier';
 import type { ParserName } from '../src/types/index.ts';
@@ -82,25 +82,29 @@ for (const file of files) {
 				continue;
 			}
 
-			if (
-				first === reference &&
-				second === (await format(reference, disabled))
-			) {
-				const nativeThird = await format(second, disabled);
+			// Compare the same pass with wrapping off. Replaying earlier edits
+			// can change which comments a directive protects.
+			const referenceSecond = await format(reference, disabled);
+			const stable = third === (await format(third, settings));
+			const withoutWrapping = await format(second, disabled);
 
-				if (nativeThird === third) {
+			// Prettier alone must need a second pass. If it still changes the
+			// wrapped output on pass three, check the original input too.
+			if (
+				stable &&
+				reference !== referenceSecond &&
+				(second === withoutWrapping ||
+					referenceSecond !==
+						(await format(referenceSecond, disabled)))
+			) {
+				if (third === withoutWrapping) {
 					counts.native++;
 					continue;
 				}
 
-				// Prettier’s second pass can make a trailing comment eligible
-				// to move on the third. Report these cases separately.
 				if (
-					tsCommentWrap === 'all' &&
-					nativeThird === second &&
 					(await codeLines(third)) ===
-						(await codeLines(nativeThird)) &&
-					third === (await format(third, settings))
+					(await codeLines(withoutWrapping))
 				) {
 					process.stdout.write(
 						`Delayed edit ${file} (${tsCommentWrap})\n`
@@ -110,8 +114,10 @@ for (const file of files) {
 				}
 			}
 
+			const pass = stable ? 'three' : 'four';
+
 			process.stdout.write(
-				`Changed on pass three ${file} (${tsCommentWrap})\n`
+				`Changed on pass ${pass} ${file} (${tsCommentWrap})\n`
 			);
 			counts.unstable++;
 		} catch (error) {

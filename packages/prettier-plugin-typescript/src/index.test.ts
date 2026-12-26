@@ -1047,6 +1047,62 @@ bar(missing);
 		}
 	});
 
+	test.each(['all', 'full-line'] as const)(
+		'joins comments one pass after Prettier puts them on their own lines with `%s`',
+		async (tsCommentWrap) => {
+			const input =
+				'function foo( // Comment 1\nbar\n) { // Comment 2\n}\n';
+			const first =
+				'function foo(bar) { // Comment 1\n  // Comment 2\n}\n';
+			const second =
+				'function foo(bar) {\n  // Comment 1\n  // Comment 2\n}\n';
+			const third = 'function foo(bar) {\n  // Comment 1 Comment 2\n}\n';
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				tsCommentWrap,
+			};
+			const disabled = { ...options, tsCommentWrap: 'none' as const };
+
+			await expect(format(input, disabled)).resolves.toBe(first);
+			await expect(format(first, disabled)).resolves.toBe(second);
+			await expect(format(second, disabled)).resolves.toBe(second);
+
+			await expect(format(input, options)).resolves.toBe(first);
+			await expect(format(first, options)).resolves.toBe(second);
+			await expect(format(second, options)).resolves.toBe(third);
+			await expect(format(third, options)).resolves.toBe(third);
+		}
+	);
+
+	test.each(['all', 'full-line'] as const)(
+		'parenthesizes the ternary branch after directive conversion with `%s`',
+		async (tsCommentWrap) => {
+			const input =
+				'const foo = bar ? baz :\n// eslint-disable no-undef\nqux;\n';
+			const options = {
+				experimentalTernaries: true,
+				parser,
+				plugins: [pluginTypeScript],
+				tsCommentWrap,
+			};
+			const output = await format(input, options);
+
+			expect(output).toBe(
+				'const foo =\n  bar ? baz : (\n    /* eslint-disable no-undef */\n    qux\n  );\n'
+			);
+			await expect(format(output, options)).resolves.toBe(output);
+
+			const disabled = { ...options, tsCommentWrap: 'none' as const };
+			const unwrapped = await format(input, disabled);
+
+			expect(unwrapped).toBe(
+				'const foo =\n  bar ? baz\n    // eslint-disable no-undef\n  : qux;\n'
+			);
+			await expect(format(unwrapped, disabled)).resolves.toBe(unwrapped);
+		}
+	);
+
 	test('wraps line comments inside an empty object', async () => {
 		const input =
 			'foo({\n  // This long paragraph will exceed the configured print width and wrap.\n}, bar);\n';
