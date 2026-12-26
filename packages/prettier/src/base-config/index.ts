@@ -37,6 +37,7 @@ const BASE_CONFIG: StandardConfigDefaults = {
 		'contentPolicy',
 		'author',
 		'contributors',
+		'maintainers',
 		'funding',
 		'homepage',
 		'repository',

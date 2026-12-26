@@ -18,6 +18,7 @@ exports[`is a valid Prettier config 1`] = `
     "contentPolicy",
     "author",
     "contributors",
+    "maintainers",
     "funding",
     "homepage",
     "repository",
