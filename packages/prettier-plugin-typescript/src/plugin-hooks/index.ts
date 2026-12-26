@@ -102,9 +102,12 @@ function assertCompatibleParser(
 }
 
 /**
- * Runs the callback with the earlier parser’s options or calls the fallback if
- * the parser or hook is missing. Preserves explicit location overrides across
- * hooks and uses the successful parser’s location functions for its AST.
+ * Adjusts the shared options in place for the earlier parser’s hook while the
+ * callback runs. Calls the fallback if the earlier parser or hook is missing.
+ *
+ * Restores the plugin list after delegation. Restores each location function
+ * unless the hook changed it or parsing succeeded. Explicit overrides carry
+ * over to the next hook.
  */
 export async function withPriorParserOptions<T>(
 	options: ParserOptions,
