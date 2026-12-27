@@ -1086,7 +1086,214 @@ describe.each(['oxc-ts', 'typescript'])('`%s` JSX detection', (parser) => {
 	});
 });
 
+describe.each(['oxc-ts', 'typescript'])('`%s` directive targets', (parser) => {
+	test.each(['all', 'full-line'] as const)(
+		'preserves the type argument suppression as comments move with `%s` wrapping',
+		async (tsCommentWrap) => {
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				tsCommentWrap,
+			};
+			const input =
+				'declare function f<U>(): void;\nf\n/* foo */\n// @ts-expect-error\n<T>();';
+			const first = await format(input, options);
+			const second = await format(first, options);
+			const third = await format(second, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(first);
+			await expect(
+				format(first, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(second);
+			await expect(
+				format(second, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(third);
+			expect(first).toBe(
+				'declare function f<U>(): void;\nf/* foo */\n// @ts-expect-error\n<T>();\n'
+			);
+			expect(second).toBe(
+				'declare function f<U>(): void;\nf /* foo */// @ts-expect-error\n<T>();\n'
+			);
+			expect(third).toBe(
+				'declare function f<U>(): void;\nf /* foo */ // @ts-expect-error\n<T>();\n'
+			);
+			await expect(format(third, options)).resolves.toBe(third);
+		}
+	);
+
+	test('keeps an ignore directive inside the type arguments', async () => {
+		const input =
+			'class A extends B<C\n// prettier-ignore\n/* foo */> { b  =  1 }';
+		const options = { parser, plugins: [pluginTypeScript] };
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(output);
+		expect(output).toBe(
+			'class A extends B<\n  C\n  // prettier-ignore\n  /* foo */\n> {\n  b = 1;\n}\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+});
+
 describe.each(PARSERS)('%s', (_, parser) => {
+	test('preserves word order when a case block moves beside its label', async () => {
+		const input =
+			'switch (a) {\n case 1: ;\n // one two three four five six\n { b(); };\n}';
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 30,
+			useTabs: true,
+			tabWidth: 4,
+		};
+		const first = await format(input, options);
+		const second = await format(first, options);
+		const third = await format(second, options);
+		const fourth = await format(third, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(first);
+		await expect(
+			format(first, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(second);
+		await expect(
+			format(second, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(third);
+		expect(first).toBe(
+			'switch (a) {\n\tcase 1: // one two three four five six\n\t{\n\t\tb();\n\t}\n}\n'
+		);
+		expect(second).toBe(
+			'switch (a) {\n\tcase 1: { // one two three four five six\n\t\tb();\n\t}\n}\n'
+		);
+		expect(third).toBe(
+			'switch (a) {\n\tcase 1: {\n\t\t// one two three four five six\n\t\tb();\n\t}\n}\n'
+		);
+		expect(fourth).toBe(
+			'switch (a) {\n\tcase 1: {\n\t\t// one two three four\n\t\t// five six\n\t\tb();\n\t}\n}\n'
+		);
+		await expect(format(fourth, options)).resolves.toBe(fourth);
+	});
+
+	test('keeps both comments when Prettier moves an ignore directive into a function body', async () => {
+		const input = 'function g\n// note\n// prettier-ignore\n() { b(); }';
+		const options = { parser, plugins: [pluginTypeScript] };
+		const first = await format(input, options);
+		const second = await format(first, options);
+		const third = await format(second, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(first);
+		await expect(
+			format(first, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(second);
+		expect(first).toBe(
+			'function g() // note\n// prettier-ignore\n{ b(); }\n'
+		);
+		expect(second).toBe(
+			'function g() {\n  // note\n  // prettier-ignore\n  b();\n}\n'
+		);
+		expect(third).toBe(
+			'function g() {\n  // note\n  /* prettier-ignore */\n  b();\n}\n'
+		);
+		await expect(format(third, options)).resolves.toBe(third);
+	});
+
+	test.each([
+		{
+			context: 'a statement that splits across lines',
+			input: 'if (a) { b(); } // nosem\ntarget(); // note\n',
+			output: 'if (a) {\n  b();\n} // nosem\ntarget(); // note\n',
+		},
+		{
+			context: 'a multi-line block',
+			input: 'foo(); /*\n * nosem */\nbar(secret); // explain the call\n',
+			output: 'foo(); /*\n * nosem */\nbar(secret); // explain the call\n',
+		},
+		{
+			context: 'an opening brace',
+			input: 'if (a) { // nosem\n  run(secret); // explain the call\n}\n',
+			output: 'if (a) {\n  // nosem\n  run(secret); // explain the call\n}\n',
+		},
+		{
+			context: 'an object literal',
+			input: 'const o = { // pragma: allowlist nextline secret\n  key: "abc", // explain the key\n};\n',
+			output: 'const o = {\n  // pragma: allowlist nextline secret\n  key: "abc", // explain the key\n};\n',
+		},
+	])(
+		'protects the line after a marker in $context',
+		async ({ input, output }) => {
+			const options = { parser, plugins: [pluginTypeScript] };
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(output);
+			await expect(format(input, options)).resolves.toBe(output);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
+	test('protects the marker’s target when Prettier moves a detached comma', async () => {
+		const input =
+			'const o = {\n  a: 1 // note\n  , // pragma: allowlist nextline secret\n  key: "secret", // explain\n};\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+		const first = await format(input, options);
+		const second = await format(first, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(first);
+		await expect(
+			format(first, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(first);
+		expect(first).toBe(
+			'const o = {\n  a: 1, // note\n  // pragma: allowlist nextline secret\n  key: "secret", // explain\n};\n'
+		);
+		expect(second).toBe(
+			'const o = {\n  // note\n  a: 1,\n  // pragma: allowlist nextline secret\n  key: "secret", // explain\n};\n'
+		);
+		await expect(format(second, options)).resolves.toBe(second);
+	});
+
+	test('wraps prose after a trailing detect-secrets marker', async () => {
+		const input =
+			'const a = 1; // pragma: allowlist nextline secret\n// Independent prose that should wrap cleanly here.\nconst b = 2;\n';
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 30 };
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(
+			'const a = 1; // pragma: allowlist nextline secret\n// Independent prose that\n// should wrap cleanly here.\nconst b = 2;\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test.each(['/*', '/**'])(
+		'preserves Markdown emphasis without a gutter in `%s` comments',
+		async (opener) => {
+			const input = `${opener}\n * Normal line\n **bold** line with many words to wrap across lines.\n */\nconst x = 1;\n`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 30,
+			};
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(output);
+			expect(output).toBe(input);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
 	test.each([
 		{ syntax: 'empty imports', code: 'import {} from "./foo.js";' },
 		{

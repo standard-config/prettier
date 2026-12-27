@@ -1,5 +1,6 @@
 import type { ParserOptions } from 'prettier';
 import type { TextRange } from '../types/index.ts';
+import { SEMGREP_PREVIOUS_LINE_PATTERN } from '@standard-config/utilities/constants';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { isNextLineDirective } from '../create-comment-syntax/index.ts';
 import { getLanguages } from '../parse-oxc/index.ts';
@@ -60,7 +61,7 @@ export default function inspectComments(
 	const hosts = new Map<number, number>();
 	const numericArrays: TextRange[] = [];
 	const protectedStarts = new Set<number>();
-	const ranges: TextRange[] = [];
+	const ranges: Array<TextRange & { trailing: boolean }> = [];
 	const text = options.originalText;
 	const visited = new Set<unknown>();
 	const stack = [{ node: ast, key: '' }];
@@ -107,12 +108,30 @@ export default function inspectComments(
 
 			for (const comment of comments) {
 				const start = options.locStart(comment);
+				const end = options.locEnd(comment);
 
-				if (separated) {
+				// Prettier can move comments before a block onto the preceding
+				// line. Reflow can reverse lines and directive conversion can
+				// leave a comment unprinted. Inside an expression, converting a
+				// directive beside another comment can change its target.
+				if (
+					separated ||
+					(type === 'BlockStatement' &&
+						!inList &&
+						comment.leading === true) ||
+					(comments.length > 1 &&
+						(comment.trailing === true ||
+							(!inList && comment !== comments[0])) &&
+						isNextLineDirective(text.slice(start, end)))
+				) {
 					protectedStarts.add(start);
 				}
 
-				ranges.push({ end: options.locEnd(comment), start });
+				ranges.push({
+					end,
+					start,
+					trailing: inList && !separated && comment.trailing === true,
+				});
 			}
 		}
 
@@ -174,8 +193,19 @@ export default function inspectComments(
 			}
 
 			if (Array.isArray(value)) {
+				// Prettier prints a lone switch block beside the case label.
+				const statements =
+					field === 'consequent'
+						? (value as Array<{ type: string }>).filter(
+								(item) => item.type !== 'EmptyStatement'
+							)
+						: undefined;
+				const singleBlock =
+					statements?.length === 1 &&
+					statements[0]!.type === 'BlockStatement';
+
 				for (const item of value) {
-					stack.push({ node: item, key: field });
+					stack.push({ node: item, key: singleBlock ? '' : field });
 				}
 			} else if (value && typeof value === 'object') {
 				stack.push({ node: value, key: '' });
@@ -211,7 +241,7 @@ export default function inspectComments(
 	// comments to keep the scan linear after sorting.
 	numericArrays.sort((a, b) => b.start - a.start);
 
-	for (const { end, start } of ranges) {
+	for (const { end, start, trailing } of ranges) {
 		while (numericArrays.length > 0 && numericArrays.at(-1)!.end <= start) {
 			numericArrays.pop();
 		}
@@ -254,11 +284,21 @@ export default function inspectComments(
 			lintEnd = lineEnd(text, end);
 		}
 
-		// A block directive can share a line with code, even inside a node that
-		// Prettier ignores. Its target starts on a later line.
+		// A detect-secrets marker must start its own line. A detached comma
+		// between comments can put it there. Keep Semgrep protection even after
+		// code. Prettier can leave just punctuation before the
+		// marker, as in `} // nosem`.
 		if (
 			isNextLineDirective(comment) ||
-			hasPhysicalNextLineSuppression(comment)
+			(hasPhysicalNextLineSuppression(comment) &&
+				(!trailing ||
+					SEMGREP_PREVIOUS_LINE_PATTERN.test(comment) ||
+					hasPhysicalNextLineSuppression(
+						text.slice(
+							text.lastIndexOf('\n', start - 1) + 1,
+							lineEnd(text, end)
+						)
+					)))
 		) {
 			searchFrom = lineEnd(text, end);
 		} else if (searchFrom !== undefined) {

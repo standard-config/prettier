@@ -165,7 +165,9 @@ function getReflowableContents(
 				hasCSpellNextLineSuppression(line)
 		) ||
 		(!isDocComment && commentLines.length === 1) ||
-		commentLines.slice(1).some((line) => !line.trimStart().startsWith('*'))
+		commentLines
+			.slice(1)
+			.some((line) => !/^\s*\*(?:[ \t]|\/$|$)/.test(line))
 	) {
 		return undefined;
 	}
