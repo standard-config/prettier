@@ -115,6 +115,7 @@ export default function createCommentSyntax(isLeading = false): CommentSyntax {
 		// whitespace before a directive. Keep `prettier-ignore` with adjacent
 		// prose because Prettier trims both ends before matching it.
 		isUnsafeLineStart: (word) =>
+			/^\u0085+$/u.test(word) ||
 			isUnsafeLineStart(word) ||
 			isUnsafeLineStart(trimDirectiveWhitespace(word)) ||
 			isPrettierIgnore(word),
@@ -382,7 +383,13 @@ export function isNextLineDirective(comment: string): boolean {
 		return NEXT_LINE_LINT_PATTERN.test(body);
 	}
 
-	return NEXT_LINE_DIRECTIVE_PATTERN.test(commentText);
+	// Reflow can move an opening Flow or Deno marker behind the first line’s
+	// asterisk. Other tools can require the marker at the opener.
+	return NEXT_LINE_DIRECTIVE_PATTERN.test(
+		isBlock
+			? commentText.replace(/^\*\s*(?=\$Flow|deno-lint-ignore)/i, '')
+			: commentText
+	);
 }
 
 /**

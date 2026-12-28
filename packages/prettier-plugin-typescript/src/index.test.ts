@@ -1427,6 +1427,21 @@ describe.each(['oxc-ts', 'typescript'])('`%s` JSX detection', (parser) => {
 });
 
 describe.each(['oxc-ts', 'typescript'])('`%s` directive targets', (parser) => {
+	test('keeps a suppression in an empty parameter list when a trailing comment moves', async () => {
+		const input =
+			'declare function foo(\n  // @ts-expect-error\n): Missing // Comment\n;\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			'declare function foo(\n  // @ts-expect-error\n): Missing; // Comment\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(output);
+	});
+
 	test.each(['all', 'full-line'] as const)(
 		'preserves the type argument suppression as comments move with `%s` wrapping',
 		async (tsCommentWrap) => {
@@ -1479,7 +1494,397 @@ describe.each(['oxc-ts', 'typescript'])('`%s` directive targets', (parser) => {
 	});
 });
 
+describe.each(['oxc-ts', 'typescript'])(
+	'%s directives in type annotations',
+	(parser) => {
+		test.each([
+			[
+				'a function return type',
+				'function foo()\n/* @ts-expect-error */\n: void {\n  // c8 ignore next\n  bar();\n}\n',
+			],
+			[
+				'a directive above the function body',
+				'function foo(a: A): B\n// Comment\n// TODO\n/* oxlint-disable-next-line no-warning-comments */\n{\n  bar();\n}\n',
+			],
+			[
+				'a note beside the directive above the function body',
+				'function foo(a: A): B\n// Comment\n// TODO\n/* note */ /* oxlint-disable-next-line no-warning-comments */\n{\n  bar();\n}\n',
+			],
+			[
+				'a line directive before a closing parenthesis',
+				'function foo(\n  a: A,\n  // oxlint-disable-next-line no-warning-comments\n)\n// Comment\n// TODO\n: B {\n  bar();\n}\n',
+			],
+			[
+				'a directive on an abstract method’s parameter',
+				'abstract class A {\n  abstract a\n  // Comment\n  // TODO\n  (\n    /* oxlint-disable-next-line no-warning-comments */ b\n  ): C;\n  foo;\n}\n',
+			],
+			[
+				'a directive on an untyped interface member',
+				'interface A {\n  a\n  // Comment\n  // TODO\n  ; /* oxlint-disable-next-line no-warning-comments */\n  b;\n}\n',
+			],
+			[
+				'a directive on an abstract method’s return type',
+				'abstract class A {\n  abstract a\n  // Comment\n  // TODO\n  (b: B): /* oxlint-disable-next-line no-warning-comments */ C;\n  d;\n}\n',
+			],
+			[
+				'a directive after an abstract method’s semicolon',
+				'abstract class A {\n  abstract a\n  // Comment\n  // TODO\n  (b: B): C; /* oxlint-disable-next-line no-warning-comments */\n  d;\n}\n',
+			],
+			[
+				'a class with an implements clause',
+				'class A extends X implements B /* oxlint-disable-next-line no-warning-comments */ {\n  a;\n  // Comment\n  // TODO\n  b;\n}\n',
+			],
+			[
+				'an abstract method signature',
+				'abstract class A {\n  /* oxlint-disable-next-line no-warning-comments */\n  abstract a\n  // Comment\n  // TODO\n  (b: B)\n  /* sync */\n  : C;\n}\n',
+			],
+		] as const)(
+			'preserves directive coverage across passes for %s',
+			async (_, input) => {
+				const options = { parser, plugins: [pluginTypeScript] };
+				let output: string = input;
+
+				for (let pass = 0; pass < 4; pass++) {
+					const expected = await format(output, {
+						...options,
+						tsCommentWrap: 'none',
+					});
+					output = await format(output, options);
+
+					expect(output).toBe(expected);
+				}
+
+				await expect(format(output, options)).resolves.toBe(output);
+			}
+		);
+
+		test('wraps independent prose after the suppressed member', async () => {
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const output = await format(
+				'type Foo = {\n  a: A /* oxlint-disable-next-line no-console */;\n  b: B;\n  // Remember to close the handle after use.\n  c: C;\n};\n',
+				options
+			);
+
+			expect(output).toBe(
+				'type Foo = {\n  a: A /* oxlint-disable-next-line no-console */;\n  b: B;\n  // Remember to close the\n  // handle after use.\n  c: C;\n};\n'
+			);
+			await expect(format(output, options)).resolves.toBe(output);
+		});
+	}
+);
+
+describe.each(['oxc-ts', 'typescript'])('%s abstract methods', (parser) => {
+	const options = { parser, plugins: [pluginTypeScript], printWidth: 37 };
+	const sentence = 'Remember to close the handle once the process exits.';
+	const wrapped =
+		'// Remember to close the handle\n  // once the process exits.';
+
+	test.each([
+		{ input: sentence, joined: sentence, final: wrapped },
+		{
+			input: 'Close the\n  // handle.',
+			joined: 'Close the handle.',
+			final: '// Close the handle.',
+		},
+	])(
+		'keeps the words in order as the return type comment moves past "$joined"',
+		async ({ final, input, joined }) => {
+			const source = `abstract class A {\n  abstract y\n  // ${input}\n  ()\n  /* sync */\n  : void;\n}\n`;
+			const plain = { ...options, tsCommentWrap: 'none' as const };
+			let output = await format(source, options);
+
+			expect(output).toBe(
+				`abstract class A {\n  abstract y() /* sync */\n  // ${joined}\n  : void;\n}\n`
+			);
+
+			for (let pass = 0; pass < 2; pass++) {
+				const next = await format(output, options);
+
+				expect(next).toBe(await format(output, plain));
+
+				output = next;
+			}
+
+			const result = await format(output, options);
+
+			expect(result).toBe(
+				`abstract class A {\n  ${final}\n  abstract y /* sync */(): void;\n}\n`
+			);
+			await expect(format(result, options)).resolves.toBe(result);
+		}
+	);
+
+	test('wraps prose when the return type has no comment', async () => {
+		const input = `abstract class A {\n  abstract y\n  // ${sentence}\n  () : void;\n}\n`;
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			`abstract class A {\n  abstract y(): void;\n  ${wrapped}\n}\n`
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+});
+
 describe.each(PARSERS)('%s', (_, parser) => {
+	test.each(['$FlowFixMe', 'deno-lint-ignore no-x'])(
+		'keeps trailing prose below a reflowed %s comment',
+		async (marker) => {
+			const options = { parser, plugins: [pluginTypeScript] };
+			const first = await format(
+				`{ /** ${marker} */\nfoo(a); // tail\n}\n`,
+				options
+			);
+
+			expect(first).toBe(`{\n  /** ${marker} */\n  foo(a); // tail\n}\n`);
+
+			const second = await format(first, options);
+
+			expect(second).toBe(
+				`{\n  /**\n   * ${marker}\n   */\n  foo(a); // tail\n}\n`
+			);
+			await expect(format(second, options)).resolves.toBe(second);
+		}
+	);
+
+	test.each([
+		{
+			marker: 'oxlint-disable-next-line no-debugger',
+			body: 'debugger; // note',
+		},
+		{ marker: '@ts-expect-error', body: '// c8 ignore next\n  x();' },
+	])(
+		'keeps comments in place when a brace moves past %s',
+		async ({ body, marker }) => {
+			const options = { parser, plugins: [pluginTypeScript] };
+			const input = `function f()\n/* a */\n/* ${marker} */\n{${body}\n}\n`;
+			const first = await format(input, options);
+
+			expect(first).toBe(
+				`function f() /* a */\n/* ${marker} */\n{\n  ${body}\n}\n`
+			);
+
+			const second = await format(first, options);
+
+			expect(second).toBe(
+				`function f /* a */() /* ${marker} */\n{\n  ${body}\n}\n`
+			);
+
+			const third = await format(second, options);
+
+			expect(third).toBe(
+				`function f /* a */ /* ${marker} */() {\n  ${body}\n}\n`
+			);
+			await expect(format(third, options)).resolves.toBe(third);
+		}
+	);
+
+	test.each([
+		[
+			'a parameter',
+			'function foo(\n  bar /* oxlint-disable-next-line no-warning-comments */\n) {\n  // Comment\n  // TODO\n  baz(bar);\n}\n',
+		],
+		[
+			'a call’s opening parenthesis',
+			'foo /* oxlint-disable-next-line no-warning-comments */(\n  a,\n  // Comment\n  // TODO\n  b,\n);\n',
+		],
+		[
+			'an argument with an inline block comment',
+			'foo(\n  a /* oxlint-disable-next-line no-warning-comments */,\n  b,\n  /* log */ true,\n);\n// Comment\n// TODO\nbar();\n',
+		],
+		[
+			'the first array element onto the directive’s line',
+			'const list = [ /* oxlint-disable-next-line no-warning-comments */\n  a,\n  // Comment\n  // TODO\n  b,\n];\n',
+		],
+		[
+			'a comma past a block comment',
+			'foo(\n  a\n  /* Note */,\n  /* oxlint-disable-next-line no-warning-comments */\n  b,\n);\n// Comment\n// TODO\nbar();\n',
+		],
+		[
+			'a call onto the first argument’s line',
+			'foo(\n  /* oxlint-disable-next-line no-warning-comments */ a,\n  b,\n);\n// Comment\n// TODO\nbar();\n',
+		],
+		[
+			'a comma before the directive',
+			'foo(\n  a\n  /* oxlint-disable-next-line no-warning-comments */,\n  b,\n  // Comment\n  // TODO\n  c,\n);\n',
+		],
+		[
+			'a directive above the next element’s comments',
+			'const foo = [\n  a\n  // Comment\n  // TODO\n  , /* oxlint-disable-next-line no-warning-comments */\n  b,\n];\n',
+		],
+		[
+			'a directive in a catch parameter above earlier prose',
+			'try {\n  foo();\n}\n// Comment\n// TODO\ncatch ({ x,\n  /* oxlint-disable-next-line no-warning-comments */ y }) {\n  bar();\n}\n',
+		],
+		[
+			'a directive above prose despite a note in the catch parameter',
+			'try {\n  foo();\n}\n// Comment\n// TODO\ncatch (error /* note */) /* oxlint-disable-next-line no-warning-comments */ {\n  bar();\n}\n',
+		],
+		[
+			'a directive past a function in a catch parameter',
+			'try {\n  a();\n}\n/* oxlint-disable-next-line no-warning-comments */ catch ({\n  m = () => {\n    return 1;\n  },\n}) {\n  b();\n  // Comment\n  // TODO\n  c();\n}\n',
+		],
+		[
+			'a directive inside a try block',
+			'try\n/* oxlint-disable-next-line no-warning-comments */ {\n  foo();\n  // Comment\n  // TODO\n  bar();\n} finally {}\n',
+		],
+		[
+			'a directive beside the first case label',
+			'switch (a\n/* oxlint-disable-next-line no-warning-comments */) {\n  case 1:\n  // Comment\n  // TODO\n  bar();\n}\n',
+		],
+		[
+			'a destructured property',
+			'const {\n  foo /* oxlint-disable-next-line no-warning-comments */,\n  bar\n} = baz;\n// Comment\n// TODO\nrun(foo, bar);\n',
+		],
+		[
+			'a declaration in a loop header',
+			'for (const\n/* oxlint-disable-next-line no-warning-comments */\n{ a, b } of c) {\n// Comment\n// TODO\nrun(a, b);\n}\n',
+		],
+		[
+			'a method name',
+			'class Foo {\n  bar\n  /* @ts-expect-error */\n  ()\n  {\n    // c8 ignore next\n    baz();\n  }\n}\n',
+		],
+		[
+			'a conditional branch',
+			'export const foo = bar\n ? 1\n /* @ts-expect-error */\n : 2;\n// c8 ignore next\nbaz();\n',
+		],
+		[
+			'a case label',
+			'switch (foo) {\n case 1\n /* @ts-expect-error */\n : {\n // c8 ignore next\n bar();\n }\n}\n',
+		],
+	] as const)(
+		'preserves directive coverage when Prettier moves %s',
+		async (_, input) => {
+			const options = { parser, plugins: [pluginTypeScript] };
+			let output: string = input;
+
+			for (let pass = 0; pass < 3; pass++) {
+				const expected = await format(output, {
+					...options,
+					tsCommentWrap: 'none',
+				});
+
+				output = await format(output, options);
+
+				expect(output).toBe(expected);
+			}
+
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
+	test.each([
+		[
+			'the first statement in a catch block',
+			'try {\n  a();\n}\n/* oxlint-disable-next-line no-warning-comments */ catch ({\n  message,\n}) {\n  b();\n  // Comment\n  // TODO\n  c();\n  // Remember to close the handle after use.\n  d();\n}\n',
+			'try {\n  a();\n} catch ({ message }) {\n  /* oxlint-disable-next-line no-warning-comments */ b();\n  // Comment\n  // TODO\n  c();\n  // Remember to close the\n  // handle after use.\n  d();\n}\n',
+		],
+		[
+			'an arrow function body',
+			'const foo = () =>\n  /* oxlint-disable-next-line no-console */\n  console.log(1);\n// Remember to close the handle after use.\nvoid foo;\n',
+			'const foo = () =>\n  /* oxlint-disable-next-line no-console */\n  console.log(1);\n// Remember to close the handle\n// after use.\nvoid foo;\n',
+		],
+		[
+			'a binary operand',
+			'const foo =\n  1 +\n  /* oxlint-disable-next-line no-console */\n  console.log(1);\n// Remember to close the handle after use.\nvoid foo;\n',
+			'const foo =\n  1 +\n  /* oxlint-disable-next-line no-console */\n  console.log(1);\n// Remember to close the handle\n// after use.\nvoid foo;\n',
+		],
+		[
+			'a logical operand',
+			'const foo =\n  bar &&\n  /* oxlint-disable-next-line no-console */\n  console.log(1);\n// Remember to close the handle after use.\nvoid foo;\n',
+			'const foo =\n  bar &&\n  /* oxlint-disable-next-line no-console */\n  console.log(1);\n// Remember to close the handle\n// after use.\nvoid foo;\n',
+		],
+		[
+			'an initializer',
+			'const value =\n  /* oxlint-disable-next-line no-console */\n  console.log(1);\n// Remember to close the handle after use.\nconsume(value);\n',
+			'const value =\n  /* oxlint-disable-next-line no-console */\n  console.log(1);\n// Remember to close the handle\n// after use.\nconsume(value);\n',
+		],
+		[
+			'a call following another argument',
+			'foo(\n  a /* oxlint-disable-next-line no-console */,\n  console.log(1),\n  // Remember to close the handle after use.\n  b,\n);\n',
+			'foo(\n  a /* oxlint-disable-next-line no-console */,\n  console.log(1),\n  // Remember to close the\n  // handle after use.\n  b,\n);\n',
+		],
+		[
+			'a call with a trailing comment',
+			'foo(\n  a /* oxlint-disable-next-line no-console */,\n  console.log(1), // note\n  // Remember to close the handle after use.\n  b,\n);\n',
+			'foo(\n  a /* oxlint-disable-next-line no-console */,\n  console.log(1), // note\n  // Remember to close the\n  // handle after use.\n  b,\n);\n',
+		],
+		[
+			'a call followed by a block comment on its own line',
+			'foo(\n  a /* oxlint-disable-next-line no-console */,\n  console.log(1),\n  /* Note */\n  // Remember to close the handle after use.\n  b,\n);\n',
+			'foo(\n  a /* oxlint-disable-next-line no-console */,\n  console.log(1),\n  /* Note */\n  // Remember to close the\n  // handle after use.\n  b,\n);\n',
+		],
+		[
+			'an argument',
+			'foo(\n  /* @ts-expect-error */\n  a,\n  // Remember to close the handle after use.\n  b,\n);\n// Remember to close the handle after use.\nbar();\n',
+			'foo(\n  /* @ts-expect-error */\n  a,\n  // Remember to close the\n  // handle after use.\n  b,\n);\n// Remember to close the handle\n// after use.\nbar();\n',
+		],
+	])(
+		'wraps independent prose after a directive above %s',
+		async (_, input, expected) => {
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
+			const output = await format(input, options);
+
+			expect(output).toBe(expected);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
+	test.each([
+		[
+			'a closing brace',
+			'function f() {\n  foo();\n  // Remember to close the handle after use.\n}\n\n/* @ts-expect-error */\nbar();\n',
+			'function f() {\n  foo();\n  // Remember to close the\n  // handle after use.\n}\n\n/* @ts-expect-error */\nbar();\n',
+		],
+		[
+			'an opening brace',
+			'foo(\n  // Remember to close the handle after use.\n  {\n    // @ts-expect-error\n    a: 1,\n  },\n);\n',
+			'foo(\n  // Remember to close the\n  // handle after use.\n  {\n    /* @ts-expect-error */\n    a: 1,\n  },\n);\n',
+		],
+	])('wraps independent prose beside %s', async (_, input, expected) => {
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+		const output = await format(input, options);
+
+		expect(output).toBe(expected);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps the first comment lines separate and wraps later prose', async () => {
+		const input =
+			'function f() /* oxlint-disable-next-line no-warning-comments */\n{\n// x\n// TODO\n0;\n// independent prose must also wrap at the chosen width\n1;\n}\n';
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 28 };
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			'function f /* oxlint-disable-next-line no-warning-comments */() {\n  // x\n  // TODO\n  0;\n  // independent prose must\n  // also wrap at the chosen\n  // width\n  1;\n}\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps a standalone NEL from starting an Oxlint directive', async () => {
+		const input =
+			'// Explain why \u0085 oxlint-disable-next-line no-console\nconsole.log(1);\n';
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 20 };
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			'// Explain\n// why \u0085 oxlint-disable-next-line\n// no-console\nconsole.log(1);\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
 	test('keeps the line below a multi-line Istanbul hint intact', async () => {
 		const input =
 			'/* istanbul ignore next --\n * nosemgrep */ foo();\neval(b); // short note\n';
@@ -1518,6 +1923,57 @@ describe.each(PARSERS)('%s', (_, parser) => {
 			).resolves.toBe(input);
 		}
 	);
+
+	test.each([
+		[
+			'@ts-expect-error',
+			'import {\n  foo as bar,\n  // @ts-expect-error\n  /* Comment 1 */ baz as // Comment 2\n  qux,\n  quux,\n} from "./foo";\n',
+		],
+		[
+			'eslint-disable-line no-restricted-imports',
+			'import {\n  foo as bar,\n  // eslint-disable-line no-restricted-imports\n  /* Comment 1 */ baz as // Comment 2\n  qux,\n  quux,\n} from "./foo";\n',
+		],
+		[
+			'eslint-disable-next-line no-restricted-imports',
+			'import {\n  foo as bar,\n  baz as\n  // eslint-disable-next-line no-restricted-imports\n  /* Comment 1 */ // Comment 2\n  qux,\n  quux,\n} from "./foo";\n',
+		],
+	] as const)(
+		'keeps `%s` on its own line as import comments move',
+		async (directive, input) => {
+			const options = { parser, plugins: [pluginTypeScript] };
+			const reference = { ...options, tsCommentWrap: 'none' as const };
+			const first = await format(input, options);
+			const second = await format(first, options);
+
+			expect(first).toBe(
+				`import {\n  foo as bar,\n  // ${directive}\n  /* Comment 1 */ // Comment 2\n  baz as qux,\n  quux,\n} from "./foo";\n`
+			);
+			expect(second).toBe(
+				`import {\n  foo as bar,\n  // ${directive}\n  // Comment 2\n  /* Comment 1 */ baz as qux,\n  quux,\n} from "./foo";\n`
+			);
+			await expect(format(input, reference)).resolves.toBe(first);
+			await expect(format(first, reference)).resolves.toBe(second);
+			await expect(format(second, options)).resolves.toBe(second);
+		}
+	);
+
+	test('converts consecutive Istanbul hints in one pass across a logical expression', async () => {
+		const input =
+			'foo =\n  // istanbul ignore next\n  bar &&\n  // istanbul ignore next\n  baz &&\n  // istanbul ignore next\n  qux;\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			input.replaceAll(
+				'// istanbul ignore next',
+				'/* istanbul ignore next */'
+			)
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+	});
 
 	test('keeps the call after a counted Istanbul hint on the next line', async () => {
 		const input =

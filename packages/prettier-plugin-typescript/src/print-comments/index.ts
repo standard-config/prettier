@@ -90,7 +90,7 @@ function prepareComments(
 	options: ParserOptions,
 	documents: Map<AttachedComment, Doc>
 ): void {
-	const { attachments, fallThroughOffsets, protectedStarts } =
+	const { attachments, fallThroughOffsets, protectedStarts, unsplittable } =
 		inspectComments(ast, options);
 	const { locEnd, locStart, originalText: text, tabWidth } = options;
 	const leadingEnd = LEADING_COMMENTS_PATTERN.exec(text)![0].length;
@@ -107,9 +107,14 @@ function prepareComments(
 				const syntax = createCommentSyntax(
 					locStart(anchor) < leadingEnd
 				);
+				const paragraph = printUnits(
+					getCommentUnits(lines, { syntax, tabWidth })
+				);
 				documents.set(
 					anchor,
-					printUnits(getCommentUnits(lines, { syntax, tabWidth }))
+					unsplittable.has(node)
+						? doc.utils.removeLines(paragraph)
+						: paragraph
 				);
 				anchor = undefined;
 				lines = [];

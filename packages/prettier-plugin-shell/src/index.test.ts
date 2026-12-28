@@ -2624,6 +2624,29 @@ corge
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test.each([
+	['no-break space', '\u00A0'],
+	['zero-width space', '\u200B'],
+])('keeps a %s from starting a ShellCheck directive', async (_, space) => {
+	const input = `#!/bin/bash\n\necho a\n# Explain why ${space} shellcheck disable=SC2086\necho $x\n`;
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		printWidth: 14,
+	};
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+
+	const output = await format(input, options);
+
+	expect(output).toBe(
+		`#!/bin/bash\n\necho a\n# Explain why ${space} shellcheck\n# disable=SC2086\necho $x\n`
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('reflows prose starting with `ShellCheck`, `Region`, `Bats`, `Flux:`, or `Oar`', async () => {
 	const input = `# foo bar baz
 # ShellCheck misreads this foo bar baz qux

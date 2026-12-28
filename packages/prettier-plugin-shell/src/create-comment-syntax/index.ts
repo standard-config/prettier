@@ -69,9 +69,8 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 		isUnsafeLineStart: (word, isLastWord) =>
 			NEXT_LINE_DIRECTIVE_PATTERN.test(word) ||
 			hasPhysicalLineSuppression(`# ${word}`) ||
-			UNSAFE_LINE_START_PATTERN.test(
-				word.replace(SHELLCHECK_WHITESPACE_PATTERN, '')
-			) ||
+			SHELLCHECK_WHITESPACE_PATTERN.test(word) ||
+			UNSAFE_LINE_START_PATTERN.test(word) ||
 			(isLeading &&
 				isLastWord &&
 				PRAGMA_VARIANT_PATTERN.test(word.trim())),

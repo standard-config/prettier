@@ -4,10 +4,14 @@ import { SEMGREP_PREVIOUS_LINE_PATTERN } from '@standard-config/utilities/consta
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import {
 	canTargetSameLine,
+	hasSameLineLintDirective,
 	isNextLineDirective,
 } from '../create-comment-syntax/index.ts';
 import { getLanguages } from '../parse-oxc/index.ts';
-import { skipWhitespaceForward } from '../skip-whitespace/index.ts';
+import {
+	skipWhitespaceBackward,
+	skipWhitespaceForward,
+} from '../skip-whitespace/index.ts';
 
 export type AttachedComment = {
 	leading?: boolean;
@@ -25,6 +29,12 @@ export type CommentContext = {
 	fallThroughOffsets: Set<number>;
 	hosts: Map<number, number>;
 	protectedStarts: Set<number>;
+	unsplittable: Set<Attachment>;
+};
+
+type AbstractMethod = {
+	key: Attachment;
+	value: { returnType?: Attachment };
 };
 
 type ArrayElement = {
@@ -63,10 +73,23 @@ export default function inspectComments(
 	const fallThroughOffsets = new Set<number>();
 	const hosts = new Map<number, number>();
 	const closingLines = new Set<number>();
+	// Each item can end a directive’s protection on the line containing the
+	// stored offset. Most items need only their first line.
+	const itemLines = new Map<number, number>();
+	const methodEnds = new Map<Attachment, number>();
 	const protectedRanges: TextRange[] = [];
 	const protectedStarts = new Set<number>();
-	const ranges: Array<TextRange & { trailing: boolean }> = [];
+	const ranges: Array<
+		TextRange & {
+			directive: boolean;
+			leading: boolean;
+			owner: Attachment;
+			startsLine: boolean;
+			trailing: boolean;
+		}
+	> = [];
 	const text = options.originalText;
+	const unsplittable = new Set<Attachment>();
 	const visited = new Set<unknown>();
 	const stack = [{ node: ast, key: '' }];
 	let firstJSX = text.length;
@@ -83,6 +106,28 @@ export default function inspectComments(
 		const owner = node as Attachment;
 		const { comments, type } = owner;
 		const inList = LIST_KEYS.has(key);
+
+		if (
+			key === 'body' ||
+			key === 'cases' ||
+			key === 'consequent' ||
+			key === 'directives'
+		) {
+			const start = options.locStart(node);
+			itemLines.set(start, start);
+		}
+
+		// A nonempty block closes on its own line, even when the directive is
+		// in the block’s last statement.
+		if (
+			type === 'BlockStatement' &&
+			'body' in node &&
+			Array.isArray(node.body) &&
+			node.body.length > 0
+		) {
+			const close = options.locEnd(node) - 1;
+			itemLines.set(close, close);
+		}
 
 		if (Array.isArray(comments)) {
 			attachments.set(owner, inList);
@@ -113,6 +158,8 @@ export default function inspectComments(
 			for (const comment of comments) {
 				const start = options.locStart(comment);
 				const end = options.locEnd(comment);
+				const value = text.slice(start, end);
+				const nextLine = isNextLineDirective(value);
 
 				// Prettier can move comments before a block onto the preceding
 				// line. Reflow can reverse lines and directive conversion can
@@ -120,6 +167,14 @@ export default function inspectComments(
 				// directive beside another comment can change its target.
 				if (
 					separated ||
+					// Prettier can attach a directive inside an import or export
+					// as a leading comment on the specifier. Check its position.
+					(((key === 'specifiers' &&
+						start >= options.locStart(node)) ||
+						(!comment.leading &&
+							!comment.trailing &&
+							('params' in node || 'parameters' in node))) &&
+						(nextLine || hasSameLineLintDirective(value))) ||
 					(type === 'BlockStatement' &&
 						!inList &&
 						comment.leading === true) ||
@@ -128,15 +183,53 @@ export default function inspectComments(
 					((comments.length > 1 || type === 'SwitchCase') &&
 						(comment.trailing === true ||
 							(!inList && comment !== comments[0])) &&
-						isNextLineDirective(text.slice(start, end)))
+						nextLine)
 				) {
 					protectedStarts.add(start);
 				}
 
+				const trailing = !separated && comment.trailing === true;
+
+				// A detect-secrets marker must start its own line. A detached
+				// comma between comments can put it there. Keep Semgrep
+				// protection after code. Prettier can leave just punctuation
+				// before the marker, as in `} // nosem`.
+				const directive =
+					nextLine ||
+					(hasPhysicalNextLineSuppression(value) &&
+						(!inList ||
+							!trailing ||
+							SEMGREP_PREVIOUS_LINE_PATTERN.test(value) ||
+							hasPhysicalNextLineSuppression(
+								text.slice(
+									text.lastIndexOf('\n', start - 1) + 1,
+									lineEnd(text, end)
+								)
+							)));
+
+				const startsLine =
+					text
+						.slice(text.lastIndexOf('\n', start - 1) + 1, start)
+						.trim() === '';
+
 				ranges.push({
+					directive,
 					end,
+					// A separator between comments can move before both and put
+					// the directive beside the earlier comment.
+					leading:
+						startsLine &&
+						comment.leading === true &&
+						!separated &&
+						(inList ||
+							key === 'directTarget' ||
+							key === 'specifiers' ||
+							key === 'types' ||
+							type === 'TSUnionType'),
+					owner,
 					start,
-					trailing: inList && !separated && comment.trailing === true,
+					startsLine,
+					trailing,
 				});
 			}
 		}
@@ -179,6 +272,20 @@ export default function inspectComments(
 				Boolean(node.typeParameters))
 		) {
 			hasTypeSyntax = true;
+		}
+
+		// Prettier can bring comments on an abstract method’s name and return
+		// type together, then reverse line comments on a later pass.
+		if (type === 'TSAbstractMethodDefinition') {
+			const method = node as AbstractMethod;
+			// Prettier can print comments on the name below the signature.
+			methodEnds.set(method.key, lineEnd(text, options.locEnd(node)));
+
+			if (method.value.returnType?.comments) {
+				unsplittable.add(method.key);
+				// Comments later in the signature can move onto its first line.
+				itemLines.set(options.locStart(node), options.locEnd(node));
+			}
 		}
 
 		if (type === 'SwitchStatement') {
@@ -234,7 +341,18 @@ export default function inspectComments(
 					stack.push({ node: item, key: singleBlock ? '' : field });
 				}
 			} else if (value && typeof value === 'object') {
-				stack.push({ node: value, key: '' });
+				// For a leading directive on its own line, protection can end
+				// at the first line of code in these positions.
+				const directTarget =
+					field === 'init' ||
+					(field === 'right' &&
+						(type === 'LogicalExpression' ||
+							type === 'BinaryExpression')) ||
+					(type === 'ArrowFunctionExpression' && field === 'body');
+				stack.push({
+					node: value,
+					key: directTarget ? 'directTarget' : '',
+				});
 			}
 		}
 	}
@@ -261,15 +379,19 @@ export default function inspectComments(
 				hasStrayBlockCommentStart(text, ranges)
 			: text.includes('</') || text.includes('/>'));
 	let searchFrom: number | undefined;
+	let itemsRemaining = 0;
 	let targetEnd = -1;
 	let lintEnd = -1;
 	let trailingEnd = -1;
 
-	// These protected ranges cannot nest. Consume them in source order along
-	// with the comments to keep the scan linear after sorting.
+	// Consume protected ranges in source order along with the comments to keep
+	// the scan linear after sorting.
 	protectedRanges.sort((a, b) => b.start - a.start);
 
-	for (const { end, start, trailing } of ranges) {
+	for (const [
+		index,
+		{ directive, end, leading, owner, start, startsLine, trailing },
+	] of ranges.entries()) {
 		while (
 			protectedRanges.length > 0 &&
 			protectedRanges.at(-1)!.end <= start
@@ -277,14 +399,51 @@ export default function inspectComments(
 			protectedRanges.pop();
 		}
 
-		if (searchFrom !== undefined) {
-			// Prettier can pull a comma or semicolon onto the preceding line.
+		// A separator before a complete item and a forced break after it keep
+		// the item off the directive’s line. A directive beside the opening
+		// delimiter can still join the first item.
+		if (
+			itemsRemaining > 0 &&
+			searchFrom !== undefined &&
+			searchFrom < start
+		) {
+			const codeEnd = skipWhitespaceBackward(text, start);
+			const item =
+				hosts.get(codeEnd) ??
+				(/[,;]/.test(text[codeEnd - 1]!)
+					? hosts.get(skipWhitespaceBackward(text, codeEnd - 1))
+					: undefined);
+
+			if (
+				item !== undefined &&
+				item >= searchFrom &&
+				/[,;]/.test(text[skipWhitespaceBackward(text, item) - 1]!) &&
+				(text.startsWith('//', start) ||
+					(text.slice(codeEnd, start).includes('\n') &&
+						text.slice(end, lineEnd(text, end)).trim() === ''))
+			) {
+				itemLines.set(item, item);
+			}
+		}
+
+		// Prettier can pull the rest of a header onto a directive’s line.
+		// Include the first line of the next statement, case or member.
+		while (searchFrom !== undefined && searchFrom < start) {
 			const offset = text.slice(searchFrom, start).search(/[^\s,;]/);
 
-			if (offset !== -1) {
-				targetEnd = lineEnd(text, searchFrom + offset);
-				searchFrom = undefined;
+			if (offset === -1) {
+				break;
 			}
+
+			const codeStart: number = searchFrom + offset;
+			const last = itemLines.get(codeStart);
+			targetEnd = lineEnd(text, last ?? codeStart);
+
+			if (last !== undefined && itemsRemaining > 0) {
+				itemsRemaining--;
+			}
+
+			searchFrom = itemsRemaining > 0 ? targetEnd : undefined;
 		}
 
 		if (
@@ -309,11 +468,7 @@ export default function inspectComments(
 			protectedStarts.add(start);
 		}
 
-		trailingEnd =
-			comment.startsWith('//') &&
-			text.slice(text.lastIndexOf('\n', start - 1) + 1, start).trim()
-				? end
-				: -1;
+		trailingEnd = comment.startsWith('//') && !startsLine ? end : -1;
 
 		// Without a semicolon, a comment after ambiguous JSX can keep the next
 		// statement out of a TypeScript comparison.
@@ -338,27 +493,73 @@ export default function inspectComments(
 			lintEnd = lineEnd(text, end);
 		}
 
-		// A detect-secrets marker must start its own line. A detached comma
-		// between comments can put it there. Keep Semgrep protection even after
-		// code. Prettier can leave just punctuation before the
-		// marker, as in `} // nosem`.
-		if (
-			isNextLineDirective(comment) ||
-			(hasPhysicalNextLineSuppression(comment) &&
-				(!trailing ||
-					SEMGREP_PREVIOUS_LINE_PATTERN.test(comment) ||
-					hasPhysicalNextLineSuppression(
-						text.slice(
-							text.lastIndexOf('\n', start - 1) + 1,
-							lineEnd(text, end)
-						)
-					)))
-		) {
-			// Prettier and Istanbul can find their target on the same line.
-			// Keep any wider protection from a preceding directive.
-			searchFrom = canTargetSameLine(comment)
-				? Math.max(searchFrom ?? end, end)
-				: lineEnd(text, end);
+		if (directive) {
+			// Prettier can print earlier comments below a directive, even
+			// across intervening notes. Once we cross code, protect only prose
+			// whose owner can print at or after the directive.
+			let crossesCode = false;
+
+			for (let i = index - 1; i >= 0; i--) {
+				const previous = ranges[i]!;
+
+				if (previous.directive) {
+					break;
+				}
+
+				crossesCode ||= /[^\s,;():]/.test(
+					text.slice(previous.end, ranges[i + 1]!.start)
+				);
+
+				if (
+					previous.startsLine &&
+					previous.owner !== owner &&
+					(!crossesCode ||
+						(methodEnds.get(previous.owner) ??
+							options.locStart(previous.owner)) >= start)
+				) {
+					protectedStarts.add(previous.start);
+				}
+			}
+
+			// A block comment before a closing delimiter can join the next
+			// comment when Prettier prints the result again.
+			if (
+				trailing &&
+				comment.startsWith('//') &&
+				/[)\]}]/.test(text[skipWhitespaceForward(text, end)]!)
+			) {
+				protectedStarts.add(start);
+			}
+
+			// Prettier and Istanbul can find their target on the same line. Use
+			// the same boundary before and after conversion, without shortening
+			// protection from a preceding directive.
+			const block =
+				startsLine && comment.startsWith('//')
+					? `/*${comment.slice(2)} */`
+					: comment;
+
+			if (canTargetSameLine(block)) {
+				searchFrom = Math.max(searchFrom ?? end, end);
+			} else {
+				const endOfLine = lineEnd(text, end);
+				const inline = text.slice(end, endOfLine).trim() !== '';
+
+				// Skip any header between a directive and its owner.
+				searchFrom = Math.max(
+					searchFrom ?? end,
+					endOfLine,
+					options.locStart(owner)
+				);
+
+				// Prettier can move a leading directive past a comma or brace
+				// and onto the first item, even after a long header.
+				if (inline && !trailing) {
+					itemsRemaining = 2;
+				} else if (inline || !leading) {
+					itemsRemaining ||= 1;
+				}
+			}
 		} else if (searchFrom !== undefined) {
 			searchFrom = Math.max(searchFrom, end);
 		}
@@ -368,6 +569,7 @@ export default function inspectComments(
 		fallThroughOffsets,
 		hosts,
 		protectedStarts,
+		unsplittable,
 	};
 }
 
