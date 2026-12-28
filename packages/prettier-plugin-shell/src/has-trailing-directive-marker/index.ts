@@ -5,17 +5,23 @@ import { PBS_DIRECTIVE_PATTERN } from '../constants/index.ts';
  */
 export default function hasTrailingDirectiveMarker(
 	lines: ReadonlyArray<string>,
-	index: number
+	index: number,
+	continued = false,
+	commentLines?: ReadonlySet<number>
 ): boolean {
-	for (
-		let lineIndex = index;
-		lines[lineIndex]?.endsWith('\\');
-		lineIndex -= 1
-	) {
-		if (PBS_DIRECTIVE_PATTERN.test(lines[lineIndex]!)) {
+	let lineIndex = index;
+
+	while (lines[lineIndex]?.endsWith('\\')) {
+		// Only a comment can start the directive, but any line can continue it.
+		if (
+			commentLines?.has(lineIndex) !== false &&
+			PBS_DIRECTIVE_PATTERN.test(lines[lineIndex]!)
+		) {
 			return true;
 		}
+
+		lineIndex -= 1;
 	}
 
-	return false;
+	return continued && lineIndex < 0;
 }

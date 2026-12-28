@@ -11,7 +11,10 @@ export const BLOCK_DIRECTIVE_PATTERN =
 export const CONFIGURATION_COMMENT_PATTERN =
 	/^(?:eslint(?:-env)?|exported|globals?)(?=[ \t]|$)/i;
 
-// Vitest’s coverage converter reads the first range marker on a source line.
+// Vitest’s coverage converter reads hints anywhere on a source line.
+export const COUNTED_COVERAGE_PATTERN =
+	/(?:c8|istanbul|node:coverage|v8)[^\S\n]+ignore[^\S\n]+next[^\S\n]+\d+(?=\W|$)/i;
+
 export const COVERAGE_RANGE_PATTERN =
 	/(?:c8|istanbul|node:coverage|v8)\s+ignore\s+(?:start|stop)(?=\W|$)/i;
 

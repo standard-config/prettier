@@ -41,16 +41,23 @@ export default async function wrapComments(
 	}
 
 	let index = 0;
+	let continuesPBS = false;
 
 	while (index < lines.length) {
 		if (!commentLines.has(index)) {
+			// Only comments start PBS directives, but any line can continue
+			// one.
+			continuesPBS &&= lines[index]!.endsWith('\\');
 			index += 1;
 			continue;
 		}
 
 		const indentation = getIndentation(lines[index]!);
 		const isLeading = index < leadingEnd;
-		const isBelowDirective = isBelowNextLineDirective(lines, index, found);
+		// PBS continuations can cross the indentation boundary between blocks.
+		const continued = continuesPBS;
+		const isBelowDirective =
+			continued || isBelowNextLineDirective(lines, index, found);
 		const block: string[] = [];
 		const start = index;
 
@@ -72,9 +79,14 @@ export default async function wrapComments(
 			syntax: isBelowDirective
 				? {
 						...syntax,
-						isLineKept: (texts, lineIndex, lines) =>
+						isLineKept: (texts, lineIndex, blockLines) =>
 							lineIndex === 0 ||
-							syntax.isLineKept(texts, lineIndex, lines),
+							hasTrailingDirectiveMarker(
+								block,
+								lineIndex - 1,
+								continued
+							) ||
+							syntax.isLineKept(texts, lineIndex, blockLines),
 					}
 				: syntax,
 			tabWidth: options.tabWidth,
@@ -106,14 +118,15 @@ export default async function wrapComments(
 		// Keep an empty `#` line after a PBS directive or continuation line
 		// ending in a backslash. Torque reads the following line as part of
 		// that directive.
-		if (
-			EMPTY_COMMENT_PATTERN.test(block.at(-1)!) &&
-			hasTrailingDirectiveMarker(
-				formattedBlock,
-				formattedBlock.length - 1
-			)
-		) {
+		continuesPBS = hasTrailingDirectiveMarker(
+			formattedBlock,
+			formattedBlock.length - 1,
+			continued
+		);
+
+		if (continuesPBS && EMPTY_COMMENT_PATTERN.test(block.at(-1)!)) {
 			formattedBlock.push('#');
+			continuesPBS = false;
 		}
 
 		const end = Math.min(lineStarts[index]!, text.length);

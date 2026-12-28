@@ -1480,6 +1480,81 @@ describe.each(['oxc-ts', 'typescript'])('`%s` directive targets', (parser) => {
 });
 
 describe.each(PARSERS)('%s', (_, parser) => {
+	test('keeps the line below a multi-line Istanbul hint intact', async () => {
+		const input =
+			'/* istanbul ignore next --\n * nosemgrep */ foo();\neval(b); // short note\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		await expect(format(input, options)).resolves.toBe(input);
+	});
+
+	test('protects a TypeScript suppression after a line separator in an Istanbul hint', async () => {
+		const input =
+			'/* istanbul ignore next: why\u2028@ts-expect-error */ (() => {})();\n/** @type {Missing} */\nlet x;\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		await expect(format(input, options)).resolves.toBe(input);
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'full-line' })
+		).resolves.toBe(input);
+	});
+
+	test.each(['c8 ignore start', 'eslint-disable no-console'])(
+		'protects a TypeScript suppression in a block starting with `%s`',
+		async (directive) => {
+			const input = `/* ${directive} --\n * @ts-expect-error */\n/** @type {Missing} */\nlet x;\n`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 40,
+			};
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(format(input, options)).resolves.toBe(input);
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'full-line' })
+			).resolves.toBe(input);
+		}
+	);
+
+	test('keeps the call after a counted Istanbul hint on the next line', async () => {
+		const input =
+			'/* istanbul ignore next 1 */ foo();\nbar(); // short note\nbaz();\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+
+		await expect(format(input, options)).resolves.toBe(input);
+	});
+
+	test.each([
+		[
+			'a Prettier ignore directive',
+			'/* prettier-ignore */ const a = 1 +   2;',
+		],
+		['an Istanbul hint', 'const a = /* istanbul ignore next */ fn();'],
+		[
+			'an Istanbul hint with a dash-separated reason',
+			'const a = /* istanbul ignore next -- why */ fn();',
+		],
+		[
+			'an Istanbul hint with a colon-separated reason',
+			'const a = /* istanbul ignore next: why */ fn();',
+		],
+	])('wraps independent prose after %s', async (_, statement) => {
+		const input = `${statement}\n// This comment belongs to the next statement and wraps independently.\nconst b = 2;\n`;
+		const expected = `${statement}\n// This comment belongs to the next statement and\n// wraps independently.\nconst b = 2;\n`;
+		const trailing = `${statement}\nconst b = 2; // This comment belongs to the next statement and wraps independently.\n`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 52 };
+
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+		await expect(format(input, options)).resolves.toBe(expected);
+		await expect(format(trailing, options)).resolves.toBe(expected);
+		await expect(format(expected, options)).resolves.toBe(expected);
+	});
+
 	test('preserves word order when a case block moves beside its label', async () => {
 		const input =
 			'switch (a) {\n case 1: ;\n // one two three four five six\n { b(); };\n}';
@@ -2168,6 +2243,34 @@ bar(missing);
 			'const x = [\n\t// oxlint-disable-next-line x\n\t1,\n\t22,\n\t33, // note\n\t44,\n\t55,\n\t// @ts-ignore\n\t66,\n];\n'
 		);
 		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('moves independent prose before a directive with another sibling', async () => {
+		const input =
+			'function f() {\n  foo(); // note\n  // eslint-disable-next-line no-console\n  // console.log(a);\n}\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			'function f() {\n  // note\n  foo();\n  // eslint-disable-next-line no-console\n  // console.log(a);\n}\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('moves trailing prose without converting a directive before a switch closes', async () => {
+		const input =
+			'switch (a) {\n  case b: foo(); // note\n  // @ts-ignore\n}\n';
+		const options = { parser, plugins: [pluginTypeScript] };
+		const output = await format(input, options);
+		const second = await format(output, options);
+
+		expect(output).toBe(
+			'switch (a) {\n  case b:\n    foo(); // note\n  // @ts-ignore\n}\n'
+		);
+		expect(second).toBe(
+			'switch (a) {\n  case b:\n    // note\n    foo();\n  // @ts-ignore\n}\n'
+		);
+		await expect(format(second, options)).resolves.toBe(second);
 	});
 
 	test('keeps trailing comments beside a TypeScript suppression', async () => {
@@ -9775,6 +9878,41 @@ foo(); // bargitleaks:allow
 // waldo fred plugh
 foo(); // bargitleaks:allow
 `);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('keeps the first statement within a joined coverage hint’s line count', async () => {
+		const input =
+			'// // istanbul ignore next 2\n// This prose is long enough to wrap onto more than one line.\ntarget();\n';
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+
+		await expect(format(input, options)).resolves.toBe(input);
+	});
+
+	test('wraps prose when a number follows a coverage example on a separate line', async () => {
+		const input =
+			'/* mention v8 ignore next\n2 */\n// This prose is long enough to wrap onto more than one line.\ntarget();\n';
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+
+		await expect(format(input, options)).resolves.toBe(
+			'/* mention v8 ignore next\n2 */\n// This prose is long enough to\n// wrap onto more than one line.\ntarget();\n'
+		);
+	});
+
+	test('keeps a counted coverage hint intact after Prettier joins comments', async () => {
+		const hint = 'istanbul ignore next 2';
+		const input = `switch (x) {\ncase 1:\n// ${hint}\n//\n{ b(); }\n}\n`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 24 };
+		const plainOptions = { ...options, tsCommentWrap: 'none' as const };
+		let output = input;
+
+		for (let pass = 0; pass < 4; pass += 1) {
+			const plain = await format(output, plainOptions);
+			output = await format(output, options);
+
+			expect(output).toBe(plain);
+		}
+
 		await expect(format(output, options)).resolves.toBe(output);
 	});
 

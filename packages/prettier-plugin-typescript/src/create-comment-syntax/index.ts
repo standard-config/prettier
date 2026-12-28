@@ -12,6 +12,7 @@ import {
 import {
 	BLOCK_DIRECTIVE_PATTERN,
 	CONFIGURATION_COMMENT_PATTERN,
+	COUNTED_COVERAGE_PATTERN,
 	COVERAGE_RANGE_PATTERN,
 	FALL_THROUGH_PATTERN,
 	LEGAL_TAG_PATTERN,
@@ -136,7 +137,7 @@ export default function createCommentSyntax(isLeading = false): CommentSyntax {
 		isUnsafeReflow: (lines) =>
 			lines.some(
 				(line) =>
-					COVERAGE_RANGE_PATTERN.test(line) ||
+					hasCoverageMarker(line) ||
 					hasFlowPragma(line.trimEnd()) ||
 					hasLineSuppression(line) ||
 					hasEditorModeline(line) ||
@@ -329,6 +330,22 @@ function getLastCommentLine(comment: string): string {
 }
 
 /**
+ * Checks whether a directive can cover code right after its closing delimiter.
+ * Limit this to one line. A later line of the same block can carry its own
+ * suppression for the code below.
+ */
+export function canTargetSameLine(comment: string): boolean {
+	return (
+		/^\/\*\s*(?:istanbul\s+ignore\s+next\b(?!\s+\d+\b)|prettier-ignore\s*\*\/$)/i.test(
+			comment
+		) &&
+		!comment.includes('*//*', 2) &&
+		getLastCommentLine(comment) === comment &&
+		!hasPhysicalNextLineSuppression(comment)
+	);
+}
+
+/**
  * Checks for a directive that applies to the next line.
  */
 export function isNextLineDirective(comment: string): boolean {
@@ -337,6 +354,15 @@ export function isNextLineDirective(comment: string): boolean {
 		return comment
 			.split(TOUCHING_BLOCK_COMMENT_BOUNDARY)
 			.some(isNextLineDirective);
+	}
+
+	// A block that opens with a lint or coverage directive can still end with a
+	// TypeScript suppression.
+	if (
+		hasTypeScriptSuppression(comment) ||
+		COUNTED_COVERAGE_PATTERN.test(comment)
+	) {
+		return true;
 	}
 
 	const commentText = getCommentText(comment);
@@ -356,10 +382,7 @@ export function isNextLineDirective(comment: string): boolean {
 		return NEXT_LINE_LINT_PATTERN.test(body);
 	}
 
-	return (
-		NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
-		hasTypeScriptSuppression(comment)
-	);
+	return NEXT_LINE_DIRECTIVE_PATTERN.test(commentText);
 }
 
 /**
@@ -427,10 +450,17 @@ export function hasSonarMarker(body: string): boolean {
 }
 
 /**
- * Checks for a Gitleaks suppression or a coverage range marker.
+ * Checks for a coverage range marker or a counted hint anywhere on the line.
+ */
+export function hasCoverageMarker(line: string): boolean {
+	return (
+		COVERAGE_RANGE_PATTERN.test(line) || COUNTED_COVERAGE_PATTERN.test(line)
+	);
+}
+
+/**
+ * Checks for a Gitleaks suppression, coverage range marker, or counted hint.
  */
 export function hasLineSensitiveMarker(text: string): boolean {
-	return (
-		GITLEAKS_ALLOW_PATTERN.test(text) || COVERAGE_RANGE_PATTERN.test(text)
-	);
+	return GITLEAKS_ALLOW_PATTERN.test(text) || hasCoverageMarker(text);
 }

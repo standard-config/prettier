@@ -335,6 +335,21 @@ test.each([
 	}
 );
 
+test('wraps independent prose after a trailing Prettier ignore marker', async () => {
+	const input =
+		'echo a # prettier-ignore\n# This comment belongs to the next statement and wraps independently.\necho b\n';
+	const expected =
+		'echo a # prettier-ignore\n# This comment belongs to the next\n# statement and wraps independently.\necho b\n';
+	const options = {
+		filepath: 'foo.sh',
+		plugins: [pluginShell],
+		printWidth: 40,
+	};
+
+	await expect(format(input, options)).resolves.toBe(expected);
+	await expect(format(expected, options)).resolves.toBe(expected);
+});
+
 test('keeps directives that cover the next line next to their code', async () => {
 	const options = {
 		parser: 'sh',
@@ -1207,6 +1222,56 @@ test('reflows comments that start with `$-` and no option', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('wraps prose after a heredoc containing a PBS marker', async () => {
+	const heredoc = "cat << 'E\\'\n#PBS -N a \\\nE\\\n";
+	const input = `${heredoc}# This comment belongs to the next statement and wraps independently.\necho b\n`;
+	const expected = `${heredoc}# This comment belongs to the next\n# statement and wraps independently.\necho b\n`;
+	const options = {
+		filepath: 'job.bash',
+		plugins: [pluginShell],
+		printWidth: 40,
+	};
+
+	await expect(format(input, options)).resolves.toBe(expected);
+	await expect(format(expected, options)).resolves.toBe(expected);
+});
+
+test('keeps a PBS continuation across a line of shell code', async () => {
+	const input =
+		"#PBS -v X='first \\\necho data \\\n  # This comment holds continuation data and must stay on the same line.'\necho b\n";
+	const options = {
+		filepath: 'job.bash',
+		plugins: [pluginShell],
+		printWidth: 40,
+	};
+
+	await expect(format(input, options)).resolves.toBe(input);
+	await expect(
+		format(input, { ...options, shCommentWrap: 'full-line' })
+	).resolves.toBe(input);
+});
+
+test('keeps PBS continuations across changes in indentation', async () => {
+	const directive =
+		'#PBS -N a \\\n  # continued \\\n# another line \\\n# final text that should stay on one line exactly as submitted.\n';
+	const input = `${directive}# This independent comment still wraps.\n`;
+	const expected = `${directive}# This independent\n# comment still wraps.\n`;
+	const options = {
+		filepath: 'job.bash',
+		plugins: [pluginShell],
+		printWidth: 25,
+	};
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(format(input, options)).resolves.toBe(expected);
+	await expect(
+		format(input, { ...options, shCommentWrap: 'full-line' })
+	).resolves.toBe(expected);
+	await expect(format(expected, options)).resolves.toBe(expected);
+});
+
 test.each([
 	{
 		input: '#PBS -N foo \\\n#\nbar    baz\n',
@@ -1215,6 +1280,10 @@ test.each([
 	{
 		input: '#PBS -N foo \\\n#bar \\\n#\nbaz    qux\n',
 		output: '#PBS -N foo \\\n#bar \\\n#\nbaz qux\n',
+	},
+	{
+		input: '#PBS -N a \\\n  # continued \\\n# another line \\\n#\necho    b\n',
+		output: '#PBS -N a \\\n  # continued \\\n# another line \\\n#\necho b\n',
 	},
 ])(
 	'keeps empty lines that continue PBS directives',

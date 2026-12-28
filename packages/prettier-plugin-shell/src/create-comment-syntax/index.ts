@@ -110,10 +110,11 @@ function isDirectiveVariant(text: string, isLeading: boolean): boolean {
  */
 export function isSchedulerDirectiveLine(
 	lines: ReadonlyArray<string>,
-	index: number
+	index: number,
+	commentLines?: ReadonlySet<number>
 ): boolean {
 	return (
 		SCHEDULER_DIRECTIVE_PATTERN.test(lines[index]!) ||
-		hasTrailingDirectiveMarker(lines, index - 1)
+		hasTrailingDirectiveMarker(lines, index - 1, false, commentLines)
 	);
 }

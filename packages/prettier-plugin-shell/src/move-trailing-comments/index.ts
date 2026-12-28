@@ -164,7 +164,7 @@ export default async function moveTrailingComments(
 
 		// After a trailing backslash, the next line becomes part of the PBS
 		// directive, even if it’s a comment.
-		if (hasTrailingDirectiveMarker(lines, target - 1)) {
+		if (hasTrailingDirectiveMarker(lines, target - 1, false, fullLine)) {
 			continue;
 		}
 
@@ -203,6 +203,7 @@ export default async function moveTrailingComments(
 		const markedCode = await printWithoutComments(
 			buildText(
 				lines,
+				fullLine,
 				candidates,
 				(move, number) =>
 					`#${markPrefix}${number}_${move.comment.slice(1)}`
@@ -222,7 +223,12 @@ export default async function moveTrailingComments(
 			return undefined;
 		}
 
-		const movedText = buildText(lines, safeMoves, (move) => move.comment);
+		const movedText = buildText(
+			lines,
+			fullLine,
+			safeMoves,
+			(move) => move.comment
+		);
 
 		// Moves add only comment lines, which go blank when stripped.
 		codePromise ??= printWithoutComments(text, options);
@@ -321,6 +327,7 @@ export default async function moveTrailingComments(
  */
 function buildText(
 	lines: ReadonlyArray<string>,
+	fullLine: ReadonlySet<number>,
 	moves: ReadonlyArray<Move>,
 	renderComment: (move: Move, number: number) => string
 ): string {
@@ -341,7 +348,7 @@ function buildText(
 			([number, move]) => move.indentation + renderComment(move, number)
 		);
 
-		for (const comment of comments) {
+		for (const [position, comment] of comments.entries()) {
 			const previousLine = movedLines.at(-1);
 
 			// An empty comment line keeps a moved comment from joining the
@@ -351,7 +358,8 @@ function buildText(
 				previousLine !== undefined &&
 				COMMENT_LINE_PATTERN.test(previousLine) &&
 				!/^[ \t]*#[ \t]*$/.test(previousLine) &&
-				!isSchedulerDirectiveLine(movedLines, movedLines.length - 1)
+				(position > 0 ||
+					!isSchedulerDirectiveLine(codeLines, index - 1, fullLine))
 			) {
 				movedLines.push(`${getIndentation(comment)}#`);
 			}
@@ -365,7 +373,7 @@ function buildText(
 			comments.length > 0 &&
 			COMMENT_LINE_PATTERN.test(line) &&
 			!/^[ \t]*#[ \t]*$/.test(line) &&
-			!isSchedulerDirectiveLine(codeLines, index)
+			!isSchedulerDirectiveLine(codeLines, index, fullLine)
 		) {
 			movedLines.push(`${getIndentation(line)}#`);
 		}

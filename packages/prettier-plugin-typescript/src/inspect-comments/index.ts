@@ -2,7 +2,10 @@ import type { ParserOptions } from 'prettier';
 import type { TextRange } from '../types/index.ts';
 import { SEMGREP_PREVIOUS_LINE_PATTERN } from '@standard-config/utilities/constants';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
-import { isNextLineDirective } from '../create-comment-syntax/index.ts';
+import {
+	canTargetSameLine,
+	isNextLineDirective,
+} from '../create-comment-syntax/index.ts';
 import { getLanguages } from '../parse-oxc/index.ts';
 import { skipWhitespaceForward } from '../skip-whitespace/index.ts';
 
@@ -120,7 +123,9 @@ export default function inspectComments(
 					(type === 'BlockStatement' &&
 						!inList &&
 						comment.leading === true) ||
-					(comments.length > 1 &&
+					// Moving a sibling before the switch closes must not
+					// enable directive conversion on a later pass.
+					((comments.length > 1 || type === 'SwitchCase') &&
 						(comment.trailing === true ||
 							(!inList && comment !== comments[0])) &&
 						isNextLineDirective(text.slice(start, end)))
@@ -349,7 +354,11 @@ export default function inspectComments(
 						)
 					)))
 		) {
-			searchFrom = lineEnd(text, end);
+			// Prettier and Istanbul can find their target on the same line.
+			// Keep any wider protection from a preceding directive.
+			searchFrom = canTargetSameLine(comment)
+				? Math.max(searchFrom ?? end, end)
+				: lineEnd(text, end);
 		} else if (searchFrom !== undefined) {
 			searchFrom = Math.max(searchFrom, end);
 		}

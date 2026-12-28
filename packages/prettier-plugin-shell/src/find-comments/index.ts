@@ -2,6 +2,7 @@ import type { ShellOptions } from '../types/index.ts';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { createSourceIndex, parse, walk } from 'sh-syntax';
+import { IGNORE_MARKER_PATTERN } from '../constants/index.ts';
 
 type FoundComments = {
 	/**
@@ -88,6 +89,8 @@ export function isBelowNextLineDirective(
 	return (
 		isBelowPhysicalSuppression(lines, index) ||
 		(column !== undefined &&
+			(fullLine.has(index - 1) ||
+				!IGNORE_MARKER_PATTERN.test(lineAbove.slice(column))) &&
 			NEXT_LINE_DIRECTIVE_PATTERN.test(
 				lineAbove.slice(column).replace(/^#[ \t]*/, '')
 			))

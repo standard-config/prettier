@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { format, getSupportInfo } from 'prettier';
 import { BLOCK_DIRECTIVE_PATTERN } from '../constants/index.ts';
 import {
+	canTargetSameLine,
 	hasSameLineLintDirective,
 	hasTypeScriptSuppression,
 	isNextLineDirective,
@@ -234,7 +235,15 @@ export default async function findComments(
 			// Prettier terminates every printed script with a line break.
 			let start = markedCode.indexOf('\n', printedEnd) + 1;
 
-			if (isTypeScript) {
+			if (canTargetSameLine(commentText)) {
+				const suffix = markedCode
+					.slice(printedEnd, start - 1)
+					.replaceAll(MARKED_COMMENT_PATTERN, '');
+
+				if (/[^\s,;]/.test(suffix)) {
+					start = printedEnd;
+				}
+			} else if (isTypeScript) {
 				// TypeScript skips blank and `//` lines, including comments
 				// that Prettier moved across tokens while printing.
 				while (start < markedCode.length) {

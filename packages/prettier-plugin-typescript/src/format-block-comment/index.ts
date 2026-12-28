@@ -25,12 +25,12 @@ import {
 	hasPhysicalNextLineSuppression,
 } from '@standard-config/utilities/line-suppressions';
 import {
-	COVERAGE_RANGE_PATTERN,
 	LEGAL_TAG_PATTERN,
 	TOUCHING_BLOCK_COMMENT_BOUNDARY,
 } from '../constants/index.ts';
 import {
 	hasClosingLineSuppression,
+	hasCoverageMarker,
 	hasFallThroughMarker,
 	hasFlowPragma,
 	hasLineSensitiveMarker,
@@ -78,7 +78,7 @@ const DOC_SYNTAX = {
 	isUnsafeReflow: (lines) =>
 		lines.some(
 			(line) =>
-				COVERAGE_RANGE_PATTERN.test(line) ||
+				hasCoverageMarker(line) ||
 				hasFlowPragma(line.trimEnd()) ||
 				hasCSpellDirective(line) ||
 				hasEditorModeline(line) ||
@@ -159,7 +159,7 @@ function getReflowableContents(
 		hasReactRefreshReset(comment) ||
 		commentLines.some(
 			(line) =>
-				COVERAGE_RANGE_PATTERN.test(line) ||
+				hasCoverageMarker(line) ||
 				hasCSpellDirective(line) ||
 				hasCSpellLineSuppression(line) ||
 				hasCSpellNextLineSuppression(line)

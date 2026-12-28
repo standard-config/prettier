@@ -253,6 +253,17 @@ test('doesn’t separate moved comments from scheduler directives next to them',
 	).resolves.toBe("#PBS -v 'FOO=foo \\\n#bar baz'\n# quux\nqux\n");
 });
 
+test.each([
+	['a command', 'PBS -N x \\\\'],
+	['a heredoc', "cat << 'E\\\\'\n#PBS -N a \\\nE\\\\"],
+])('moves trailing comments after PBS text in %s', async (_, prefix) => {
+	const input = `${prefix}\n# Existing paragraph\necho b # note\n`;
+
+	await expect(moveTrailingComments(input, OPTIONS, reprint)).resolves.toBe(
+		`${prefix}\n# Existing paragraph\n#\n# note\necho b\n`
+	);
+});
+
 test('keeps comments in place when moving them would continue a PBS directive', async () => {
 	const input = "#PBS -v 'FOO=foo \\\nbar # baz\n";
 	const inputWithContinuedLine = "#PBS -v 'FOO=foo \\\n#bar \\\nbaz # qux\n";
