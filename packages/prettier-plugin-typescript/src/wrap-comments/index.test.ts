@@ -421,7 +421,7 @@ test('separates moved comments from the `//` comments above them', async () => {
 		'// foo\n//\n// baz\nbar();\n'
 	);
 	await expect(wrap('if (foo) { // bar\nbaz(); // qux\n}\n')).resolves.toBe(
-		'if (foo) {\n  // bar\n  // qux\n  baz();\n}\n'
+		'if (foo) {\n  // bar\n  //\n  // qux\n  baz();\n}\n'
 	);
 	await expect(wrap('//#region\n//\nfoo(); // bar\n')).resolves.toBe(
 		'//#region\n//\n// bar\nfoo();\n'

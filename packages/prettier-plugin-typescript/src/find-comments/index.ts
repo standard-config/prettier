@@ -7,13 +7,16 @@ import {
 } from '@standard-config/utilities/line-suppressions';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { format, getSupportInfo } from 'prettier';
+import { BLOCK_DIRECTIVE_PATTERN } from '../constants/index.ts';
 import {
 	hasSameLineLintDirective,
 	hasTypeScriptSuppression,
 	isNextLineDirective,
+	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
 import { isFlowFile } from '../create-oxc-parser/index.ts';
-import inspectComments from '../inspect-comments/index.ts';
+import inspectComments, { lineEnd } from '../inspect-comments/index.ts';
+import { skipWhitespaceForward } from '../skip-whitespace/index.ts';
 
 export type FoundComment = TextRange & { isTrailing: boolean };
 
@@ -151,8 +154,15 @@ export default async function findComments(
 	const blockEnd = /\*\/(?!\/\*)/g;
 	const comments = new Map<number, FoundComment>();
 	const { directiveTargets } = found;
+	const suppressedStarts = new Set<number>();
+	const suppressedLines = new Set<number>();
+	let followsMovedComment = false;
+	let followsBlock = false;
+	const directives: TextRange[] = [];
+	let previous: TextRange | undefined;
 	let previousStart = -1;
 	let previousEnd = 0;
+	let trailingStart: number | undefined;
 
 	for (const match of markedCode.matchAll(MARK_PATTERN)) {
 		const index = match[1]!
@@ -167,6 +177,8 @@ export default async function findComments(
 			return found;
 		}
 
+		const above = previous;
+		previous = comment;
 		previousStart = comment.start;
 		const lineStart = markedCode.lastIndexOf('\n', match.index - 1) + 1;
 
@@ -188,15 +200,27 @@ export default async function findComments(
 
 		// A conversion can leave a directive in place but split the line it
 		// covers. Compare printed code without our position marks.
-		if (
+		const sameLine =
 			hasSameLineLintDirective(commentText) ||
-			hasCSpellLineSuppression(commentText)
-		) {
+			hasCSpellLineSuppression(commentText);
+
+		if (sameLine) {
+			// A comma or a block comment can separate the end of the suppressed
+			// code from the directive.
+			suppressedLines.add(lineEnd(text, comment.start));
 			const prefix = markedCode.slice(lineStart, match.index);
 			const suffix = markedCode.slice(printedEnd).split('\n', 1)[0]!;
 			directiveTargets.push(
 				`${prefix.replaceAll(MARKED_COMMENT_PATTERN, '').trim()}\n${suffix.replaceAll(MARKED_COMMENT_PATTERN, '').trim()}`
 			);
+		}
+
+		// TypeScript also skips intervening line comments.
+		if (
+			suppressedStarts.has(comment.start) &&
+			commentText.startsWith('//')
+		) {
+			suppressedStarts.add(skipWhitespaceForward(text, comment.end));
 		}
 
 		const isTypeScript = hasTypeScriptSuppression(commentText);
@@ -206,6 +230,7 @@ export default async function findComments(
 			hasCSpellNextLineSuppression(commentText) ||
 			isNextLineDirective(commentText)
 		) {
+			suppressedStarts.add(skipWhitespaceForward(text, comment.end));
 			// Prettier terminates every printed script with a line break.
 			let start = markedCode.indexOf('\n', printedEnd) + 1;
 
@@ -233,6 +258,59 @@ export default async function findComments(
 			);
 		}
 
+		if (above) {
+			const gap = text.slice(above.end, comment.start);
+			const adjacent = gap.trim() === '';
+
+			// Prettier can move a suppression across intervening comments and a
+			// detached semicolon onto the previous statement.
+			if (!adjacent && !/^[\s;(]+$/.test(gap)) {
+				trailingStart = undefined;
+			} else if (
+				text.startsWith('//', above.start) &&
+				!isOnOwnLine(text, above.start, above.end)
+			) {
+				trailingStart = above.start;
+			}
+
+			if (
+				sameLine &&
+				trailingStart !== undefined &&
+				(!options.semi || !adjacent)
+			) {
+				found.protectedStarts.add(trailingStart);
+			}
+
+			// If Prettier moves a comment onto code, converting a later comment
+			// in the group can change what a suppression covers.
+			followsMovedComment &&= adjacent;
+
+			if (followsMovedComment) {
+				found.protectedStarts.add(comment.start);
+			}
+
+			followsBlock =
+				(followsBlock || text.startsWith('/*', above.start)) &&
+				adjacent &&
+				commentText.startsWith('//');
+
+			if (
+				followsBlock &&
+				BLOCK_DIRECTIVE_PATTERN.test(
+					trimDirectiveWhitespace(
+						commentText.replace(/^\/\/[ \t]*/, '')
+					)
+				) &&
+				isOnOwnLine(text, comment.start, comment.end)
+			) {
+				directives.push(comment);
+			}
+		}
+
+		if (isTrailing && isOnOwnLine(text, comment.start, comment.end)) {
+			followsMovedComment = true;
+		}
+
 		// A block comment can share a line with code on either side, so leave
 		// it as written unless it occupies its own lines.
 		if (
@@ -251,6 +329,27 @@ export default async function findComments(
 	found.comments = [...comments.values()].toSorted(
 		(a, b) => a.start - b.start
 	);
+
+	// A block can move across one token per pass. Converting a line comment
+	// beside it can then join or split a suppressed line.
+	if (
+		directives.length > 0 &&
+		(suppressedStarts.size > 0 || suppressedLines.size > 0)
+	) {
+		for (const [end, start] of found.hosts) {
+			if (
+				suppressedStarts.has(start) ||
+				suppressedLines.has(lineEnd(text, end))
+			) {
+				for (const directive of directives) {
+					if (directive.start > start && directive.end < end) {
+						found.protectedStarts.add(directive.start);
+					}
+				}
+			}
+		}
+	}
+
 	return found;
 }
 

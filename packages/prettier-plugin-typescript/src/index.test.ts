@@ -233,6 +233,346 @@ async function getMDXNodeTypes(text: string): Promise<string[]> {
 	return root.children.map(({ type }) => type);
 }
 
+test.each([
+	{
+		context: 'independent trailing prose before a suppressed statement',
+		input: 'foo(); // independent prose long enough to wrap at this width\n/* eslint-disable-line no-console */ console.log(1);\n',
+		output: '// independent prose long enough to wrap\n// at this width\nfoo();\n/* eslint-disable-line no-console */ console.log(\n\t1,\n);\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'an inline link after @see',
+		input: '/** @see [the title](https://example.test) for details. */\nfunction foo() {}\n',
+		output: '/**\n * @see [the title](https://example.test) for details.\n */\nfunction foo() {}\n',
+		settings: {},
+	},
+	{
+		context: 'wrapping after a URL in @see',
+		input: '/**\n * @see https://example.com\n * Always remember to check which data the script can actually process.\n */\nfunction foo() {}\n',
+		output: '/**\n * @see https://example.com Always\n *     remember to check which data the\n *     script can actually process.\n */\nfunction foo() {}\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'an independent directive before a suppressed statement',
+		input: 'function foo() {\n\t/* Setup */\n\t// eslint-disable no-console\n\tconsole.log(1);\n\tdebugger; // eslint-disable-line no-debugger\n}\n',
+		output: 'function foo() {\n\t/* Setup */\n\t/* eslint-disable no-console */\n\tconsole.log(1);\n\tdebugger; // eslint-disable-line no-debugger\n}\n',
+		settings: {},
+	},
+	{
+		context: 'directive conversion inside a member chain',
+		input: 'foo()\n// why\n// eslint-disable-line x\n.bar()\n',
+		output: 'foo()\n\t// why\n\t/* eslint-disable-line x */\n\t.bar();\n',
+		settings: {},
+	},
+	{
+		context: 'a standalone tag after a list item',
+		input: '/**\n * 10. An item.\n * <span>\n *     ```sh\n *     echo   foo\n *     ```\n */\nfunction foo() {}\n',
+		output: '/**\n * 10. An item.\n * <span>\n *     ```sh\n *     echo   foo\n *     ```\n */\nfunction foo() {}\n',
+		settings: {},
+	},
+	{
+		context: 'a hyphenated name in @see',
+		input: '/** @see Foo-barVeryLongIdentifierThatAlmostFillsTheLine for details. */\nfunction foo() {}\n',
+		output: '/**\n * @see Foo-barVeryLongIdentifierThatAlmostFillsTheLine for\n *     details.\n */\nfunction foo() {}\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'the description of a member reference in @see',
+		input: '/** @see AVeryLongIdentifierThatAlmostFillsTheLine#foo for details. */\nfunction foo() {}\n',
+		output: '/**\n * @see AVeryLongIdentifierThatAlmostFillsTheLine#foo for\n *     details.\n */\nfunction foo() {}\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a list fence after inline HTML',
+		input: '// 10. An item.\n// <span>More text</span>\n//     ```sh\n//     echo   foo\n//     ```\nfoo();\n',
+		output: '// 10. An item. <span>More text</span>\n//     ```sh\n//     echo   foo\n//     ```\nfoo();\n',
+		settings: {},
+	},
+	{
+		context: 'a space before a tab in a code fence',
+		input: '/**\n * ```ts\n * bar();\n *\tbaz();\n * \tqux();\n * ```\n */\nfoo();',
+		output: '/**\n * ```ts\n * bar();\n *\tbaz();\n * \tqux();\n * ```\n */\nfoo();\n',
+		settings: {},
+	},
+	{
+		context: 'blank lines in indented code',
+		input: '/**\n *     foo();\n *\n *\n *     bar();\n */\nfoo()',
+		output: '/**\n *     foo();\n *\n *\n *     bar();\n */\nfoo();\n',
+		settings: {},
+	},
+	{
+		context: 'a code fence after a list continuation',
+		input: '/**\n * 1. Run these commands from the root\n * of the repository:\n *     ```sh\n *     pnpm   install\n *     pnpm build\n *     ```\n * 2. Done.\n */\nfoo()',
+		output: '/**\n * 1. Run these commands from the root of the repository:\n *     ```sh\n *     pnpm   install\n *     pnpm build\n *     ```\n * 2. Done.\n */\nfoo();\n',
+		settings: {},
+	},
+	{
+		context: 'independent prose around a suppressed function',
+		input: '// eslint-disable-next-line no-console\nfunction foo() {\n\t/* Setup. */\n\tbar(); // short\n}\n\nbaz(); // independent prose long enough to wrap at this width\n',
+		output: '/* eslint-disable-next-line no-console */\nfunction foo() {\n\t/* Setup. */\n\t// short\n\tbar();\n}\n\n// independent prose long enough to wrap\n// at this width\nbaz();\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a nonbreaking space in the comment above moved prose',
+		input: 'function foo() { // Set up the\u00A0cache.\n\tbar(); // Independent note\n}\n',
+		output: 'function foo() {\n\t// Set up the\u00A0cache.\n\t// Independent note\n\tbar();\n}\n',
+		settings: {},
+	},
+	{
+		context: 'a paragraph break after a comment on an opening brace',
+		input: 'function foo() { // Set up the cache.\n\tbar(); // Independent note\n}\n',
+		output: 'function foo() {\n\t// Set up the cache.\n\t//\n\t// Independent note\n\tbar();\n}\n',
+		settings: {},
+	},
+	{
+		context:
+			'a separator containing a nonbreaking space after a brace comment',
+		input: 'if (foo) { // First.\n\t//\u00A0\n\t// Second.\n\tbar();\n}\n',
+		output: 'if (foo) {\n\t// First.\n\t//\n\t// Second.\n\tbar();\n}\n',
+		settings: {},
+	},
+	{
+		context: 'a paragraph break beside a nonbreaking space inside a line',
+		input: '// First.\n//\n// Second\u00A0line.\n//\n// Third.\nfoo();',
+		output: '// First.\n//\n// Second\u00A0line.\n//\n// Third.\nfoo();\n',
+		settings: {},
+	},
+	{
+		context: 'a paragraph break after a trailing nonbreaking space',
+		input: '// First.\u00A0\n//\n// Second.\nfoo();',
+		output: '// First.\n//\n// Second.\nfoo();\n',
+		settings: {},
+	},
+	{
+		context: 'a paragraph break after a trailing comment',
+		input: '// Ordinary prose that definitely needs to wrap because it is long.\nconst foo = 1;\nif (foo) { // First.\n//\n// Second.\nbar();\n}\n',
+		output: '// Ordinary prose that definitely needs\n// to wrap because it is long.\nconst foo = 1;\nif (foo) {\n\t// First.\n\t//\n\t// Second.\n\tbar();\n}\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'the first word after a long @see name',
+		input: '/** @see AVeryLongIdentifierThatAlmostFillsTheWholeLineOfTheCommentOnItsOwnOkay for the details. */\nfunction foo() {}\n',
+		output: '/**\n * @see AVeryLongIdentifierThatAlmostFillsTheWholeLineOfTheCommentOnItsOwnOkay for\n *     the details.\n */\nfunction foo() {}\n',
+		settings: {},
+	},
+	{
+		context: 'a separator in a copyright block',
+		input: '//! Copyright 2026\n//\nconst foo = 1; // trailing prose that should definitely wrap at forty columns\n',
+		output: '//! Copyright 2026\n//\nconst foo = 1; // trailing prose that should definitely wrap at forty columns\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'the boundary between a converted directive and moved prose',
+		input: '// eslint-disable no-debugger\nconst foo = 1; // trailing\u00A0comment',
+		output: '/* eslint-disable no-debugger */\n// trailing\u00A0comment\nconst foo = 1;\n',
+		settings: {},
+	},
+	{
+		context: 'the boundary between global configuration and moved prose',
+		input: '// global foo\nconst bar = 1; // trailing\u00A0comment',
+		output: '/* global foo */\n// trailing\u00A0comment\nconst bar = 1;\n',
+		settings: {},
+	},
+	{
+		context:
+			'the boundary between a triple-slash directive and moved prose',
+		input: '/// eslint-disable no-console\nconst foo = 1; // trailing\u3000comment',
+		output: '/// eslint-disable no-console\n// trailing\u3000comment\nconst foo = 1;\n',
+		settings: {},
+	},
+	{
+		context: 'a directive in a nested closing tag',
+		input: '<><b></b\n// @ts-ignore\n></>;',
+		output: '<>\n\t<b></b>\n\t// @ts-ignore\n</>;\n',
+		settings: { filepath: 'x.tsx' },
+	},
+	{
+		context: 'a doc comment in a nested closing tag',
+		input: '<><b></b\n/** x */\n></>;',
+		output: '<>\n\t<b></b>\n\t/** x */\n</>;\n',
+		settings: { filepath: 'x.tsx' },
+	},
+	{
+		context: 'line breaks around an encoded JSX line feed',
+		input: '<a b="&#10;" c={console.log(1)} />; // oxlint-disable-line no-console',
+		output: '<a\n\tb="&#10;"\n\tc={console.log(1)}\n/>; // oxlint-disable-line no-console\n',
+		settings: { filepath: 'x.tsx' },
+	},
+])(
+	'preserves $context',
+	async ({ input, output: expectedOutput, settings }) => {
+		for (const [, parser] of PARSERS) {
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 80,
+				tabWidth: 4,
+				useTabs: true,
+				...settings,
+			};
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	}
+);
+
+test.each([
+	{
+		context: 'a namespace suppression after a block comment',
+		input: 'namespace N\n/* why */\n// oxlint-disable-line typescript/no-namespace\n.M { export const foo = 1; }\n',
+		output: 'namespace N./* why */\n// oxlint-disable-line typescript/no-namespace\nM {\n\texport const foo = 1;\n}\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a tuple suppression before a global directive',
+		input: 'type T = [x: any, y:\n// eslint-disable-line no-explicit-any\n// global X\nany];\n',
+		output: 'type T = [\n\tx: any,\n\ty: // eslint-disable-line no-explicit-any\n\t// global X\n\tany,\n];\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a tuple suppression after a block comment',
+		input: 'type T = [x: any, y:\n/* why */\n// oxlint-disable-line no-explicit-any\nany];\n',
+		output: 'type T = [\n\tx: any,\n\ty: /* why */\n\t// oxlint-disable-line no-explicit-any\n\tany,\n];\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a suppression after an enum member’s comma',
+		input: 'enum E {\n\tA = f<[x: any, y:\n/* n */\n// global X\nany]>(), // oxlint-disable-line no-explicit-any\n\tB,\n}\n',
+		output: 'enum E {\n\tA = f<\n\t\t[\n\t\t\tx: any,\n\t\t\ty: /* n */\n\t\t\t// global X\n\t\t\tany,\n\t\t]\n\t>(), // oxlint-disable-line no-explicit-any\n\tB,\n}\n',
+		settings: {},
+	},
+	{
+		context: 'a suppression after a trailing block comment',
+		input: 'type T = [x: any, y:\n/* n */\n// global X\nany]; /* why */ // oxlint-disable-line no-explicit-any\n',
+		output: 'type T = [\n\tx: any,\n\ty: /* n */\n\t// global X\n\tany,\n]; /* why */ // oxlint-disable-line no-explicit-any\n',
+		settings: {},
+	},
+	{
+		context:
+			'a suppression that follows a comment moved onto a tuple label',
+		input: 'type T = [x: any, y:\n// why\n// eslint-disable-line no-explicit-any\nany];\n',
+		output: 'type T = [\n\tx: any,\n\ty: // why\n\t// eslint-disable-line no-explicit-any\n\tany,\n];\n',
+		settings: {},
+	},
+	{
+		context: 'a suppression separated from its type by a comment',
+		input: '// @ts-expect-error\n// rationale\ntype T = A extends\n/* x */\n// prose\n// global X\nstring ? 1 : 0;\n',
+		output: '/* @ts-expect-error */\n// rationale\ntype T = A extends /* x */\n// prose\n// global X\nstring\n\t? 1\n\t: 0;\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a spelling suppression after a detached semicolon',
+		input: 'console.log(1) // why\n;(\n\t/* cspell:disable-line */\n\t<a>\n\t\t<b />\n\t\t{c}\n\t</a>\n)',
+		output: 'console.log(1) // why\n;/* cspell:disable-line */\n<a>\n\t<b />\n\t{c}\n</a>\n',
+		settings: { semi: false },
+	},
+	{
+		context: 'a suppression between two comments inside a namespace name',
+		input: 'namespace N\n// one two\n// oxlint-disable-line typescript/no-namespace\n// three\n.M { export const foo = 1; }\n',
+		output: 'namespace N.// one two\n// oxlint-disable-line typescript/no-namespace\n// three\nM {\n\texport const foo = 1;\n}\n',
+		settings: {},
+	},
+	{
+		context: 'a suppression above a conditional type',
+		input: '// @ts-expect-error\ntype T = A extends\n/* x */\n// global X\nstring ? C : D;\n',
+		output: '/* @ts-expect-error */\ntype T = A extends /* x */\n// global X\nstring\n\t? C\n\t: D;\n',
+		settings: {},
+	},
+	{
+		context: 'a suppression after a tuple',
+		input: 'type T = [x: any, y:\n/* n */\n// global X\nany]; // oxlint-disable-line no-explicit-any',
+		output: 'type T = [\n\tx: any,\n\ty: /* n */\n\t// global X\n\tany,\n]; // oxlint-disable-line no-explicit-any\n',
+		settings: {},
+	},
+	{
+		context: 'a suppression inside a qualified name',
+		input: 'namespace N\n// one two\n// oxlint-disable-line typescript/no-namespace\n.M { export const foo = 1; }',
+		output: 'namespace N.// one two\n// oxlint-disable-line typescript/no-namespace\nM {\n\texport const foo = 1;\n}\n',
+		settings: {},
+	},
+	{
+		context: 'a suppression across a comment and a detached semicolon',
+		input: 'console.log(1) // why\n// note\n;(\n\t/* eslint-disable-line no-console */\n\t<a>\n\t\t<b />\n\t\t{c}\n\t</a>\n)',
+		output: 'console.log(1) // why\n// note\n;/* eslint-disable-line no-console */\n<a>\n\t<b />\n\t{c}\n</a>\n',
+		settings: { semi: false },
+	},
+	{
+		context: 'a suppression after a detached semicolon',
+		input: 'console.log(1) // why\n;(\n\t/* eslint-disable-line no-console */\n\t<a>\n\t\t<b />\n\t\t{c}\n\t</a>\n)',
+		output: 'console.log(1) // why\n;/* eslint-disable-line no-console */\n<a>\n\t<b />\n\t{c}\n</a>\n',
+		settings: { semi: false },
+	},
+	{
+		context: 'a following statement after ambiguous JSX',
+		input: 'x=("a"&&<i>/</i>); // note\nfoo()',
+		output: 'x = "a" && <i>/</i> // note\nfoo()\n',
+		settings: { semi: false },
+	},
+])(
+	'protects $context across passes',
+	async ({ input, output: expectedOutput, settings }) => {
+		for (const parser of ['typescript', 'oxc-ts']) {
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				tabWidth: 4,
+				useTabs: true,
+				...settings,
+			};
+			const plain = { ...options, tsCommentWrap: 'none' as const };
+			let baseline = input;
+			let output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+
+			for (let pass = 0; pass < 4; pass++) {
+				// The TypeScript suppression can convert independently of its
+				// target.
+				baseline = await format(baseline, plain);
+
+				expect(output).toBe(
+					baseline.replace(
+						'// @ts-expect-error',
+						'/* @ts-expect-error */'
+					)
+				);
+
+				output = await format(output, options);
+			}
+		}
+	}
+);
+
+test('wraps independent prose after ambiguous JSX with no semicolon', async () => {
+	const input =
+		'x=("a"&&<i>/</i>); // note\nfoo()\nconst s = "</b>" // independent prose long enough to wrap at this width\nbar()\n';
+
+	for (const parser of ['typescript', 'oxc-ts']) {
+		const options = {
+			parser,
+			plugins: [pluginTypeScript],
+			printWidth: 40,
+			semi: false,
+			tabWidth: 4,
+			useTabs: true,
+		};
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			'x = "a" && <i>/</i> // note\nfoo()\n// independent prose long enough to wrap\n// at this width\nconst s = "</b>"\nbar()\n'
+		);
+
+		const next = await format(output, options);
+
+		await expect(
+			format(output, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(next);
+		await expect(format(next, options)).resolves.toBe(output);
+	}
+});
+
 test('exposes correct public API', () => {
 	expectTypeOf(pluginTypeScript).toExtend<Plugin>();
 	expectTypeOf(pluginTypeScript.languages).toExtend<SupportLanguage[]>();

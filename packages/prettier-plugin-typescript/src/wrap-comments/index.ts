@@ -15,6 +15,7 @@ import { isFlowFile } from '../create-oxc-parser/index.ts';
 import findComments, { isOnOwnLine } from '../find-comments/index.ts';
 import mapCursor from '../map-cursor/index.ts';
 import moveTrailingComments from '../move-trailing-comments/index.ts';
+import { skipWhitespaceForward } from '../skip-whitespace/index.ts';
 
 /**
  * Moves trailing comments and converts directives to block comments when safe.
@@ -134,7 +135,14 @@ export default async function wrapComments(
 	let shift = 0;
 
 	for (const edit of edits) {
-		if (edit.text && !starts.has(edit.start + shift)) {
+		// Check the moved comment itself. Its empty separator can be protected
+		// to keep the preceding paragraph separate.
+		const start = edit.start + shift;
+		const commentStart = edit.text.startsWith('//\n')
+			? skipWhitespaceForward(edited, start + 2)
+			: start;
+
+		if (edit.text && !starts.has(commentStart)) {
 			return text;
 		}
 

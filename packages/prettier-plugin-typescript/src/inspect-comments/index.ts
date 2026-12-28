@@ -59,7 +59,8 @@ export default function inspectComments(
 	const attachments = new Map<Attachment, boolean>();
 	const fallThroughOffsets = new Set<number>();
 	const hosts = new Map<number, number>();
-	const numericArrays: TextRange[] = [];
+	const closingLines = new Set<number>();
+	const protectedRanges: TextRange[] = [];
 	const protectedStarts = new Set<number>();
 	const ranges: Array<TextRange & { trailing: boolean }> = [];
 	const text = options.originalText;
@@ -144,8 +145,28 @@ export default function inspectComments(
 			hosts.set(options.locEnd(node), options.locStart(node));
 		}
 
+		if (
+			!options.semi &&
+			(type === 'JSXClosingElement' || type === 'JSXClosingFragment')
+		) {
+			closingLines.add(lineEnd(text, options.locEnd(node)));
+		}
+
 		if (type === 'JSXElement' || type === 'JSXFragment') {
 			firstJSX = Math.min(firstJSX, options.locStart(node));
+
+			// In a nested closing tag, Prettier can print a comment as JSX
+			// text. Leave its exact contents to the built-in printer.
+			if (
+				key === 'children' &&
+				'closingElement' in node &&
+				node.closingElement
+			) {
+				protectedRanges.push({
+					end: options.locEnd(node.closingElement),
+					start: options.locStart(node.closingElement),
+				});
+			}
 		} else if (
 			type === 'TSTypeAssertion' ||
 			(type === 'ArrowFunctionExpression' &&
@@ -181,7 +202,7 @@ export default function inspectComments(
 				return typeof number === 'number';
 			})
 		) {
-			numericArrays.push({
+			protectedRanges.push({
 				end: options.locEnd(node),
 				start: options.locStart(node),
 			});
@@ -237,13 +258,18 @@ export default function inspectComments(
 	let searchFrom: number | undefined;
 	let targetEnd = -1;
 	let lintEnd = -1;
-	// These arrays cannot nest. Consume them in source order along with the
-	// comments to keep the scan linear after sorting.
-	numericArrays.sort((a, b) => b.start - a.start);
+	let trailingEnd = -1;
+
+	// These protected ranges cannot nest. Consume them in source order along
+	// with the comments to keep the scan linear after sorting.
+	protectedRanges.sort((a, b) => b.start - a.start);
 
 	for (const { end, start, trailing } of ranges) {
-		while (numericArrays.length > 0 && numericArrays.at(-1)!.end <= start) {
-			numericArrays.pop();
+		while (
+			protectedRanges.length > 0 &&
+			protectedRanges.at(-1)!.end <= start
+		) {
+			protectedRanges.pop();
 		}
 
 		if (searchFrom !== undefined) {
@@ -260,14 +286,37 @@ export default function inspectComments(
 			searchFrom !== undefined ||
 			start < targetEnd ||
 			start < lintEnd ||
-			(numericArrays.length > 0 && numericArrays.at(-1)!.start < start)
+			(protectedRanges.length > 0 &&
+				protectedRanges.at(-1)!.start < start)
 		) {
 			protectedStarts.add(start);
 		}
 
 		const comment = text.slice(start, end);
 
+		// A comment following an opening brace can move onto its own line.
+		// Preserve its separator from the paragraph below it.
 		if (
+			trailingEnd !== -1 &&
+			comment.trimEnd() === '//' &&
+			/^[ \t]*\n[ \t]*$/.test(text.slice(trailingEnd, start))
+		) {
+			protectedStarts.add(start);
+		}
+
+		trailingEnd =
+			comment.startsWith('//') &&
+			text.slice(text.lastIndexOf('\n', start - 1) + 1, start).trim()
+				? end
+				: -1;
+
+		// Without a semicolon, a comment after ambiguous JSX can keep the next
+		// statement out of a TypeScript comparison.
+		if (
+			(checkJSX &&
+				comment.startsWith('//') &&
+				closingLines.has(lineEnd(text, end)) &&
+				skipWhitespaceForward(text, end) < text.length) ||
 			protectAll ||
 			(checkJSX && (comment.includes('</') || comment.includes('/>')))
 		) {
@@ -359,7 +408,7 @@ function hasStrayBlockCommentStart(
 	return opener !== -1;
 }
 
-function lineEnd(text: string, start: number): number {
+export function lineEnd(text: string, start: number): number {
 	const newline = text.indexOf('\n', start);
 	return newline === -1 ? text.length : newline;
 }

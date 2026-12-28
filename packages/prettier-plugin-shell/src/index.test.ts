@@ -81,6 +81,70 @@ const TORQUE_SCRIPT_OUTPUT = TORQUE_SCRIPT.replace(
 	.replace('echo    one', 'echo one')
 	.replace('cat <<EOF', 'cat << EOF');
 
+test.each([
+	{
+		context: 'reflow after a protected block in the previous branch',
+		input: 'if true; then\n  foo\n  #! kept\nelse # independent prose long enough to wrap at this width\n  bar\nfi\n',
+		output: 'if true; then\n  foo\n  #! kept\nelse\n  # independent prose long enough to\n  # wrap at this width\n  bar\nfi\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a protected block at the start of an else branch',
+		input: 'if true; then\n  foo\nelse # independent prose long enough to wrap at this width\n  # prettier-ignore\n  bar\nfi\n',
+		output: 'if true; then\n  foo\nelse # independent prose long enough to wrap at this width\n  # prettier-ignore\n  bar\nfi\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a standalone tag after a list item',
+		input: '# 10. An item.\n# <br />\n#     ```sh\n#     echo   foo\n#     ```\necho 1\n',
+		output: '# 10. An item.\n# <br />\n#     ```sh\n#     echo   foo\n#     ```\necho 1\n',
+		settings: {},
+	},
+	{
+		context: 'a list fence after inline HTML',
+		input: '# 10. An item.\n# <span>More text</span>\n#     ```sh\n#     echo   foo\n#     ```\necho 1\n',
+		output: '# 10. An item. <span>More text</span>\n#     ```sh\n#     echo   foo\n#     ```\necho 1\n',
+		settings: {},
+	},
+	{
+		context: 'a protected comment block',
+		input: '# prettier-ignore\n#\necho 1 # trailing prose that should definitely wrap at forty columns\n',
+		output: '# prettier-ignore\n#\necho 1 # trailing prose that should definitely wrap at forty columns\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a single separator above moved prose',
+		input: '# Copy\n#\necho 1 # trailing prose that should definitely wrap at forty columns\n',
+		output: '# Copy\n#\n# trailing prose that should definitely\n# wrap at forty columns\necho 1\n',
+		settings: { printWidth: 40 },
+	},
+	{
+		context: 'a paragraph break after a trailing comment',
+		input: 'if true; then # First.\n  #\n  # Second.\n  foo\nfi\n',
+		output: 'if true; then # First.\n  #\n  # Second.\n  foo\nfi\n',
+		settings: { shCommentWrap: 'full-line' as const },
+	},
+	{
+		context: 'a code fence after a list continuation',
+		input: '# 1. Run these commands from the root\n# of the repository:\n#     ```sh\n#     pnpm   install\n#     pnpm build\n#     ```\n# 2. Done.\necho 1',
+		output: '# 1. Run these commands from the root of the repository:\n#     ```sh\n#     pnpm   install\n#     pnpm build\n#     ```\n# 2. Done.\necho 1\n',
+		settings: {},
+	},
+])(
+	'preserves $context',
+	async ({ input, output: expectedOutput, settings }) => {
+		const options = {
+			parser: 'sh',
+			plugins: [pluginShell],
+			...settings,
+		};
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
 test('exposes correct public API', () => {
 	expectTypeOf(pluginShell).toExtend<Plugin>();
 	expectTypeOf(pluginShell.languages).toExtend<SupportLanguage[]>();

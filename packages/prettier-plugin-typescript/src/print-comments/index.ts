@@ -3,6 +3,7 @@ import type { Doc, ParserOptions, Printer } from 'prettier';
 import type { AttachedComment } from '../inspect-comments/index.ts';
 import { getCommentUnits } from '@standard-config/utilities/format-comment-block';
 import { doc } from 'prettier';
+import { UNWRAPPABLE_WHITESPACE_PATTERN } from '../constants/index.ts';
 import createCommentSyntax, {
 	hasFallThroughMarker,
 	isBlockDirectiveInAnyCase,
@@ -118,11 +119,11 @@ function prepareComments(
 		for (const comment of node.comments) {
 			const start = locStart(comment);
 			const end = locEnd(comment);
-			const raw = text.slice(start, end);
+			const raw = text.slice(start, end).trimEnd();
 			const isLine = raw.startsWith('//');
 			const eligible =
 				!protectedStarts.has(start) &&
-				!/[^\S \t\n]/.test(raw) &&
+				(isLine || !UNWRAPPABLE_WHITESPACE_PATTERN.test(raw)) &&
 				isOnOwnLine(text, start, end) &&
 				(comment.leading
 					? inList || node.type === 'Program'
@@ -177,14 +178,14 @@ function prepareComments(
 				}
 
 				previousEnd = end;
-				lines.push(raw.trimEnd());
+				lines.push(raw);
 				continue;
 			}
 
 			flush();
 			anchor = comment;
 			previousEnd = end;
-			lines.push(raw.trimEnd());
+			lines.push(raw);
 		}
 
 		flush();

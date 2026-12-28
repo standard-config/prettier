@@ -163,6 +163,7 @@ export function findLiteralBlockLines(
 	let htmlEnd: RegExp | undefined;
 	let htmlIndentation = 0;
 	let inParagraph = false;
+	let lastIndented = -1;
 
 	for (const [index, line] of lines.entries()) {
 		const content = line.replace(markerPattern, '').replace(/^ /, '');
@@ -207,8 +208,21 @@ export function findLiteralBlockLines(
 			continue;
 		}
 
-		// A fence or HTML block can follow a nested list in an outer item.
-		if (text !== '') {
+		// Unindented prose can continue a list item. A standalone tag below the
+		// item’s indentation can instead start a separate HTML block.
+		let htmlBlockEnd = getHTMLBlockEnd(
+			text,
+			!inParagraph || indentation < itemIndentations.at(-1)!
+		);
+
+		if (
+			text !== '' &&
+			(!inParagraph ||
+				listMarkerPattern.test(text) ||
+				FENCE_PATTERN.test(text) ||
+				htmlBlockEnd !== undefined ||
+				MARKDOWN_SINGLE_LINE_PATTERN.test(text))
+		) {
 			while (indentation < itemIndentations.at(-1)!) {
 				itemIndentations.pop();
 			}
@@ -235,11 +249,22 @@ export function findLiteralBlockLines(
 			}
 		}
 
-		const htmlBlockEnd = canOpenBlock
-			? getHTMLBlockEnd(blockText, !inParagraph || blockText !== text)
-			: undefined;
+		// Blank lines between indented code lines belong to the code.
+		if (text !== '') {
+			if (!canOpenBlock && lastIndented !== -1) {
+				for (let blank = lastIndented + 1; blank < index; blank++) {
+					literalLines.add(blank);
+				}
+			}
 
-		if (htmlBlockEnd) {
+			lastIndented = canOpenBlock || inParagraph ? -1 : index;
+		}
+
+		if (blockText !== text) {
+			htmlBlockEnd = getHTMLBlockEnd(blockText, true);
+		}
+
+		if (canOpenBlock && htmlBlockEnd) {
 			literalLines.add(index);
 			htmlIndentation = itemIndentation;
 			htmlEnd = htmlBlockEnd.test(blockText) ? undefined : htmlBlockEnd;

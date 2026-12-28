@@ -362,7 +362,7 @@ function getContents(comment: string, isDocComment: boolean): string[] {
 		.map((line, index) => {
 			const content = (
 				index === 0 ? line : line.replace(/^[ \t]*\*/, '')
-			).replace(/^ /, '');
+			).replace(/^ (?! *\t)/, '');
 
 			return isDocComment && content.trim() !== ''
 				? content
@@ -843,7 +843,7 @@ function toCommentLine(text: string): string {
 		return '*';
 	}
 
-	return text.startsWith('\t') ? `*${text}` : `* ${text}`;
+	return /^ *\t/.test(text) ? `*${text}` : `* ${text}`;
 }
 
 /**
@@ -862,7 +862,15 @@ function splitTagText(tag: string, tagText: string): [string, string] {
 		rest = rest.slice(end + 1).trimStart();
 	}
 
-	if (NAMED_TAGS.has(tag) && !rest.startsWith('{@')) {
+	// TypeScript includes the gutter in the description if a line break
+	// separates a symbol in @see from its first word. Links have no such name.
+	const symbol =
+		tag === 'see' &&
+		/^[$_\p{ID_Start}][#$.\u200C\u200D\p{ID_Continue}-]*(?:\s|$)/u.test(
+			rest
+		);
+
+	if ((NAMED_TAGS.has(tag) || symbol) && !rest.startsWith('{@')) {
 		const name = findTagName(tag, rest);
 
 		if (name) {

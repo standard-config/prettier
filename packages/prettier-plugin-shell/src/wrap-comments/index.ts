@@ -80,9 +80,9 @@ export default async function wrapComments(
 			tabWidth: options.tabWidth,
 		});
 
-		// Removing this empty `#` line would change the directive’s target.
+		// Keep a separator after a trailing comment or a next-line directive.
 		if (
-			isBelowDirective &&
+			(isBelowDirective || found.trailing.has(start - 1)) &&
 			EMPTY_COMMENT_PATTERN.test(block[0]!) &&
 			!EMPTY_COMMENT_PATTERN.test(formattedBlock[0]!)
 		) {

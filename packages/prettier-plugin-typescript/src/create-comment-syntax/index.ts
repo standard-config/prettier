@@ -20,6 +20,7 @@ import {
 	TYPESCRIPT_DIRECTIVE_PATTERN,
 	TYPESCRIPT_SUPPRESSION_PATTERN,
 	UNFINISHED_SETTING_PATTERN,
+	UNWRAPPABLE_WHITESPACE_PATTERN,
 } from '../constants/index.ts';
 
 const BLOCK_DIRECTIVE_VARIANT_PATTERN = new RegExp(
@@ -103,6 +104,7 @@ export default function createCommentSyntax(isLeading = false): CommentSyntax {
 		// and a comment there stays as written. Joining prose to `no default`
 		// would hide that marker from ESLint.
 		isLineKept: (texts, index, lines) =>
+			UNWRAPPABLE_WHITESPACE_PATTERN.test(lines[index]!) ||
 			isDefaultCaseComment(lines[index]!) ||
 			isNextLineDirective(lines[index]!) ||
 			isNextLineDirective(lines[index - 1] ?? '') ||

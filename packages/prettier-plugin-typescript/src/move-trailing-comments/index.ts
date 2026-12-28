@@ -13,6 +13,7 @@ import {
 import {
 	TYPESCRIPT_DIRECTIVE_PATTERN,
 	UNFINISHED_SETTING_PATTERN,
+	UNWRAPPABLE_WHITESPACE_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
 	hasFallThroughMarker,
@@ -96,11 +97,45 @@ export default function moveTrailingComments(
 
 		const above = comments[index - 1];
 		const indentation = text.slice(lineStart, insertion);
+		// Moving into a protected block would keep the new prose from wrapping
+		// and could duplicate an existing separator.
+		let next = insertion;
+		let kept = false;
+
+		for (let i = index - 1; i >= 0; i--) {
+			const previous = comments[i]!;
+
+			if (
+				previous.isTrailing ||
+				!text.startsWith('//', previous.start) ||
+				!/^[ \t]*\n[ \t]*$/.test(text.slice(previous.end, next))
+			) {
+				break;
+			}
+
+			if (syntax.isBlockKept(text.slice(previous.start, previous.end))) {
+				kept = true;
+				break;
+			}
+
+			next = previous.start;
+		}
+
+		if (kept) {
+			continue;
+		}
+
+		// The printer can only join the comments if both use ordinary
+		// whitespace. Prettier trims trailing whitespace on the first pass.
+		const preceding =
+			above && next !== insertion
+				? text.slice(above.start, above.end).trimEnd()
+				: '';
 		const separate =
-			above &&
-			!above.isTrailing &&
-			text.startsWith('//', above.start) &&
-			/^[ \t]*\n[ \t]*$/.test(text.slice(above.end, insertion));
+			preceding !== '' &&
+			preceding !== '//' &&
+			!UNWRAPPABLE_WHITESPACE_PATTERN.test(preceding) &&
+			!UNWRAPPABLE_WHITESPACE_PATTERN.test(raw);
 		edits.push(
 			{
 				end: insertion,

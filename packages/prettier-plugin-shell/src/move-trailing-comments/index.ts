@@ -20,7 +20,9 @@ import {
 	SCHEDULER_DIRECTIVE_PATTERN,
 	SHELLCHECK_WHITESPACE_PATTERN,
 } from '../constants/index.ts';
-import { isSchedulerDirectiveLine } from '../create-comment-syntax/index.ts';
+import createCommentSyntax, {
+	isSchedulerDirectiveLine,
+} from '../create-comment-syntax/index.ts';
 import findComments, {
 	getIndentation,
 	isBelowNextLineDirective,
@@ -65,6 +67,7 @@ export default async function moveTrailingComments(
 	const found = await findComments(lines, options);
 	const { fullLine, trailing } = found;
 	const moves: Move[] = [];
+	const syntax = createCommentSyntax(false);
 
 	// A backslash in a comment doesn’t continue a command. In test and
 	// arithmetic expressions, `sh-syntax` starts continued lines with `&&` or
@@ -121,15 +124,27 @@ export default async function moveTrailingComments(
 			.map((commandLine) => commandLine.trim())
 			.join(' ');
 
-		// Moving the comment above the command would make it the directive’s
-		// target. Moving it below an `elif` or `else` line could put the
-		// comment outside the directive’s scope.
-		if (isBelowNextLineDirective(lines, target, found)) {
+		// Branch comments move into the new body. Other comments move above the
+		// command. Neither should join a protected comment block.
+		const branch = BRANCH_LINE_PATTERN.test(command);
+		const step = branch ? 1 : -1;
+		let neighbor = branch ? index + 1 : target - 1;
+
+		while (
+			fullLine.has(neighbor) &&
+			!syntax.isBlockKept(lines[neighbor]!.trimStart())
+		) {
+			neighbor += step;
+		}
+
+		if (
+			fullLine.has(neighbor) ||
+			isBelowNextLineDirective(lines, target, found)
+		) {
 			continue;
 		}
 
-		// A comment on an `elif` or `else` line describes the branch it opens.
-		if (BRANCH_LINE_PATTERN.test(command)) {
+		if (branch) {
 			moves.push({
 				code,
 				comment,
@@ -335,6 +350,7 @@ function buildText(
 			if (
 				previousLine !== undefined &&
 				COMMENT_LINE_PATTERN.test(previousLine) &&
+				!/^[ \t]*#[ \t]*$/.test(previousLine) &&
 				!isSchedulerDirectiveLine(movedLines, movedLines.length - 1)
 			) {
 				movedLines.push(`${getIndentation(comment)}#`);
@@ -348,6 +364,7 @@ function buildText(
 		if (
 			comments.length > 0 &&
 			COMMENT_LINE_PATTERN.test(line) &&
+			!/^[ \t]*#[ \t]*$/.test(line) &&
 			!isSchedulerDirectiveLine(codeLines, index)
 		) {
 			movedLines.push(`${getIndentation(line)}#`);

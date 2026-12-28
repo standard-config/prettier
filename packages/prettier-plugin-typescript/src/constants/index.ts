@@ -37,3 +37,7 @@ export const TYPESCRIPT_SUPPRESSION_PATTERN = /^@ts-(?:expect-error|ignore)/i;
 // name it doesn’t close, doesn’t finish its rule setting.
 export const UNFINISHED_SETTING_PATTERN =
 	/^eslint(?:[ \t]+(?:"[^"]*"?|'[^']*'?|[\w@/-]+)(?:[ \t]*:)?)?[ \t]*$/;
+
+// Reflow splits words only at spaces and tabs. Other whitespace within a line
+// can hide a directive.
+export const UNWRAPPABLE_WHITESPACE_PATTERN = /[^\S \t\n]/;
