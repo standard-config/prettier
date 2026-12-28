@@ -158,6 +158,25 @@ function enter(node: OxcNode, context: Context): OxcNode {
 			return expression;
 		}
 
+		case 'JSXAttribute': {
+			// Prettier breaks the opening tag when an attribute value contains
+			// a line feed. Oxc leaves character references encoded.
+			const { value } = node;
+
+			if (
+				isNode(value) &&
+				value.type === 'Literal' &&
+				typeof value.value === 'string'
+			) {
+				value.value = value.value.replaceAll(
+					/&#(?:0*10|x0*[Aa]);/g,
+					'\n'
+				);
+			}
+
+			return node;
+		}
+
 		case 'ParenthesizedExpression': {
 			if (follows(node, context.castCommentEnds, context.text)) {
 				return node;

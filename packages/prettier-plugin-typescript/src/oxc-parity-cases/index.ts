@@ -148,6 +148,9 @@ export const JAVASCRIPT_CASES: Record<string, string[]> = {
 		'export /* a */ const /* b */ c /* d */ = /* e */ 1 /* f */;',
 	],
 	jsx: [
+		'<a b="&#10;" c={console.log(1)} />; // oxlint-disable-line no-console',
+		'<a b="&#x0a;&#010;" c={foo} />;',
+		'<a b="&amp;#10;&#13;" c={foo} />;',
 		'const a = <div className="a" {...b}>{/* c */}<A.B c={d} /> text {e ? <f /> : null}</div>;',
 		'const a = (<div>\n a\n</div>);',
 		'const f = () => (<div />);',

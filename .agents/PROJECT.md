@@ -138,6 +138,8 @@ For code both parsers accept, only the cases described below justify different o
 
 When the file path leaves both TypeScript and TSX possible, the parsers can try the same languages in the same order but disagree on whether the first one accepts the input. Only differences caused by that choice fall outside parity. For example, without a file path, `typescript` reads `x = <T>x < /T>/g; // </T>` as a type assertion and a comparison with a regular expression. `oxc-ts` reads a JSX element followed by division. A `.ts` path selects the type assertion for both.
 
+When whitespace or a comment separates a JSX attribute’s `=` from its quoted value, TypeScript can read escape sequences in the value as it would in a string literal. For example, it can read `\n` as a line feed. `oxc-ts` keeps Oxc’s JSX interpretation in that case. The exception covers only differences caused by this reading of the escapes.
+
 When Oxc and TypeScript disagree on whether `await` is a name or an operator, `oxc-ts` keeps Oxc’s interpretation. The exception covers only output differences caused by that disagreement.
 
 For example, in a `.cts` file containing `export {};` followed by `await(1);`, `oxc-ts` prints `(await)(1);` as a function call. Prettier’s built-in `typescript` parser prints `await 1;`. With `module: "NodeNext"`, TypeScript 6.0.3 reports TS1109 (expected an expression) on the first output and TS1309 (top-level `await` in a CommonJS module) on the second. It reports neither diagnostic on the original input.
