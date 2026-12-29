@@ -10030,9 +10030,12 @@ foo();
 			'/* mention v8 ignore next\n2 */\n// This prose is long enough to wrap onto more than one line.\ntarget();\n';
 		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
 
-		await expect(format(input, options)).resolves.toBe(
+		const output = await format(input, options);
+
+		expect(output).toBe(
 			'/* mention v8 ignore next\n2 */\n// This prose is long enough to\n// wrap onto more than one line.\ntarget();\n'
 		);
+		await expect(format(output, options)).resolves.toBe(output);
 	});
 
 	test('keeps a counted coverage hint intact after Prettier joins comments', async () => {

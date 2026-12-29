@@ -12,6 +12,17 @@ async function wrap(text: string, options: Options = {}): Promise<string> {
 	});
 }
 
+async function wrapAndCheckStability(
+	input: string,
+	options?: Options
+): Promise<string> {
+	const output = await wrap(input, options);
+
+	await expect(wrap(output, options)).resolves.toBe(output);
+
+	return output;
+}
+
 test('leaves text without comments unchanged', async () => {
 	await expect(wrap('foo();\n')).resolves.toBe('foo();\n');
 });
@@ -19,14 +30,17 @@ test('leaves text without comments unchanged', async () => {
 test('wraps comment groups at their printed indentation', async () => {
 	const input = 'function foo() {\n// bar baz qux\n// quux\ncorge();\n}\n';
 
-	await expect(wrap(input)).resolves.toBe(
+	await expect(wrapAndCheckStability(input)).resolves.toBe(
 		'function foo() {\n  // bar baz\n  // qux quux\n  corge();\n}\n'
 	);
 });
 
 test('counts tabs as `tabWidth` columns', async () => {
 	await expect(
-		wrap('{\n// foo bar baz\n}\n', { tabWidth: 4, useTabs: true })
+		wrapAndCheckStability('{\n// foo bar baz\n}\n', {
+			tabWidth: 4,
+			useTabs: true,
+		})
 	).resolves.toBe('{\n\t// foo bar\n\t// baz\n}\n');
 });
 
@@ -38,16 +52,20 @@ test('separates comment groups at empty lines and code', async () => {
 
 test('turns directives into block comments', async () => {
 	await expect(
-		wrap('// foo\n//\n// @ts-expect-error\n//\n// bar\nbaz();\n')
+		wrapAndCheckStability(
+			'// foo\n//\n// @ts-expect-error\n//\n// bar\nbaz();\n'
+		)
 	).resolves.toBe('// foo\n/* @ts-expect-error */\n//\n// bar\nbaz();\n');
 	await expect(
-		wrap('// @ts-expect-error foo,\n// bar\nbaz();\n', { printWidth: 80 })
+		wrapAndCheckStability('// @ts-expect-error foo,\n// bar\nbaz();\n', {
+			printWidth: 80,
+		})
 	).resolves.toBe('/* @ts-expect-error foo, */\n// bar\nbaz();\n');
 });
 
 test('keeps a fall-through marker before a `case`', async () => {
 	await expect(
-		wrap(
+		wrapAndCheckStability(
 			'switch (foo) {\ncase 1:\n// bar\n// falls through\ncase 2:\n}\n',
 			{
 				printWidth: 80,
@@ -57,9 +75,12 @@ test('keeps a fall-through marker before a `case`', async () => {
 		'switch (foo) {\n  case 1:\n  // bar\n  // falls through\n  case 2:\n}\n'
 	);
 	await expect(
-		wrap('switch (foo) {\ncase 1:\n// bar fall\n// through\ncase 2:\n}\n', {
-			printWidth: 80,
-		})
+		wrapAndCheckStability(
+			'switch (foo) {\ncase 1:\n// bar fall\n// through\ncase 2:\n}\n',
+			{
+				printWidth: 80,
+			}
+		)
 	).resolves.toBe(
 		'switch (foo) {\n  case 1:\n  // bar fall through\n  case 2:\n}\n'
 	);
@@ -67,7 +88,7 @@ test('keeps a fall-through marker before a `case`', async () => {
 
 test('keeps fall-through comments at the end of a `case` block apart', async () => {
 	await expect(
-		wrap(
+		wrapAndCheckStability(
 			'switch (foo) {\ncase 1: {\nbar();\n// baz qux quux corge\n// falls through\n}\ndefault:\n}\n',
 			{ printWidth: 40 }
 		)
@@ -82,7 +103,9 @@ test('treats fall-through comments elsewhere as text', async () => {
 
 	await expect(wrap(input, { printWidth: 24 })).resolves.toBe(input);
 	await expect(
-		wrap('// foo\n// falls through\nbar();\n', { printWidth: 80 })
+		wrapAndCheckStability('// foo\n// falls through\nbar();\n', {
+			printWidth: 80,
+		})
 	).resolves.toBe('// foo falls through\nbar();\n');
 
 	const inputBeforeObjectKey =
@@ -114,11 +137,11 @@ test('keeps directives after a TypeScript suppression as line comments', async (
 	const inputAfterBlockSuppression =
 		'/*\n * @ts-expect-error */\n// prettier-ignore\nfoo();\n';
 
-	await expect(wrap(inputAfterEmptyLine, { printWidth: 80 })).resolves.toBe(
-		'/* @ts-ignore */\n\n// foo\n// prettier-ignore\nbar();\n'
-	);
 	await expect(
-		wrap(inputAfterBlockComment, { printWidth: 80 })
+		wrapAndCheckStability(inputAfterEmptyLine, { printWidth: 80 })
+	).resolves.toBe('/* @ts-ignore */\n\n// foo\n// prettier-ignore\nbar();\n');
+	await expect(
+		wrapAndCheckStability(inputAfterBlockComment, { printWidth: 80 })
 	).resolves.toBe('/* baz */\n/* prettier-ignore */\nqux();\n');
 	await expect(
 		wrap(inputAfterTrailingSuppression, { printWidth: 80 })
@@ -130,23 +153,33 @@ test('keeps directives after a TypeScript suppression as line comments', async (
 		wrap(inputAfterTrailingBlockSuppression, { printWidth: 80 })
 	).resolves.toBe(inputAfterTrailingBlockSuppression);
 	await expect(
-		wrap('\n// prettier-ignore\nfoo();\n', { printWidth: 80 })
+		wrapAndCheckStability('\n// prettier-ignore\nfoo();\n', {
+			printWidth: 80,
+		})
 	).resolves.toBe('/* prettier-ignore */\nfoo();\n');
 });
 
 test('preserves covered configuration comments and triple-slash configuration openers', async () => {
 	await expect(
-		wrap('// @ts-expect-error\n// foo\n// global bar\nbaz();\n', {
-			printWidth: 80,
-		})
+		wrapAndCheckStability(
+			'// @ts-expect-error\n// foo\n// global bar\nbaz();\n',
+			{
+				printWidth: 80,
+			}
+		)
 	).resolves.toBe('/* @ts-expect-error */\n// foo\n// global bar\nbaz();\n');
 	await expect(
-		wrap('// @ts-expect-error\n// global foo\n// bar\nbaz();\n', {
-			printWidth: 80,
-		})
+		wrapAndCheckStability(
+			'// @ts-expect-error\n// global foo\n// bar\nbaz();\n',
+			{
+				printWidth: 80,
+			}
+		)
 	).resolves.toBe('/* @ts-expect-error */\n// global foo\n// bar\nbaz();\n');
 	await expect(
-		wrap('/// foo\n/// global bar\nbaz();\n', { printWidth: 80 })
+		wrapAndCheckStability('/// foo\n/// global bar\nbaz();\n', {
+			printWidth: 80,
+		})
 	).resolves.toBe('// foo\n/// global bar\nbaz();\n');
 
 	const output = await wrap('/// global foo\n/// bar\nbaz();\n', {
@@ -159,7 +192,9 @@ test('preserves covered configuration comments and triple-slash configuration op
 
 test('leaves directive placement in a numeric array to Prettier', async () => {
 	await expect(
-		wrap('const foo = [ // @ts-expect-error\n1,\n];\n', { printWidth: 80 })
+		wrapAndCheckStability('const foo = [ // @ts-expect-error\n1,\n];\n', {
+			printWidth: 80,
+		})
 	).resolves.toBe('const foo = [\n  // @ts-expect-error\n  1,\n];\n');
 });
 
@@ -174,22 +209,33 @@ test('keeps directives that Prettier would print within a line as line comments'
 		wrap(inputWithRangeDirective, { printWidth: 80 })
 	).resolves.toBe(inputWithRangeDirective);
 	await expect(
-		wrap(inputInTernary, { printWidth: 80, tsCommentWrap: 'full-line' })
+		wrapAndCheckStability(inputInTernary, {
+			printWidth: 80,
+			tsCommentWrap: 'full-line',
+		})
 	).resolves.toBe(
 		'foo = bar\n  ? // eslint-disable-next-line\n    baz\n  : qux;\n'
 	);
 });
 
-test('keeps a trailing comment when Prettier collapses a call onto one line', async () => {
+test('moves a trailing comment one pass after Prettier collapses a call', async () => {
+	const input = 'foo(a,\n  b); // c\n';
+	const options = { printWidth: 80 };
+
+	const first = await wrap(input, options);
+
+	expect(first).toBe('foo(a, b); // c\n');
+
+	const second = await wrap(first, options);
+
+	expect(second).toBe('// c\nfoo(a, b);\n');
+	await expect(wrap(second, options)).resolves.toBe(second);
 	await expect(
-		wrap('foo(a,\n  b); // c\n', { printWidth: 80 })
-	).resolves.toBe('foo(a, b); // c\n');
+		wrapAndCheckStability(input, { ...options, tsCommentWrap: 'full-line' })
+	).resolves.toBe(first);
 	await expect(
-		wrap('foo(a,\n  b); // c\n', {
-			printWidth: 80,
-			tsCommentWrap: 'full-line',
-		})
-	).resolves.toBe('foo(a, b); // c\n');
+		wrapAndCheckStability(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(first);
 });
 
 test('turns directives that ESLint only reads from block comments into block comments', async () => {
@@ -197,24 +243,29 @@ test('turns directives that ESLint only reads from block comments into block com
 	const inputWithConfiguration =
 		'// eslint-env node\n// global foo\n// bar\nbaz();\n';
 
-	await expect(wrap(input, { printWidth: 80 })).resolves.toBe(
-		'/* eslint-disable no-console */\n// foo\nbar();\n'
-	);
 	await expect(
-		wrap(inputWithConfiguration, { printWidth: 80 })
+		wrapAndCheckStability(input, { printWidth: 80 })
+	).resolves.toBe('/* eslint-disable no-console */\n// foo\nbar();\n');
+	await expect(
+		wrapAndCheckStability(inputWithConfiguration, { printWidth: 80 })
 	).resolves.toBe(
 		'/* eslint-env node */\n/* global foo */\n// bar\nbaz();\n'
 	);
 	await expect(
-		wrap("// eslint 'no-console': off\nfoo();\n", { printWidth: 80 })
-	).resolves.toBe("/* eslint 'no-console': off */\nfoo();\n");
-	await expect(
-		wrap("// eslint quotes: ['error', '[{']\n// bar\nbaz();\n", {
+		wrapAndCheckStability("// eslint 'no-console': off\nfoo();\n", {
 			printWidth: 80,
 		})
+	).resolves.toBe("/* eslint 'no-console': off */\nfoo();\n");
+	await expect(
+		wrapAndCheckStability(
+			"// eslint quotes: ['error', '[{']\n// bar\nbaz();\n",
+			{
+				printWidth: 80,
+			}
+		)
 	).resolves.toBe("/* eslint quotes: ['error', '[{'] */\n// bar\nbaz();\n");
 	await expect(
-		wrap(
+		wrapAndCheckStability(
 			'// eslint quotes: ["error", "[{", { avoidEscape: true }]\n// bar\nbaz();\n',
 			{ printWidth: 80 }
 		)
@@ -222,7 +273,7 @@ test('turns directives that ESLint only reads from block comments into block com
 		'/* eslint quotes: ["error", "[{", { avoidEscape: true }] */\n// bar\nbaz();\n'
 	);
 	await expect(
-		wrap(
+		wrapAndCheckStability(
 			'// eslint-disable no-console -- foo,\n// bar\nconsole.log(baz);\n',
 			{ printWidth: 80 }
 		)
@@ -230,7 +281,7 @@ test('turns directives that ESLint only reads from block comments into block com
 		'/* eslint-disable no-console -- foo, */\n// bar\nconsole.log(baz);\n'
 	);
 	await expect(
-		wrap(
+		wrapAndCheckStability(
 			'// eslint-disable no-console, -- foo\n// bar\nconsole.log(baz);\n',
 			{ printWidth: 80 }
 		)
@@ -238,7 +289,7 @@ test('turns directives that ESLint only reads from block comments into block com
 		'/* eslint-disable no-console, -- foo */\n// bar\nconsole.log(baz);\n'
 	);
 	await expect(
-		wrap(
+		wrapAndCheckStability(
 			"// eslint-disable no-console -- see [the logger's docs]\n// bar\nconsole.log(baz);\n",
 			{ printWidth: 80 }
 		)
@@ -246,17 +297,23 @@ test('turns directives that ESLint only reads from block comments into block com
 		"/* eslint-disable no-console -- see [the logger's docs] */\n// bar\nconsole.log(baz);\n"
 	);
 	await expect(
-		wrap('// eslint-disable no-console,\nconsole.log(foo);\n', {
-			printWidth: 80,
-		})
+		wrapAndCheckStability(
+			'// eslint-disable no-console,\nconsole.log(foo);\n',
+			{
+				printWidth: 80,
+			}
+		)
 	).resolves.toBe('/* eslint-disable no-console, */\nconsole.log(foo);\n');
 });
 
 test('formats the comments below single-line directives that end with a comma', async () => {
 	await expect(
-		wrap('foo(); // eslint-disable-line bar,\n// baz\n// qux\nquux();\n', {
-			printWidth: 80,
-		})
+		wrapAndCheckStability(
+			'foo(); // eslint-disable-line bar,\n// baz\n// qux\nquux();\n',
+			{
+				printWidth: 80,
+			}
+		)
 	).resolves.toBe(
 		'foo(); // eslint-disable-line bar,\n// baz qux\nquux();\n'
 	);
@@ -274,12 +331,17 @@ test('keeps unfinished rule settings as written', async () => {
 
 test('reflows prose that starts with `eslint`', async () => {
 	await expect(
-		wrap('// eslint complains about this,\n// so foo\nbar();\n', {
-			printWidth: 80,
-		})
+		wrapAndCheckStability(
+			'// eslint complains about this,\n// so foo\nbar();\n',
+			{
+				printWidth: 80,
+			}
+		)
 	).resolves.toBe('// eslint complains about this, so foo\nbar();\n');
 	await expect(
-		wrap('// foo\n// eslint bar\nbaz();\n', { printWidth: 80 })
+		wrapAndCheckStability('// foo\n// eslint bar\nbaz();\n', {
+			printWidth: 80,
+		})
 	).resolves.toBe('// foo eslint bar\nbaz();\n');
 });
 
@@ -334,14 +396,21 @@ test('keeps an empty line after a directive that covers the next line', async ()
 		'// eslint-disable-next-line no-console -- bar */\n//\nfoo();\n';
 
 	await expect(
-		wrap('// eslint-disable-next-line no-console\n//\nfoo();\n', {
-			printWidth: 80,
-		})
+		wrapAndCheckStability(
+			'// eslint-disable-next-line no-console\n//\nfoo();\n',
+			{
+				printWidth: 80,
+			}
+		)
 	).resolves.toBe('/* eslint-disable-next-line no-console */\n//\nfoo();\n');
 	await expect(
-		wrap('// v8  ignore next\n//\nfoo();\n', { printWidth: 80 })
+		wrapAndCheckStability('// v8  ignore next\n//\nfoo();\n', {
+			printWidth: 80,
+		})
 	).resolves.toBe('/* v8  ignore next */\n//\nfoo();\n');
-	await expect(wrap(inputAfterSuppression, { printWidth: 80 })).resolves.toBe(
+	await expect(
+		wrapAndCheckStability(inputAfterSuppression, { printWidth: 80 })
+	).resolves.toBe(
 		'/* @ts-expect-error */\n// eslint-disable-next-line no-console\n//\nfoo();\n'
 	);
 	await expect(wrap(inputWithBlockEnd, { printWidth: 80 })).resolves.toBe(
@@ -411,31 +480,33 @@ test('keeps groups with legal comments as written', async () => {
 });
 
 test('keeps one empty comment line for a group without text', async () => {
-	await expect(wrap('foo();\n//\n//\nbar();\n')).resolves.toBe(
-		'foo();\n//\nbar();\n'
-	);
+	await expect(
+		wrapAndCheckStability('foo();\n//\n//\nbar();\n')
+	).resolves.toBe('foo();\n//\nbar();\n');
 });
 
 test('separates moved comments from the `//` comments above them', async () => {
-	await expect(wrap('// foo\nbar(); // baz\n')).resolves.toBe(
-		'// foo\n//\n// baz\nbar();\n'
-	);
-	await expect(wrap('if (foo) { // bar\nbaz(); // qux\n}\n')).resolves.toBe(
-		'if (foo) {\n  // bar\n  //\n  // qux\n  baz();\n}\n'
-	);
-	await expect(wrap('//#region\n//\nfoo(); // bar\n')).resolves.toBe(
-		'//#region\n//\n// bar\nfoo();\n'
-	);
+	await expect(
+		wrapAndCheckStability('// foo\nbar(); // baz\n')
+	).resolves.toBe('// foo\n//\n// baz\nbar();\n');
+	await expect(
+		wrapAndCheckStability('if (foo) { // bar\nbaz(); // qux\n}\n')
+	).resolves.toBe('if (foo) {\n  // bar\n  //\n  // qux\n  baz();\n}\n');
+	await expect(
+		wrapAndCheckStability('//#region\n//\nfoo(); // bar\n')
+	).resolves.toBe('//#region\n//\n// bar\nfoo();\n');
 });
 
 test('joins moved comments with the empty comment lines above them', async () => {
-	await expect(wrap('//\nfoo(); // bar\n')).resolves.toBe('// bar\nfoo();\n');
-	await expect(wrap('// @jsx h\nfoo(); // bar\n')).resolves.toBe(
-		'/* @jsx h */\n// bar\nfoo();\n'
+	await expect(wrapAndCheckStability('//\nfoo(); // bar\n')).resolves.toBe(
+		'// bar\nfoo();\n'
 	);
-	await expect(wrap('// @jsx h\n//\nfoo(); // bar\n')).resolves.toBe(
-		'/* @jsx h */\n// bar\nfoo();\n'
-	);
+	await expect(
+		wrapAndCheckStability('// @jsx h\nfoo(); // bar\n')
+	).resolves.toBe('/* @jsx h */\n// bar\nfoo();\n');
+	await expect(
+		wrapAndCheckStability('// @jsx h\n//\nfoo(); // bar\n')
+	).resolves.toBe('/* @jsx h */\n// bar\nfoo();\n');
 });
 
 test('moves the cursor along with a reflowed comment', async () => {
@@ -451,9 +522,9 @@ test('moves the cursor along with a reflowed comment', async () => {
 });
 
 test('formats block comments on lines of their own', async () => {
-	await expect(wrap('/** foo bar baz qux */\nquux();\n')).resolves.toBe(
-		'/**\n * foo bar baz\n * qux\n */\nquux();\n'
-	);
+	await expect(
+		wrapAndCheckStability('/** foo bar baz qux */\nquux();\n')
+	).resolves.toBe('/**\n * foo bar baz\n * qux\n */\nquux();\n');
 });
 
 test('keeps block comments that stay as written', async () => {
