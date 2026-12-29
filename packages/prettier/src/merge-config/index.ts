@@ -103,6 +103,6 @@ function isArray(value: unknown): value is unknown[] {
 /**
  * Checks whether a value is a non-null object, including an array.
  */
-function isObject(value: unknown): value is Record<string, unknown> {
+function isObject(value: unknown): boolean {
 	return typeof value === 'object' && value !== null;
 }

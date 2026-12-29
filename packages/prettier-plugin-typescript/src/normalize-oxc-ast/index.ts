@@ -129,7 +129,7 @@ function visit(node: OxcNode, context: Context): OxcNode {
 		}
 	}
 
-	return isUnbalancedLogicalExpression(node)
+	return node.type === 'LogicalExpression'
 		? rebalanceLogicalExpression(node)
 		: node;
 }
@@ -178,7 +178,7 @@ function enter(node: OxcNode, context: Context): OxcNode {
 		}
 
 		case 'ParenthesizedExpression': {
-			if (follows(node, context.castCommentEnds, context.text)) {
+			if (followsCast(node.start, context)) {
 				return node;
 			}
 
@@ -307,17 +307,14 @@ function setContentEnd(node: OxcNode, context: Context): void {
 		return;
 	}
 
-	if (context.text[node.end - 1] !== ';') {
-		node.__contentEnd = node.end;
+	const { end, start } = node;
 
-		return;
+	if (context.text[end - 1] === ';') {
+		const content = getTextWithoutComments(context).slice(start, end - 1);
+		node.__contentEnd = start + content.trimEnd().length;
+	} else {
+		node.__contentEnd = end;
 	}
-
-	node.__contentEnd =
-		node.start +
-		getTextWithoutComments(context)
-			.slice(node.start, node.end - 1)
-			.trimEnd().length;
 }
 
 /**
@@ -340,9 +337,6 @@ function wrapCastTargets(node: OxcNode, context: Context): void {
 		case 'AssignmentExpression':
 
 		case 'AssignmentPattern':
-			node.left = wrapCastTarget(node.left as OxcNode, context);
-
-			break;
 
 		case 'ForInStatement':
 
@@ -403,7 +397,7 @@ function wrapCastTarget(node: OxcNode, context: Context): OxcNode {
 		start = opening;
 		end = closing + 1;
 
-		if (follows({ start }, context.castCommentEnds, context.text)) {
+		if (followsCast(start, context)) {
 			result = {
 				end,
 				expression: result,
@@ -418,22 +412,28 @@ function wrapCastTarget(node: OxcNode, context: Context): OxcNode {
  * Groups a chain of identical logical operators from the left.
  */
 function rebalanceLogicalExpression(node: OxcNode): OxcNode {
-	const right = node.right as OxcNode;
-	const left = {
-		end: (right.left as OxcNode).end,
-		left: node.left,
-		operator: node.operator,
-		right: right.left,
-		start: (node.left as OxcNode).start,
-		type: 'LogicalExpression',
-	};
+	const { operator, right } = node;
+
+	if (
+		!isNode(right) ||
+		right.type !== 'LogicalExpression' ||
+		right.operator !== operator
+	) {
+		return node;
+	}
+
 	// The right side is balanced. Only the new left side may need rotation.
 	return {
 		end: node.end,
-		left: isUnbalancedLogicalExpression(left)
-			? rebalanceLogicalExpression(left)
-			: left,
-		operator: node.operator,
+		left: rebalanceLogicalExpression({
+			end: (right.left as OxcNode).end,
+			left: node.left,
+			operator,
+			right: right.left,
+			start: (node.left as OxcNode).start,
+			type: 'LogicalExpression',
+		}),
+		operator,
 		right: right.right,
 		start: node.start,
 		type: 'LogicalExpression',
@@ -441,28 +441,13 @@ function rebalanceLogicalExpression(node: OxcNode): OxcNode {
 }
 
 /**
- * Checks whether the right operand repeats the same logical operator.
+ * Checks whether only whitespace separates a JSDoc cast from `(`.
  */
-function isUnbalancedLogicalExpression(node: OxcNode): boolean {
-	const { right } = node;
-
-	return (
-		node.type === 'LogicalExpression' &&
-		isNode(right) &&
-		right.type === 'LogicalExpression' &&
-		right.operator === node.operator
-	);
-}
-
-/**
- * Checks whether only whitespace separates a marked comment from a node.
- */
-function follows(
-	node: Pick<OxcNode, 'start'>,
-	commentEnds: Set<number>,
-	text: string
+function followsCast(
+	start: number,
+	{ castCommentEnds, text }: Context
 ): boolean {
-	return commentEnds.has(skipWhitespaceBackward(text, node.start));
+	return castCommentEnds.has(skipWhitespaceBackward(text, start));
 }
 
 /**
