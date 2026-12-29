@@ -9997,13 +9997,33 @@ foo(); // bargitleaks:allow
 		await expect(format(output, options)).resolves.toBe(output);
 	});
 
-	test('keeps the first statement within a joined coverage hint’s line count', async () => {
-		const input =
-			'// // istanbul ignore next 2\n// This prose is long enough to wrap onto more than one line.\ntarget();\n';
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+	test.each(['c8', 'istanbul', 'node:coverage', 'v8'])(
+		'preserves the lines covered by a joined `%s` hint and wraps later prose',
+		async (reader) => {
+			const covered = `// // ${reader} ignore next 2
+// This prose is long enough to wrap onto more than one line.
+target();
+`;
+			const input = `${covered}
+// This prose is long enough to wrap onto more than one line.
+foo();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
 
-		await expect(format(input, options)).resolves.toBe(input);
-	});
+			const output = await format(input, options);
+
+			expect(output).toBe(`${covered}
+// This prose is long enough to
+// wrap onto more than one line.
+foo();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
 
 	test('wraps prose when a number follows a coverage example on a separate line', async () => {
 		const input =
@@ -10032,36 +10052,42 @@ foo(); // bargitleaks:allow
 		await expect(format(output, options)).resolves.toBe(output);
 	});
 
-	test('keeps line comment reflow from changing coverage ranges', async () => {
-		const [start, stop] = ['start', 'stop'];
-		const input = `// foo c8
+	test.each(['c8', 'istanbul'])(
+		'keeps line comment reflow from changing `%s` coverage ranges',
+		async (reader) => {
+			const input = `// foo ${reader}
 // ignore start
 //
 // foo   bar
 foo();
 
-// baz qux quux corge grault c8 ignore ${start}
+// baz qux quux corge grault ${reader} ignore start
 // garply   waldo
-bar(); // fred c8 ignore ${stop}
+bar(); // fred ${reader} ignore stop
 baz();
 `;
-		const options = { parser, plugins: [pluginTypeScript], printWidth: 32 };
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 32,
+			};
 
-		const output = await format(input, options);
+			const output = await format(input, options);
 
-		expect(output).toBe(`// foo c8
+			expect(output).toBe(`// foo ${reader}
 // ignore start
 //
 // foo bar
 foo();
 
-// baz qux quux corge grault c8 ignore ${start}
+// baz qux quux corge grault ${reader} ignore start
 // garply waldo
-bar(); // fred c8 ignore ${stop}
+bar(); // fred ${reader} ignore stop
 baz();
 `);
-		await expect(format(output, options)).resolves.toBe(output);
-	});
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
 
 	test('reflows JSDoc list prose below protected lines', async () => {
 		const input = `/**

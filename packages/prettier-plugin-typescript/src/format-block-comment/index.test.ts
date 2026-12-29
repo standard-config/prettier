@@ -749,10 +749,29 @@ test('preserves the `c8 ignore if` coverage hint', () => {
 });
 
 test('keeps doc comments with a pragma on any line as written', () => {
+	// Keep Vitest from selecting the fixture’s environment for this file.
+	const jestPragma = '@jest-environment';
+	const vitestPragma = '@vitest-environment';
+
 	expect(
 		formatComment('/**\n * foo   bar\n * @jsxFrag Fragment\n */')
 	).toBeUndefined();
 	expect(formatComment('/** @format */')).toBeUndefined();
+	expect(
+		formatComment(`/**\n * foo   bar\n * ${jestPragma} jsdom\n */`)
+	).toBeUndefined();
+	expect(
+		formatComment('/**\n * foo   bar\n * @jsxRuntime automatic\n */')
+	).toBeUndefined();
+	expect(
+		formatComment('/**\n * foo   bar\n * @noformat\n */')
+	).toBeUndefined();
+	expect(
+		formatComment('/**\n * foo   bar\n * @noprettier\n */')
+	).toBeUndefined();
+	expect(
+		formatComment(`/**\n * foo   bar\n * ${vitestPragma} jsdom\n */`)
+	).toBeUndefined();
 	expect(
 		formatComment('/*\n * foo   bar\n * @jsxImportSource preact\n */')
 	).toBeUndefined();

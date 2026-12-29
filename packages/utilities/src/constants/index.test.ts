@@ -14,8 +14,18 @@ test('matches `gitleaks:allow` anywhere in a comment regardless of case', () => 
 });
 
 test('matches directives that cover the line below them', () => {
+	expect('$FlowExpectedError[prop-missing]').toMatch(
+		NEXT_LINE_DIRECTIVE_PATTERN
+	);
 	expect('$FlowFixMe[prop-missing]').toMatch(NEXT_LINE_DIRECTIVE_PATTERN);
+	expect('$FlowIgnore[prop-missing]').toMatch(NEXT_LINE_DIRECTIVE_PATTERN);
+	expect('$FlowIssue[prop-missing]').toMatch(NEXT_LINE_DIRECTIVE_PATTERN);
 	expect('eslint-disable-next-line no-console').toMatch(
+		NEXT_LINE_DIRECTIVE_PATTERN
+	);
+	expect('istanbul ignore next').toMatch(NEXT_LINE_DIRECTIVE_PATTERN);
+	expect('node:coverage ignore next').toMatch(NEXT_LINE_DIRECTIVE_PATTERN);
+	expect('oxlint-disable-next-line no-console').toMatch(
 		NEXT_LINE_DIRECTIVE_PATTERN
 	);
 	expect('prettier-ignore').toMatch(NEXT_LINE_DIRECTIVE_PATTERN);
