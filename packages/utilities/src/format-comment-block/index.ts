@@ -28,8 +28,7 @@ type BlockNode =
 			type: 'paragraph';
 			words: string;
 	  }
-	| { isDirective: boolean; line: string; type: 'verbatim' }
-	| { line: string; type: 'kept' }
+	| { line: string; type: 'directive' | 'kept' | 'verbatim' }
 	| { type: 'empty' };
 
 const EMPTY_NODE: BlockNode = { type: 'empty' };
@@ -158,10 +157,9 @@ export function findLiteralBlockLines(
 		: LIST_MARKER_PATTERN;
 	const itemIndentations = [0];
 	const literalLines = new Set<number>();
-	let closingFencePattern: RegExp | undefined;
-	let fenceIndentation = 0;
-	let htmlEnd: RegExp | undefined;
-	let htmlIndentation = 0;
+	let block:
+		| { end: RegExp; indentation: number; kind: 'fence' | 'html' }
+		| undefined;
 	let inParagraph = false;
 	let lastIndented = -1;
 
@@ -173,34 +171,25 @@ export function findLiteralBlockLines(
 			4
 		);
 
-		if (
-			closingFencePattern &&
-			(text === '' || indentation >= fenceIndentation)
-		) {
+		if (block && (text === '' || indentation >= block.indentation)) {
 			literalLines.add(index);
 
-			if (
-				indentation <= fenceIndentation + 3 &&
-				closingFencePattern.test(text)
-			) {
-				closingFencePattern = undefined;
+			// In a list, measure the closing fence’s three-column limit from
+			// the start of the item’s content.
+			const closes =
+				block.kind === 'html'
+					? block.end.test(content)
+					: indentation - block.indentation <= 3 &&
+						block.end.test(text);
+
+			if (closes) {
+				block = undefined;
 			}
 
 			continue;
 		}
 
-		closingFencePattern = undefined;
-
-		if (htmlEnd && (text === '' || indentation >= htmlIndentation)) {
-			literalLines.add(index);
-
-			if (htmlEnd.test(content)) {
-				htmlEnd = undefined;
-			}
-			continue;
-		}
-
-		htmlEnd = undefined;
+		block = undefined;
 
 		if (text.startsWith('<') && isDirectiveTag?.(line)) {
 			inParagraph = false;
@@ -265,32 +254,39 @@ export function findLiteralBlockLines(
 		}
 
 		if (canOpenBlock && htmlBlockEnd) {
+			// An HTML block can start and end on the same line.
+			if (!htmlBlockEnd.test(blockText)) {
+				block = {
+					end: htmlBlockEnd,
+					indentation: itemIndentation,
+					kind: 'html',
+				};
+			}
+
 			literalLines.add(index);
-			htmlIndentation = itemIndentation;
-			htmlEnd = htmlBlockEnd.test(blockText) ? undefined : htmlBlockEnd;
 			inParagraph = false;
 			continue;
 		}
 
 		// A fence can open a list item, even a nested one.
-		const [fence] = canOpenBlock
-			? (FENCE_PATTERN.exec(blockText) ?? [])
-			: [];
+		const fence = canOpenBlock && FENCE_PATTERN.exec(blockText)?.[0];
 
 		if (fence) {
+			block = {
+				end: new RegExp(`^${fence[0]!}{${fence.length},}[ \\t]*$`),
+				indentation: itemIndentation,
+				kind: 'fence',
+			};
 			literalLines.add(index);
-			fenceIndentation = itemIndentation;
 			inParagraph = false;
-			closingFencePattern = new RegExp(
-				`^${fence[0]!}{${fence.length},}[ \\t]*$`
-			);
-		} else {
-			inParagraph =
-				blockText !== '' &&
-				!MARKDOWN_SINGLE_LINE_PATTERN.test(blockText) &&
-				!LINK_DEFINITION_PATTERN.test(blockText) &&
-				(canOpenBlock || inParagraph);
+			continue;
 		}
+
+		inParagraph =
+			blockText !== '' &&
+			!MARKDOWN_SINGLE_LINE_PATTERN.test(blockText) &&
+			!LINK_DEFINITION_PATTERN.test(blockText) &&
+			(canOpenBlock || inParagraph);
 	}
 
 	return literalLines;
@@ -459,11 +455,7 @@ function parseNodes(
 		// Keep literal lines as written. An empty one already separates the
 		// block from a following directive.
 		if (isLiteral(index)) {
-			nodes.push(
-				text === ''
-					? { line, type: 'kept' }
-					: { isDirective: false, line, type: 'verbatim' }
-			);
+			nodes.push({ line, type: text === '' ? 'kept' : 'verbatim' });
 			openNode = undefined;
 			continue;
 		}
@@ -547,7 +539,7 @@ function parseNodes(
 		const isIndented = indentation.length > 1 || indentation === '\t';
 
 		if (syntax.isDirective(text)) {
-			nodes.push({ isDirective: true, line, type: 'verbatim' });
+			nodes.push({ line, type: 'directive' });
 			openNode = undefined;
 			continue;
 		}
@@ -565,7 +557,7 @@ function parseNodes(
 
 		if (isIndented && !isContinuation) {
 			boundaries?.add(index);
-			nodes.push({ isDirective: false, line, type: 'verbatim' });
+			nodes.push({ line, type: 'verbatim' });
 			openNode = undefined;
 			continue;
 		}
@@ -629,49 +621,36 @@ function parseNodes(
 }
 
 /**
- * Surrounds directives with empty comment lines, except next to lines the
- * syntax keeps, then removes repeated empty lines and those at either end of
- * the block.
+ * Trims and collapses blank lines. Adds blank lines around groups of directives
+ * except next to `kept` lines.
  */
 function separateNodes(nodes: ReadonlyArray<BlockNode>): BlockNode[] {
-	const separatedNodes: BlockNode[] = [];
+	const result: BlockNode[] = [];
+	let blank = false;
 
-	for (const [index, node] of nodes.entries()) {
-		const previousNode = nodes[index - 1];
-
-		if (
-			previousNode &&
-			isDirective(node) !== isDirective(previousNode) &&
-			![node.type, previousNode.type].some(
-				(type) => type === 'empty' || type === 'kept'
-			)
-		) {
-			separatedNodes.push(EMPTY_NODE);
+	for (const node of nodes) {
+		if (node.type === 'empty') {
+			blank = true;
+			continue;
 		}
 
-		if (node.type !== 'empty' || separatedNodes.at(-1)?.type !== 'empty') {
-			separatedNodes.push(node);
+		const previous = result.at(-1);
+		const separateDirective =
+			previous?.type !== 'kept' &&
+			node.type !== 'kept' &&
+			(previous?.type === 'directive') !== (node.type === 'directive');
+
+		if (previous && (blank || separateDirective)) {
+			result.push(EMPTY_NODE);
 		}
-	}
 
-	while (separatedNodes[0]?.type === 'empty') {
-		separatedNodes.shift();
-	}
-
-	while (separatedNodes.at(-1)?.type === 'empty') {
-		separatedNodes.pop();
+		result.push(node);
+		blank = false;
 	}
 
 	// Removing every line can leave a stray blank line that a later formatting
 	// pass collapses.
-	return separatedNodes.length > 0 ? separatedNodes : [EMPTY_NODE];
-}
-
-/**
- * Checks whether a node is a directive.
- */
-function isDirective(node: BlockNode): boolean {
-	return node.type === 'verbatim' && node.isDirective;
+	return result.length > 0 ? result : [EMPTY_NODE];
 }
 
 /**

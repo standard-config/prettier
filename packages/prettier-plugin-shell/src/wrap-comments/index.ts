@@ -45,8 +45,7 @@ export default async function wrapComments(
 
 	while (index < lines.length) {
 		if (!commentLines.has(index)) {
-			// Only comments start PBS directives, but any line can continue
-			// one.
+			// Only comments start PBS directives. Any line can continue them.
 			continuesPBS &&= lines[index]!.endsWith('\\');
 			index += 1;
 			continue;

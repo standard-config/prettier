@@ -1,24 +1,16 @@
 import type { ShellOptions } from '../types/index.ts';
 import {
 	GITLEAKS_ALLOW_PATTERN,
-	NEXT_LINE_DIRECTIVE_PATTERN,
 	NOSONAR_PATTERN,
 } from '@standard-config/utilities/constants';
 import createMarkPrefix from '@standard-config/utilities/create-mark-prefix';
-import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import {
-	hasCSpellDirective,
 	hasPhysicalLineSuppression,
+	hasSharedLineMarker,
 } from '@standard-config/utilities/line-suppressions';
 import {
-	DIRECTIVE_PATTERN,
-	DIRECTIVE_VARIANT_PATTERN,
-	IGNORE_MARKER_PATTERN,
 	MARK_PREFIX,
-	PRAGMA_VARIANT_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,
-	SCHEDULER_DIRECTIVE_PATTERN,
-	SHELLCHECK_WHITESPACE_PATTERN,
 } from '../constants/index.ts';
 import createCommentSyntax, {
 	isSchedulerDirectiveLine,
@@ -44,13 +36,13 @@ const BRANCH_LINE_PATTERN = /^(?:elif[ \t][^\n\r]*;[ \t]*then|else)$/;
 
 const CLOSING_LINE_PATTERN = /^(?:\)|(?:done|esac|fi|\})(?=$|[\t ;&|()<>]))/;
 
-const COMMENT_LINE_PATTERN = /^[ \t]*#/;
-
 const CONTINUED_LINE_PATTERN = /(?<!\\)(?:\\\\)*(?:&&|\\|\|\|?)$/;
 
 const CONTINUING_LINE_PATTERN = /^[ \t]*(?:&&|\|\|)/;
 
 const MAX_REPRINTS = 3;
+
+const NONEMPTY_COMMENT_PATTERN = /^[ \t]*#[ \t]*[^ \t]/;
 
 /**
  * Moves trailing comments onto their own lines without changing the code.
@@ -67,7 +59,9 @@ export default async function moveTrailingComments(
 	const found = await findComments(lines, options);
 	const { fullLine, trailing } = found;
 	const moves: Move[] = [];
-	const syntax = createCommentSyntax(false);
+
+	// A move can put a pragma at the start of the file.
+	const syntax = createCommentSyntax(true);
 
 	// A backslash in a comment doesn’t continue a command. In test and
 	// arithmetic expressions, `sh-syntax` starts continued lines with `&&` or
@@ -89,23 +83,14 @@ export default async function moveTrailingComments(
 		// the file, and `#!` could become a shebang. Bats recognizes `@test`
 		// only at the end of the function’s opening line.
 		if (
-			comment.startsWith('#!') ||
+			syntax.isBlockKept(comment) ||
+			syntax.isDirective(commentText) ||
 			PRESERVED_COMMENT_PREFIX_PATTERN.test(comment) ||
 			commentText.toLowerCase() === '@test' ||
-			DIRECTIVE_PATTERN.test(
-				commentText.replace(SHELLCHECK_WHITESPACE_PATTERN, '')
-			) ||
-			DIRECTIVE_VARIANT_PATTERN.test(commentText) ||
-			hasEditorModeline(line) ||
 			GITLEAKS_ALLOW_PATTERN.test(comment) ||
-			IGNORE_MARKER_PATTERN.test(comment) ||
-			NEXT_LINE_DIRECTIVE_PATTERN.test(commentText) ||
 			NOSONAR_PATTERN.test(comment) ||
-			PRAGMA_VARIANT_PATTERN.test(comment.slice(1).trim()) ||
-			SCHEDULER_DIRECTIVE_PATTERN.test(commentText) ||
-			hasCSpellDirective(line) ||
+			hasSharedLineMarker(line) ||
 			hasPhysicalLineSuppression(comment) ||
-			hasPhysicalLineSuppression(line) ||
 			isBelowPhysicalSuppression(lines, index)
 		) {
 			continue;
@@ -144,45 +129,40 @@ export default async function moveTrailingComments(
 			continue;
 		}
 
-		if (branch) {
-			moves.push({
-				code,
-				comment,
-				indentation: getBodyIndentation(
-					lines[target]!,
-					lines
-						.values()
-						.drop(index + 1)
-						.find((line) => line.trim() !== '')!,
-					options
-				),
-				index,
-				target: index + 1,
-			});
+		// After a trailing backslash, the next line becomes part of the PBS
+		// directive, even if it’s a comment.
+		if (
+			!branch &&
+			hasTrailingDirectiveMarker(lines, target - 1, false, fullLine)
+		) {
 			continue;
 		}
 
-		// After a trailing backslash, the next line becomes part of the PBS
-		// directive, even if it’s a comment.
-		if (hasTrailingDirectiveMarker(lines, target - 1, false, fullLine)) {
-			continue;
+		const closing =
+			target === index && CLOSING_LINE_PATTERN.test(code.trimStart());
+		let indentation = getIndentation(lines[target]!);
+
+		if (branch || closing) {
+			// Blank lines at either end of the body don’t show its indentation.
+			let body = index + step;
+
+			while (lines[body]!.trim() === '') {
+				body += step;
+			}
+
+			indentation = getBodyIndentation(
+				indentation,
+				lines[body]!,
+				options
+			);
 		}
 
 		moves.push({
 			code,
 			comment,
-			indentation:
-				target === index && CLOSING_LINE_PATTERN.test(code.trimStart())
-					? getBodyIndentation(
-							line,
-							lines
-								.slice(0, index)
-								.findLast((line) => line.trim() !== '')!,
-							options
-						)
-					: getIndentation(lines[target]!),
+			indentation,
 			index,
-			target,
+			target: branch ? index + 1 : target,
 		});
 	}
 
@@ -190,7 +170,7 @@ export default async function moveTrailingComments(
 		return text;
 	}
 
-	const markPrefix = createMarkPrefix(lines.join('\n'), MARK_PREFIX);
+	const markPrefix = createMarkPrefix(text, MARK_PREFIX);
 	let codePromise: Promise<string | undefined> | undefined;
 
 	// Apply the moves that pass the marker check. Return `undefined` if none
@@ -344,11 +324,14 @@ function buildText(
 	const movedLines: string[] = [];
 
 	for (const [index, line] of codeLines.entries()) {
-		const comments = (movesByTarget.get(index) ?? []).map(
-			([number, move]) => move.indentation + renderComment(move, number)
-		);
+		const comments = movesByTarget.get(index);
 
-		for (const [position, comment] of comments.entries()) {
+		if (!comments) {
+			movedLines.push(line);
+			continue;
+		}
+
+		for (const [position, [number, move]] of comments.entries()) {
 			const previousLine = movedLines.at(-1);
 
 			// An empty comment line keeps a moved comment from joining the
@@ -356,23 +339,20 @@ function buildText(
 			// continue them never join.
 			if (
 				previousLine !== undefined &&
-				COMMENT_LINE_PATTERN.test(previousLine) &&
-				!/^[ \t]*#[ \t]*$/.test(previousLine) &&
+				NONEMPTY_COMMENT_PATTERN.test(previousLine) &&
 				(position > 0 ||
 					!isSchedulerDirectiveLine(codeLines, index - 1, fullLine))
 			) {
-				movedLines.push(`${getIndentation(comment)}#`);
+				movedLines.push(`${move.indentation}#`);
 			}
 
-			movedLines.push(comment);
+			movedLines.push(move.indentation + renderComment(move, number));
 		}
 
 		// A comment moved into a branch can also land above a comment, which
 		// needs the same separation unless it’s a scheduler directive.
 		if (
-			comments.length > 0 &&
-			COMMENT_LINE_PATTERN.test(line) &&
-			!/^[ \t]*#[ \t]*$/.test(line) &&
+			NONEMPTY_COMMENT_PATTERN.test(line) &&
 			!isSchedulerDirectiveLine(codeLines, index, fullLine)
 		) {
 			movedLines.push(`${getIndentation(line)}#`);
@@ -392,15 +372,15 @@ function countHashes(text: string): number {
 }
 
 /**
- * Returns the indentation of the block body that a line such as `done` or
- * `else` ends or opens, given the nearest non-blank line of that body.
+ * Aligns a moved comment with the nearest non-blank line in the block the
+ * command opens or closes. If that line is no deeper than the command’s first
+ * line, adds one level to the command’s indentation.
  */
 function getBodyIndentation(
-	line: string,
+	indentation: string,
 	bodyLine: string,
 	{ tabWidth, useTabs }: Pick<ShellOptions, 'tabWidth' | 'useTabs'>
 ): string {
-	const indentation = getIndentation(line);
 	const bodyIndentation = getIndentation(bodyLine);
 
 	if (bodyIndentation.length > indentation.length) {

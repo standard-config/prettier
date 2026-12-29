@@ -3,11 +3,10 @@ import {
 	GITLEAKS_ALLOW_PATTERN,
 	NEXT_LINE_DIRECTIVE_PATTERN,
 } from '@standard-config/utilities/constants';
-import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import {
-	hasCSpellDirective,
 	hasPhysicalLineSuppression,
 	hasPhysicalNextLineSuppression,
+	hasSharedLineMarker,
 } from '@standard-config/utilities/line-suppressions';
 import {
 	BLOCK_DIRECTIVE_PATTERN,
@@ -86,8 +85,7 @@ export default function createCommentSyntax(isLeading = false): CommentSyntax {
 		hasLineSensitiveMarker: (line) =>
 			hasLineSensitiveMarker(line) ||
 			hasFlowPragma(line) ||
-			hasLineSuppression(line) ||
-			hasEditorModeline(line) ||
+			hasLineCommentMarker(line) ||
 			hasReactRefreshReset(line) ||
 			hasSameLineLintDirective(line) ||
 			hasTypeScriptLineSuppression(line),
@@ -140,8 +138,7 @@ export default function createCommentSyntax(isLeading = false): CommentSyntax {
 				(line) =>
 					hasCoverageMarker(line) ||
 					hasFlowPragma(line.trimEnd()) ||
-					hasLineSuppression(line) ||
-					hasEditorModeline(line) ||
+					hasLineCommentMarker(line) ||
 					hasReactRefreshReset(line) ||
 					hasSameLineLintDirective(line) ||
 					hasTypeScriptLineSuppression(line) ||
@@ -331,9 +328,8 @@ function getLastCommentLine(comment: string): string {
 }
 
 /**
- * Checks whether a directive can cover code right after its closing delimiter.
- * Limit this to one line. A later line of the same block can carry its own
- * suppression for the code below.
+ * Checks whether a directive can cover code that follows on the same line.
+ * Multi-line blocks can end with a separate suppression for the code below.
  */
 export function canTargetSameLine(comment: string): boolean {
 	return (
@@ -357,8 +353,8 @@ export function isNextLineDirective(comment: string): boolean {
 			.some(isNextLineDirective);
 	}
 
-	// A block that opens with a lint or coverage directive can still end with a
-	// TypeScript suppression.
+	// Even blocks that start with lint or coverage directives can end with
+	// TypeScript suppressions.
 	if (
 		hasTypeScriptSuppression(comment) ||
 		COUNTED_COVERAGE_PATTERN.test(comment)
@@ -428,12 +424,8 @@ export function hasReactRefreshReset(text: string): boolean {
 /**
  * Checks for a setting or suppression tied to the line of a `//` comment.
  */
-export function hasLineSuppression(comment: string): boolean {
-	return (
-		hasCSpellDirective(comment) ||
-		hasPhysicalLineSuppression(comment) ||
-		hasSonarMarker(comment.slice(2))
-	);
+export function hasLineCommentMarker(comment: string): boolean {
+	return hasSharedLineMarker(comment) || hasSonarMarker(comment.slice(2));
 }
 
 /**

@@ -3,11 +3,10 @@ import {
 	GITLEAKS_ALLOW_PATTERN,
 	NEXT_LINE_DIRECTIVE_PATTERN,
 } from '@standard-config/utilities/constants';
-import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import {
-	hasCSpellDirective,
 	hasPhysicalLineSuppression,
 	hasPhysicalNextLineSuppression,
+	hasSharedLineMarker,
 } from '@standard-config/utilities/line-suppressions';
 import {
 	DIRECTIVE_PATTERN,
@@ -38,9 +37,7 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 		hasLineSensitiveMarker: (line) =>
 			PRESERVED_COMMENT_PREFIX_PATTERN.test(line) ||
 			GITLEAKS_ALLOW_PATTERN.test(line) ||
-			hasCSpellDirective(line) ||
-			hasEditorModeline(line) ||
-			hasPhysicalLineSuppression(line),
+			hasSharedLineMarker(line),
 		// Keep blocks with a `#!` line as written in case they hold license
 		// text, as with JavaScript’s `/*! */` comments.
 		isBlockKept: (line) =>
@@ -79,9 +76,7 @@ export default function createCommentSyntax(isLeading: boolean): CommentSyntax {
 		isUnsafeReflow: (lines) =>
 			lines.some(
 				(line) =>
-					hasCSpellDirective(line) ||
-					hasEditorModeline(line) ||
-					hasPhysicalLineSuppression(line) ||
+					hasSharedLineMarker(line) ||
 					SCHEDULER_DIRECTIVE_PATTERN.test(line) ||
 					(isLeading &&
 						PRAGMA_VARIANT_PATTERN.test(line.slice(1).trim()))

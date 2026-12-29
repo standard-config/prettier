@@ -292,6 +292,16 @@ test('moves comments on `elif` and `else` lines into their branches', async () =
 	);
 });
 
+test('aligns moved comments with the body across leading and trailing blank lines', async () => {
+	const input = 'if foo; then\n  bar\nelse # baz\n\n    qux\n\nfi # quux\n';
+
+	await expect(
+		moveTrailingComments(input, OPTIONS, reprintUnchanged)
+	).resolves.toBe(
+		'if foo; then\n  bar\nelse\n    # baz\n\n    qux\n\n    # quux\nfi\n'
+	);
+});
+
 test('moves comments on continued `elif` lines into their branches', async () => {
 	const input =
 		'if foo; then\n  bar\nelif [[ -n "$baz" &&\n  -n "$qux" ]]; then # quux\n  corge\nfi\n';

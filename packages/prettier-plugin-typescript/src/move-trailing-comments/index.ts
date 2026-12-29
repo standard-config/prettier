@@ -5,10 +5,9 @@ import {
 	NEXT_LINE_DIRECTIVE_PATTERN,
 	NOSONAR_PATTERN,
 } from '@standard-config/utilities/constants';
-import { hasEditorModeline } from '@standard-config/utilities/editor-directives';
 import {
-	hasCSpellDirective,
 	hasPhysicalLineSuppression,
+	hasSharedLineMarker,
 } from '@standard-config/utilities/line-suppressions';
 import {
 	TYPESCRIPT_DIRECTIVE_PATTERN,
@@ -74,10 +73,8 @@ export default function moveTrailingComments(
 				text.slice(0, insertion).trim() === '') ||
 			directive === '' ||
 			syntax.isBlockKept(raw) ||
-			hasCSpellDirective(line) ||
-			hasEditorModeline(line) ||
+			hasSharedLineMarker(line) ||
 			hasFlowPragma(raw) ||
-			hasPhysicalLineSuppression(line) ||
 			hasPhysicalLineSuppression(raw) ||
 			hasSonarMarker(raw.slice(2)) ||
 			hasFallThroughMarker(raw) ||

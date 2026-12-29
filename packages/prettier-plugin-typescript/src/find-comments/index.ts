@@ -102,8 +102,7 @@ export default async function findComments(
 			const start = printOptions.locStart(path.node);
 			const end = printOptions.locEnd(path.node);
 
-			// Code embedded in the code, such as in an HTML template, has
-			// offsets of its own.
+			// Offsets in embedded code are relative to the fragment.
 			if (
 				printOptions.originalText !== text ||
 				!/^\/[*/]/.test(text.slice(start, end))
@@ -137,7 +136,7 @@ export default async function findComments(
 			})
 		);
 	} catch {
-		// Prettier reports errors in the code when it parses the code itself.
+		// Let Prettier report syntax errors during the main parse.
 		return found;
 	}
 
@@ -271,8 +270,8 @@ export default async function findComments(
 			const gap = text.slice(above.end, comment.start);
 			const adjacent = gap.trim() === '';
 
-			// Prettier can move a suppression across intervening comments and a
-			// detached semicolon onto the previous statement.
+			// Prettier can move a suppression onto the previous statement, even
+			// across comments and a detached semicolon.
 			if (!adjacent && !/^[\s;(]+$/.test(gap)) {
 				trailingStart = undefined;
 			} else if (

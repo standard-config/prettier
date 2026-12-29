@@ -117,7 +117,7 @@ export default function inspectComments(
 			itemLines.set(start, start);
 		}
 
-		// A nonempty block closes on its own line, even when the directive is
+		// A non-empty block closes on its own line, even when the directive is
 		// in the block’s last statement.
 		if (
 			type === 'BlockStatement' &&
@@ -162,9 +162,10 @@ export default function inspectComments(
 				const nextLine = isNextLineDirective(value);
 
 				// Prettier can move comments before a block onto the preceding
-				// line. Reflow can reverse lines and directive conversion can
-				// leave a comment unprinted. Inside an expression, converting a
-				// directive beside another comment can change its target.
+				// line. Reflow can reverse their order. Prettier throws if
+				// directive conversion leaves a comment unprinted. In
+				// expressions, converting a directive next to another comment
+				// can change its target.
 				if (
 					separated ||
 					// Prettier can attach a directive inside an import or export
@@ -190,10 +191,11 @@ export default function inspectComments(
 
 				const trailing = !separated && comment.trailing === true;
 
-				// A detect-secrets marker must start its own line. A detached
-				// comma between comments can put it there. Keep Semgrep
-				// protection after code. Prettier can leave just punctuation
-				// before the marker, as in `} // nosem`.
+				// A `detect-secrets` next-line suppression must start its own
+				// line. A detached comma between comments can put it there.
+				//
+				// Keep Semgrep protection after code. Prettier can leave only
+				// punctuation before the marker, as in `} // nosem`.
 				const directive =
 					nextLine ||
 					(hasPhysicalNextLineSuppression(value) &&
@@ -427,7 +429,7 @@ export default function inspectComments(
 		}
 
 		// Prettier can pull the rest of a header onto a directive’s line.
-		// Include the first line of the next statement, case or member.
+		// Include the first line of the next statement, case, or member.
 		while (searchFrom !== undefined && searchFrom < start) {
 			const offset = text.slice(searchFrom, start).search(/[^\s,;]/);
 

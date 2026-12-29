@@ -2,6 +2,7 @@ import {
 	SEMGREP_MARKER_PATTERN,
 	SEMGREP_PREVIOUS_LINE_PATTERN,
 } from '../constants/index.ts';
+import { hasEditorModeline } from '../editor-directives/index.ts';
 
 // Codespell requires punctuation before its directive and reads the words that
 // follow on the same line.
@@ -55,6 +56,17 @@ export function hasCSpellLineSuppression(line: string): boolean {
  */
 export function hasCSpellNextLineSuppression(line: string): boolean {
 	return CSPELL_NEXT_LINE_PATTERN.test(line);
+}
+
+/**
+ * Checks for line-sensitive settings and suppressions shared by both plugins.
+ */
+export function hasSharedLineMarker(line: string): boolean {
+	return (
+		hasCSpellDirective(line) ||
+		hasEditorModeline(line) ||
+		hasPhysicalLineSuppression(line)
+	);
 }
 
 /**
