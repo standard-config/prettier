@@ -534,8 +534,8 @@ function findMarkdownBlocks(
 }
 
 /**
- * A Markdown table’s body can contain rows without a pipe. Keep the header and
- * the lines that follow the delimiter row up to the next empty line.
+ * Checks for a Markdown table header or body row. Body rows can omit `|`, so
+ * any line between the delimiter row and the next empty line counts.
  */
 function isInTable(texts: ReadonlyArray<string>, index: number): boolean {
 	if (TABLE_DELIMITER_PATTERN.test(texts[index + 1] ?? '')) {

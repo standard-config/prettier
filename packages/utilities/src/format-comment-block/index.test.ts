@@ -43,7 +43,7 @@ test('joins lines that end before the print width', () => {
 	expect(formatComment('# foo\n# bar\n# baz')).toBe('# foo bar baz');
 });
 
-test('keeps tables in list items and rows that resemble link definitions', () => {
+test('preserves tables in list items and table rows that look like link definitions', () => {
 	const list =
 		'# - Code | Meaning\n#   :--- | :---\n#   1 | Usage error\n#   2 | Network error';
 	const table =
