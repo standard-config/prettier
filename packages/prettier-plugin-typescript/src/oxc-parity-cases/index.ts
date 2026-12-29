@@ -115,7 +115,7 @@ export const JAVASCRIPT_CASES: Record<string, string[]> = {
 		'// @ts-check\n/* eslint-disable */\nfoo()',
 		'',
 		'// a\n/* b */',
-		'﻿foo()',
+		'\uFEFFfoo()',
 		'a;\r\nb;\r\n',
 		'/* prettier-ignore */ const   a  =  1;',
 		'const o = {\n  // prettier-ignore\n  a:   1,\n  b:   2,\n};',

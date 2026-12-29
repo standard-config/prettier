@@ -150,7 +150,7 @@ test('leaves out comments in code that Prettier prints as written', async () => 
 	).resolves.toStrictEqual([['// prettier-ignore', false]]);
 });
 
-test('leaves out comments in code embedded in the code', async () => {
+test('skips comments in embedded code', async () => {
 	await expect(
 		findCommentTexts(
 			'// foo\nconst bar = html`<script>// baz\nqux();</script>`;\n'
