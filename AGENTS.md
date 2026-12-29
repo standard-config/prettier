@@ -3,6 +3,7 @@
 | Source | Authority and Ownership |
 | --- | --- |
 | `AGENTS.md` | Defines project instructions, scope, and documentation authority. Applicable project instructions override global defaults. |
+| Project-authored skill directories under [`.agents/skills/`](.agents/skills/) | Own delegated domain policy, workflows, validation, and reporting exceptions without contradicting applicable `AGENTS.md` instructions. |
 | [`.agents/PROJECT.md`](.agents/PROJECT.md) | Consult the relevant sections for project constraints, durable facts, maintenance decisions, and rationale. This file doesn’t override agent instructions. |
 
 ## General
@@ -18,8 +19,11 @@
 ## Compatibility
 
 - **Node.js compatibility:** Keep the code each published package ships, including bundled code, compatible with its `engines.node` range.
+- **Parser updates:** Invoking [`parser-parity`](.agents/skills/parser-parity/SKILL.md) requests the selected dependency update, related fixes, and validation. This includes an update the user already applied when it clearly belongs to the request. Respect narrower requests, including assessment only. Staging and committing require separate authorization.
 - **Upstream bugs:** When diagnosing a downstream failure, attribute it to a dependency only when the evidence establishes the cause. If needed, check the dependency alone under equivalent settings. If a project guarantee is affected, identify it and any known compatible version or local workaround.
-- **Dependency workarounds:** Do not work around upstream bugs locally. Defer upgrades that break a project requirement. Preserve existing test expectations unless the failure comes from an intentional upstream change and no project requirement covers the tested behavior. In that case, update or remove the expectation and cite the upstream change at handoff. Remove an existing workaround once every supported version includes the upstream fix. Fix defects introduced by this config or its plugins here.
+- **Dependency workarounds:** Do not work around upstream bugs locally. Remove an existing workaround once every supported version includes the upstream fix. Fix defects introduced by this config or its plugins here.
+- **Upgrades:** If an upstream change breaks a project requirement, assess the cause. Defer the upgrade for a bug with a realistic prospect of an upstream fix and explain what would unblock it. For an intentional change or a bug unlikely to get a fix, explain the impact and recommend whether to accept a narrow limitation. Get maintainer approval before narrowing a guarantee. Keep existing safeguards and regression tests unless the maintainer separately approves changing them.
+- **Test expectations:** Preserve existing expectations unless the failure comes from an intentional upstream change and no project requirement covers the tested behavior. In that case, update or remove the expectation and cite the upstream change at handoff.
 
 ## Plugins
 
