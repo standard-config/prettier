@@ -473,6 +473,9 @@ export const TYPESCRIPT_CASES: Record<string, string[]> = {
 		'type A = Array<(keyof X)! /* c */>;',
 		'type A = { /* a */ b: string /* c */; };',
 	],
+	interfaceSignatures: [
+		'function* foo() { interface Bar { (yield: string): void; } }',
+	],
 	jsdocTypes: getJSDocTypeCases(),
 	jsx: ['const C = <T,>(p: T) => <div />;'],
 	parentheses: [
@@ -577,6 +580,7 @@ export const TYPESCRIPT_PATH_CASES: Array<{
 	{ filepath: 'foo.mjs', input: 'const a = <div />;' },
 	{ filepath: 'foo.mjsx', input: "'q'; x = <T>b</T>/g;" },
 	{ filepath: 'foo.mts', input: 'const a = <any>b;' },
+	{ filepath: 'foo.mts', input: 'export declare const await: string;' },
 	{ filepath: 'foo.mts', input: 'type A = ?(B | C) | (() => void)!;' },
 	{ filepath: 'foo.ts', input: 'x = <T>b</T>/g;' },
 	{ filepath: 'foo.TSX', input: "'q'; x = <T>b</T>/g;" },

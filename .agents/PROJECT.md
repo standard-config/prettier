@@ -144,6 +144,8 @@ When Oxc and TypeScript disagree on whether `await` is a name or an operator, `o
 
 For example, in a `.cts` file containing `export {};` followed by `await(1);`, `oxc-ts` prints `(await)(1);` as a function call. Prettier’s built-in `typescript` parser prints `await 1;`. With `module: "NodeNext"`, TypeScript 6.0.3 reports TS1109 (expected an expression) on the first output and TS1309 (top-level `await` in a CommonJS module) on the second. It reports neither diagnostic on the original input.
 
+In a `.mts` file containing `export declare class T extends (await(Object)) {}`, `oxc-ts` reads `await(Object)` as a call and prints `extends await(Object)`. The built-in `typescript` parser reads `await` as an operator and prints `extends (await Object)`. With `module: "NodeNext"`, TypeScript 6.0.3 accepts the input and the built-in output but reports TS1005 (expected a semicolon) on the `oxc-ts` output. Oxc rejects the built-in output at `await`.
+
 Both Prettier parsers accept a `.ts` file consisting of `await` on one line and `using x = foo();` on the next. The `typescript` parser prints `await using x = foo();`. The `oxc-ts` parser prints `(await);` on its own line followed by `using x = foo();`. The exception covers this split wherever both parsers accept the input. At the top level of a `.mts` file or inside an async function, `oxc-ts` rejects the example.
 
 ECMAScript requires `await` and `using` on the same line in an `await using` declaration. In module context, TypeScript 6.0.3 parses the original as one declaration with asynchronous disposal. It reports TS1109 (`Expression expected.`) at `(await);` in the `oxc-ts` output. If the compiler emits JavaScript despite that error, it registers `x` for synchronous disposal.
