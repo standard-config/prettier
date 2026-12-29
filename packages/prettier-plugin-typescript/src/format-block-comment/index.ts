@@ -16,6 +16,7 @@ import {
 	isUnsafeMarkdownReflow,
 	LIST_MARKER_PATTERN,
 	MARKDOWN_LIST_MARKER_PATTERN,
+	TABLE_DELIMITER_PATTERN,
 } from '@standard-config/utilities/format-comment-block';
 import {
 	hasCSpellDirective,
@@ -108,11 +109,6 @@ const PRAGMA_PATTERN =
 
 // ESLint rule settings can span several lines in a block comment.
 const RULE_SETTING_PATTERN = /^eslint(?=[ \t]|$)/;
-
-// A Markdown table’s body can contain rows without a `|` until an empty line or
-// another block structure ends it.
-const TABLE_DELIMITER_PATTERN =
-	/^(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
 // Require a tag boundary to avoid treating `@scope/package` and `@decorator()`
 // as block tags.
@@ -538,8 +534,8 @@ function findMarkdownBlocks(
 }
 
 /**
- * Returns whether a line is the header row of a Markdown table or follows its
- * delimiter row with no empty line in between.
+ * A Markdown table’s body can contain rows without a pipe. Keep the header and
+ * the lines that follow the delimiter row up to the next empty line.
  */
 function isInTable(texts: ReadonlyArray<string>, index: number): boolean {
 	if (TABLE_DELIMITER_PATTERN.test(texts[index + 1] ?? '')) {

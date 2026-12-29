@@ -69,6 +69,9 @@ const MARKDOWN_SINGLE_LINE_PATTERN =
 
 const SETEXT_UNDERLINE_PATTERN = /^(?:-{2,}|=+)[ \t]*$/;
 
+export const TABLE_DELIMITER_PATTERN =
+	/^(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
 /**
  * Formats one comment block without its indentation.
  */
@@ -443,6 +446,7 @@ function parseNodes(
 	);
 	let openNode: Extract<BlockNode, { texts: string[] }> | undefined;
 	let keptItemContinuation: string | undefined;
+	let inTable = false;
 
 	for (const [index, line] of lines.entries()) {
 		const previousContinuation = keptItemContinuation;
@@ -451,6 +455,17 @@ function parseNodes(
 		const [indentation] = /^[ \t]*/.exec(rest)!;
 		const text = rest.slice(indentation.length);
 		const linePrefix = marker + indentation;
+
+		// A list item can contain a table header. In the delimiter and body
+		// rows, a list marker starts a new item instead.
+		const nextText = texts[index + 1] ?? '';
+		inTable =
+			marker !== '*' &&
+			((inTable && !LIST_MARKER_PATTERN.test(text)) ||
+				(TABLE_DELIMITER_PATTERN.test(nextText) &&
+					!LIST_MARKER_PATTERN.test(nextText))) &&
+			!MARKDOWN_SINGLE_LINE_PATTERN.test(text) &&
+			hasPipeOutsideInlineMarkup(texts[index]!);
 
 		// Keep literal lines as written. An empty one already separates the
 		// block from a following directive.
@@ -475,7 +490,7 @@ function parseNodes(
 			getMarkdownBlock && getMarkdownBlock(index) !== 'item'
 				? null
 				: markerMatch;
-		const keepLine = syntax.isLineKept(texts, index, lines);
+		const keepLine = inTable || syntax.isLineKept(texts, index, lines);
 		const itemText = text.slice(listMarker?.[0].length ?? 0);
 		const isBlockItem =
 			listMarker !== null &&

@@ -43,6 +43,44 @@ test('joins lines that end before the print width', () => {
 	expect(formatComment('# foo\n# bar\n# baz')).toBe('# foo bar baz');
 });
 
+test('keeps tables in list items and rows that resemble link definitions', () => {
+	const list =
+		'# - Code | Meaning\n#   :--- | :---\n#   1 | Usage error\n#   2 | Network error';
+	const table =
+		'# Ref | Note\n# :--- | :---\n# [foo]: /x | y\n# 1 | one\n# 2 | two';
+
+	expect(formatComment(list, { printWidth: 30 })).toBe(list);
+	expect(formatComment(table, { printWidth: 30 })).toBe(table);
+});
+
+test('wraps prose and list items with pipes next to a Markdown table', () => {
+	const table = '# Code | Meaning\n# --- | ---\n# 1 | Usage error';
+	const input = `# Choose foo | bar here.\n${table}\n# Read the output of \`foo | bar\` here.`;
+	const options = { printWidth: 20 };
+
+	expect(formatComment(input, options)).toBe(
+		`# Choose foo | bar\n# here.\n${table}\n# Read the output of\n# \`foo | bar\` here.`
+	);
+	expect(formatComment(`${table}\n# - Choose foo | bar here.`, options)).toBe(
+		`${table}\n# - Choose foo | bar\n#   here.`
+	);
+	expect(
+		formatComment(`${table}\n# ## A | B\n# Choose foo | bar here.`, options)
+	).toBe(`${table}\n# ## A | B\n# Choose foo | bar\n# here.`);
+});
+
+test('gives list markers precedence over table delimiters', () => {
+	const input =
+		'# Exit codes:\n# Code | Meaning\n# - | -\n# 1 | Usage error\n# 2 | Network error';
+	const options = { printWidth: 40 };
+	const output = formatComment(input, options);
+
+	expect(output).toBe(
+		'# Exit codes: Code | Meaning\n# - | - 1 | Usage error 2 | Network\n#   error'
+	);
+	expect(formatComment(output, options)).toBe(output);
+});
+
 test('counts indentation toward the print width', () => {
 	expect(
 		formatComment('# foo bar baz qux quux', {

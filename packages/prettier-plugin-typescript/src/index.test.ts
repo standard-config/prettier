@@ -11066,6 +11066,15 @@ function foo() {}
 // [foo]: /foo
 // [bar]: /bar
 //
+// | Code | Meaning |
+// |------|---------|
+// | 1 | Usage error |
+// | 2 | Network error |
+//
+// Code | Meaning
+// :--- | ---:
+// 3 | Timeout
+//
 // Example:
 // <pre>
 // foo();
