@@ -93,22 +93,28 @@ export default async function wrapComments(
 			tabWidth: options.tabWidth,
 		});
 
-		// Keep a separator after a trailing comment or a next-line directive.
+		// A change of indentation splits a comment into separate groups. Keep
+		// the separator between them because the shell printer can align the
+		// groups on the next pass.
 		if (
-			(isBelowDirective || found.trailing.has(start - 1)) &&
+			(isBelowDirective ||
+				commentLines.has(start - 1) ||
+				found.trailing.has(start - 1)) &&
 			startsWithEmptyComment &&
 			!EMPTY_COMMENT_PATTERN.test(formattedBlock[0]!)
 		) {
 			formattedBlock.unshift('#');
 		}
 
-		// Keep an empty `#` line after a directive that covers the next line,
-		// so the directive doesn’t start covering the code below.
+		// The separator can also end the first group. An empty line covered by
+		// a directive must stay in place even when code follows it.
 		const lastLine = formattedBlock.at(-1)!;
 
 		if (
 			EMPTY_COMMENT_PATTERN.test(block.at(-1)!) &&
-			(hasPhysicalNextLineSuppression(lastLine) ||
+			!EMPTY_COMMENT_PATTERN.test(lastLine) &&
+			(commentLines.has(index) ||
+				hasPhysicalNextLineSuppression(lastLine) ||
 				NEXT_LINE_DIRECTIVE_PATTERN.test(
 					lastLine.replace(/^#[ \t]*/, '')
 				))

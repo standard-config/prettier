@@ -21,11 +21,12 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 - **Formatting passes.** Prettier can [keep moving comments](#formatting-stability) over several passes or alternate between JSX and a type assertion. Changes in comment placement or JSX detection can defer a comment edit until the following pass. Several trailing comments in one statement can move on successive passes. [Merging `@format` into a docblock](#typescript-limitations) can defer reflow until the next pass.
 - **JSDoc hover text and navigation.** TypeScript can omit a space at a line break after an intact `{@link}` in a tag description. If wrapping moves `@scope/package` onto a line below an unmatched backtick in a tag description, TypeScript can start a new tag at `@scope`. Existing breaks in [tags the plugin preserves](../AGENTS.md#plugins) can also affect TypeScript. It can join words in `@author` or include a leading `*` in the hover text when an `@see` description starts on the next line. In `@see`, TypeScript can read two words as one name, as in `Foo. Bar`. A break inside a spaced member name such as `Foo . Bar` can make TypeScript read the member as description text, so Go to Definition no longer finds it.
 - **Liquid in comments.** In either plugin, a line break after `%}` or `}}` can make Prettier read everything from the matching `{%` or `{{` through that line as one Liquid block. This can happen when the delimiters appear in separate paragraphs of a list item or another block separates them. Both plugins protect adjacent paragraphs outside lists. If the opening delimiter appears below the first line of its paragraph, the next paragraph can take a second pass to wrap. Liquid spanning several paragraphs in comments is too rare to warrant further handling.
-- **Markdown in comments.** Reflow can join or split rows of ASCII diagrams and tables that [Prettier’s Markdown parser](#comment-formatting) reads as prose. Without a blank line after prose, the parser can treat a line starting with `0.` or `2.` as part of the same paragraph. A line starting with `$$` can open a math block that extends to the end of the comment. Within a paragraph, the parser can read text between two occurrences of `$$` as inline math. The plugins wrap this text at single spaces. They can split text inside backticks or join lines that end in a backslash or two spaces.
+- **Markdown in comments.** Reflow can join or split rows of ASCII diagrams and tables that [Prettier’s Markdown parser](#markdown-in-comments) reads as prose. Without a blank line after prose, the parser can treat a line starting with `0.` or `2.` as part of the same paragraph. A line starting with `$$` can open a math block that extends to the end of the comment. Within a paragraph, the parser can read text between two occurrences of `$$` as inline math. The plugins wrap this text at single spaces. They can split text inside backticks or join lines that end in a backslash or two spaces.
 - **Protected text.** The [TypeScript plugin](#typescript-limitations) skips comment edits throughout input containing its literal `U+0001` position marker. The plugin leaves [comments in numeric arrays](#formatting-stability) to Prettier. JetBrains inspection and language injection comments, JSHint directives, and TSLint directives receive ordinary formatting.
 - **Raw HTML in Markdown.** Comment reflow can change line breaks in HTML elements and attribute values. Existing safeguards cover some cases, but neither plugin guarantees that the HTML renders the same way.
 - **Shell markers.** `##` and `#:` comments and continued `#PBS` directives can [prevent code formatting throughout the script](#shell-directives). In a continued `#PBS` directive, `sh-syntax` can strip indentation from the final comment line and change a quoted argument. `sh-syntax` formats the command beneath [`# prettier-ignore`](#next-line-directives) before the shell plugin skips the marker’s printed comment block. The plugin honors only `requirePragma` among Prettier’s pragma options. Scheduler directives outside the [protected forms](#shell-directives) and Zsh completion headers receive ordinary formatting.
 - **Whitespace.** In shell prose, non-ASCII whitespace can let wrapping [isolate a directive](#directive-creation-with-unicode-whitespace), such as a region marker or Bats tag. Forming `# prettier-ignore` can stop reflow of a shell comment block. [Trimming whitespace at a new line ending](#whitespace-at-the-ends-of-words) can change layout after the second pass or turn prose into a list item, heading, or separator.
+- **Wiki links.** Comment reflow can split `[[Formatter Settings]]` across lines. Prettier’s Markdown parser then reads it as plain text.
 
 ### Configuration and Tooling
 
@@ -266,13 +267,9 @@ When a continuation splits `:-` or `:+`, all three `sh-syntax` variants read the
 
 ## Comment Formatting
 
-The shell and TypeScript plugins use [Prettier’s Markdown parser](../packages/utilities/src/parse-markdown/index.ts) to locate paragraphs, including those in list items. Each comment group is a Markdown fragment, so a leading `---` can’t open file front matter and hide code examples from the directive checks.
+The shell and TypeScript plugins use the same [Markdown rules](#markdown-in-comments) for comment text. Each plugin handles the syntax and placement of comments in its language.
 
-The plugins wrap the original text at the comment’s final indentation and preserve other blocks as the parser reads them. For example, a table can include rows without pipes, and extra padding after a list marker can start a code block.
-
-Outside lists and tag descriptions, the plugins preserve lines with extra indentation even when the parser includes them in a paragraph. The indentation can mark an example or align text with the line above.
-
-The plugins hide inline tags such as `{@link Foo | the full guide}` from the parser so the pipe can’t turn prose into a table. A tag can span lines within one paragraph. A closing brace in a later block can’t complete it. Each tag stays together even if it exceeds `printWidth` because breaking the label across lines can change TypeScript’s hover text.
+The plugins hide inline tags such as `{@link Foo | the full guide}` from Prettier’s Markdown parser so the pipe can’t turn prose into a table. A tag can span lines within one paragraph. A closing brace in a later block can’t complete it. Each tag stays together even if it exceeds `printWidth` because breaking the label across lines can change TypeScript’s hover text.
 
 The [TypeScript comment printer](../packages/prettier-plugin-typescript/src/print-comments/index.ts) gives Prettier words to fit at the indentation where each paragraph prints. Consecutive `//` comments can join when Prettier attaches them to the same node in the same position.
 
@@ -280,7 +277,7 @@ Markdown allows a quoted paragraph to continue on a line without a `>` marker. A
 
 TypeScript can read a JSDoc tag after prose or another tag on the same line. Wrapping its type can change a signature, even when the type starts on the next line. The plugin keeps the rest of the section as written from the line with the embedded tag. This can leave later paragraphs over `printWidth` when TypeScript reads a mention such as `@Input` as a tag.
 
-A parameter type can come before or after its name. The plugin keeps complex `@template` declarations, documented default values, and tags that allow types without braces as written.
+A parameter type can come before or after its name. If the type or bracketed name doesn’t close on the tag line, the plugin leaves the tag as written. It also preserves complex `@template` declarations, documented default values, and tags that allow types without braces.
 
 Only a description that starts on the tag line can wrap. Its first paragraph uses a hanging indent of `tabWidth` spaces, capped at four. A list item that starts on the tag line wraps as part of the description. Later paragraphs, examples, and lists that start below the tag keep their layout. The plugin preserves padding before a description when removing it could change the indentation of a later block in TypeScript’s hover text.
 
@@ -422,6 +419,26 @@ The effect can occur in full-line prose, lists, and trailing comments moved abov
 This occurs with `U+000B`, `U+000C`, `U+0085`, `U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+2028`, `U+2029`, `U+202F`, `U+205F`, and `U+3000`. The shell printer preserves `U+FEFF`.
 
 The TypeScript plugin trims trailing whitespace from `//` comments before checking whether to reflow them. It skips reflow for a line or block comment that still contains a character matching JavaScript’s `\s` other than a space, tab, or line feed. The pattern includes `U+2028` and `U+2029`. It excludes `U+0085`, so comments containing that character can still wrap. The plugin decides separately whether to move a trailing comment.
+
+### Markdown in Comments
+
+The shell and TypeScript plugins pass each comment group to [Prettier’s Markdown parser](../packages/utilities/src/parse-markdown/index.ts) as a fragment. Prettier identifies blocks and inline markup. The plugins wrap the original prose at the comment’s final indentation, including paragraphs in list items. They preserve other blocks as the parser reads them. For example, a table can include rows without pipes, and padding after a list marker can start a code block.
+
+Outside lists and tag descriptions, the plugins preserve lines with extra indentation even when the parser includes them in a paragraph. The indentation can mark an example or align text with the line above.
+
+Task lists, strikethrough, and automatic links follow the same Markdown rules. The plugins leave rendering to documentation tools. The following features have limited or no support beyond the structure Prettier recognizes. See [Comment Reflow](#comment-reflow) for known limitations.
+
+| Feature | Scope in Comments |
+| --- | --- |
+| Footnotes | The plugins wrap prose around references such as `[^1]` and leave footnote definitions as written. They don’t resolve references or renumber notes. |
+| Front matter | A leading `---` can’t open file front matter and hide examples from directive checks. |
+| Liquid | The plugins keep recognized inline expressions such as `{{ user.name }}` together. They don’t interpret templates or match tags across blocks. |
+| Math | The plugins preserve math blocks. Inline `$$x + y$$` can wrap at single spaces. The parser reads `$x$` as ordinary text. The plugins don’t interpret formulas. |
+| MDX | The plugins parse JSX and expressions in comments as Markdown. They don’t apply MDX syntax rules. |
+| Raw HTML | Raw HTML is unsupported. The plugins still preserve blocks that Prettier identifies as HTML. |
+| Wiki links | Wiki links are unsupported. Reflow can break a link across lines. |
+
+Other extensions follow the Markdown structure Prettier finds. A GitHub alert is a block quote and a fenced Mermaid diagram is a code block. When Prettier reads a `:::tip` block as prose, reflow can join both markers and the text between them into one paragraph.
 
 ### Next-Line Directives
 

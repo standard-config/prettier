@@ -81,3 +81,9 @@ test('separates comment blocks with different indentation', async () => {
 
 	await expect(wrapComments(input, OPTIONS)).resolves.toBe(input);
 });
+
+test('keeps a paragraph break at the end of an indented group', async () => {
+	const input = '  # foo\n  #\n# bar\n';
+
+	await expect(wrapComments(input, OPTIONS)).resolves.toBe(input);
+});

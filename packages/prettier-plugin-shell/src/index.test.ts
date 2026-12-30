@@ -989,6 +989,35 @@ test.each([
 	}
 );
 
+test.each([
+	{
+		context: 'an existing separator',
+		input: 'echo first \\\n  # Record the operation before releasing the lock.\n#\n# Start cleanup.\necho last\n',
+	},
+	{
+		context: 'a separator before a moved comment',
+		input: 'echo first \\\n  # Record the operation before releasing the lock.\necho last # Start cleanup.\n',
+	},
+])('keeps $context across a change in indentation', async ({ input }) => {
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 40 };
+	const disabled = { ...options, shCommentWrap: 'none' } as const;
+
+	const first = await format(input, options);
+	const second = await format(first, options);
+
+	await expect(format(input, disabled)).resolves.toBe(input);
+	expect(first).toBe(
+		'echo first \\\n  # Record the operation before\n  # releasing the lock.\n#\n# Start cleanup.\necho last\n'
+	);
+
+	// The shell printer removes the continuation indent on the next pass.
+	await expect(format(first, disabled)).resolves.toBe(second);
+	expect(second).toBe(
+		'echo first \\\n  # Record the operation before\n# releasing the lock.\n#\n# Start cleanup.\necho last\n'
+	);
+	await expect(format(second, options)).resolves.toBe(second);
+});
+
 test('wraps list continuations without creating directives', async () => {
 	const input = `# - foo cspell:disable-line
 #   SBATCH
