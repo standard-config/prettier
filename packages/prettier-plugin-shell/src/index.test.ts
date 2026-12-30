@@ -1330,6 +1330,148 @@ test('keeps code fences in comments as written', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('wraps list paragraphs after checkboxes and padded markers', async () => {
+	const input = `# -     code    here
+# -    padded foo bar baz qux
+# - [ ]
+#   first second third fourth
+# - [x] pack one two three
+#
+# Use foo | bar on this line.
+echo foo
+`;
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth: 22 };
+
+	const output = await format(input, options);
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	expect(output).toBe(`# -     code    here
+# -    padded foo bar
+#      baz qux
+# - [ ]
+#   first second third
+#   fourth
+# - [x] pack one two
+#   three
+#
+# Use foo | bar on
+# this line.
+echo foo
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each([
+	{
+		input: '# b` a|b `{@link Foo | b}`\n# |---|---|\nfoo\n\n# * ** longword bar\n# * ordinary words wrap here\nbar\n',
+		output: '# b` a|b `{@link Foo | b}`\n# |---|---|\nfoo\n\n# * ** longword bar\n# * ordinary\n#   words wrap\n#   here\nbar\n',
+		printWidth: 14,
+		subject:
+			'preserves tables with inline tags and lists that start with asterisks',
+	},
+	{
+		input: '# one two | three four | five\n#   ---|---\n#\n# a | b | c\\\n# ---|---|--- one two three four\n#\n# x y `{@link Foo | b}` |---|---|\n#\n# Ordinary words keep wrapping near a | b.\n#\n# See {@link Foo | the full shape { a,  b } of it}   and more\nfoo\n',
+		output: '# one two | three four | five\n#   ---|---\n#\n# a | b | c\\\n# ---|---|--- one two three four\n#\n# x y `{@link Foo | b}` |---|---|\n#\n# Ordinary words\n# keep wrapping near\n# a | b.\n#\n# See\n# {@link Foo | the full shape { a,  b }\n# of it} and more\nfoo\n',
+		printWidth: 20,
+		subject:
+			'distinguishes pipes in inline tags from pipes that could form a table',
+	},
+	{
+		input: '# - first\n#   - second\n#     - third   item wraps over several lines\nfoo\n\n# - See {@link Foo for details\n# - Pass `{ a: 1 }` to override\n#\n# See {@link Foo here\n# ```sh\n# }\n# ```\nbar\n',
+		output: '# - first\n#   - second\n#     - third item wraps\n#       over several\n#       lines\nfoo\n\n# - See {@link Foo for\n#   details\n# - Pass `{ a: 1 }` to\n#   override\n#\n# See {@link Foo here\n# ```sh\n# }\n# ```\nbar\n',
+		printWidth: 25,
+		subject:
+			'wraps nested items and preserves blocks after an incomplete tag',
+	},
+	{
+		input: '# Usage: deploy [-a | -b | -c] builds the current project and then uploads the result to the server\n#\n# Select --json | --yaml | --toml to write the result.\nfoo\n',
+		output: '# Usage: deploy [-a | -b | -c]\n# builds the current project and\n# then uploads the result to the\n# server\n#\n# Select --json | --yaml |\n# --toml to write the result.\nfoo\n',
+		printWidth: 32,
+		subject:
+			'wraps prose with short and long command-line options separated by pipes',
+	},
+	{
+		input: '# foo bar\\\n# |---| grault baz\n#\n# foo bar\\\n# ---| grault baz\n#\n# foo bar\\\n# :-- grault baz\n#\n# A few words wrap here.\nfoo\n',
+		output: '# foo bar\\\n# |---| grault baz\n#\n# foo bar\\\n# ---| grault baz\n#\n# foo bar\\\n# :-- grault baz\n#\n# A few\n# words\n# wrap\n# here.\nfoo\n',
+		printWidth: 10,
+		subject:
+			'keeps a hard break from turning prose into a one-column table',
+	},
+	{
+		input: '# -\tfoo gitleaks:allow\n#   baz qux <br/> grault\n#\n# -\tfoo gitleaks:allow\n#     baz qux <br/> grault\nfoo\n',
+		output: '# -\tfoo gitleaks:allow\n#   baz qux <br/> grault\n#\n# -\tfoo gitleaks:allow\n#     baz qux\n#     <br/>\n#     grault\nfoo\n',
+		printWidth: 14,
+		subject: 'uses Markdown tab stops to keep HTML inside a list item',
+	},
+	{
+		input: '# -\tfirst\n#\n#     A second paragraph with more words.\n#\n# 10. next\n#\n# \tHere are several more words to wrap.\nfoo\n',
+		output: '# -\tfirst\n#\n#     A second paragraph\n#     with more words.\n#\n# 10. next\n#\n# \tHere are several\n# \tmore words to wrap.\nfoo\n',
+		printWidth: 24,
+		subject:
+			'wraps later list paragraphs aligned with a mix of tabs and spaces',
+	},
+	{
+		input: '# =====\n# Usage and a long title with more words to wrap.\n#\n# --\n# Run the script to see the available options.\nfoo\n',
+		output: '# =====\n# Usage and a long title\n# with more words to\n# wrap.\n#\n# --\n# Run the script to see\n# the available options.\nfoo\n',
+		printWidth: 24,
+		subject:
+			'keeps comment dividers separate while wrapping the prose below them',
+	},
+	{
+		input: '# Use the variable $$ to find the process ID of this shell.\n#\n# Use $$a  + b$$ to show the sum of two numbers.\n#\n# $$ is the process ID and changes between runs.\n#\n# This text is part of the same block.\nfoo\n',
+		output: '# Use the variable $$\n# to find the\n# process ID of this\n# shell.\n#\n# Use $$a  + b$$ to\n# show the sum of\n# two numbers.\n#\n# $$ is the process ID and changes between runs.\n#\n# This text is part of the same block.\nfoo\n',
+		printWidth: 20,
+		subject: 'wraps prose around dollar signs without opening a math block',
+	},
+	{
+		input: '# Bash keeps $$ stable in subshells.\n# A new shell gets a different $$.\nfoo\n',
+		output: '# Bash keeps $$ stable in\n# subshells. A new shell gets a\n# different $$.\nfoo\n',
+		printWidth: 32,
+		subject: 'wraps prose between two references to the process ID',
+	},
+	{
+		input: '# Print {{ user.name }} whenever a user signs in.\nfoo\n',
+		output: '# Print {{ user.name }}\n# whenever a user\n# signs in.\nfoo\n',
+		printWidth: 22,
+		subject: 'wraps prose without isolating a Liquid expression',
+	},
+	{
+		input: '# - See <span title="first\n#   second">text</span> in the guide.\n# - See [the text](url "first\n#   second") in the guide.\n# - See ![the text](url "first\n#   second") in the guide.\n#\n# Ordinary words should still wrap in the next paragraph.\nfoo\n',
+		output: '# - See <span title="first\n#   second">text</span> in the guide.\n# - See [the text](url "first\n#   second") in the guide.\n# - See ![the text](url "first\n#   second") in the guide.\n#\n# Ordinary words should\n# still wrap in the next\n# paragraph.\nfoo\n',
+		printWidth: 25,
+		subject:
+			'preserves line breaks in HTML attributes and Markdown link and image titles',
+	},
+	{
+		input: '# Use `foo` here.\n#\n# <{@link Foo | the full guide}>\n# The next few words should wrap.\n#\n# - <{@link Bar | another long label}>\nfoo\n',
+		output: '# Use `foo` here.\n#\n# <{@link Foo | the full guide}>\n# The next few words\n# should wrap.\n#\n# - <{@link Bar | another long label}>\nfoo\n',
+		printWidth: 24,
+		subject: 'keeps inline tags in angle brackets intact after a code span',
+	},
+	{
+		input: '# Use `foo` here.\n#\n# <a href={@link Foo | the full guide}>\n#\n# The next few words should wrap.\nfoo\n',
+		output: '# Use `foo` here.\n#\n# <a href={@link Foo | the full guide}>\n#\n# The next few words\n# should wrap.\nfoo\n',
+		printWidth: 24,
+		subject: 'keeps a link intact when masking it changes the block type',
+	},
+	{
+		input: '# Remaining steps:\n# 2. install\n# 3. test\n#\n# Remaining steps:\n#\n# 2. install\n# 3. test\n#\n# Exit codes:\n# 0. success\n# 1. failure\nfoo\n',
+		output: '# Remaining steps: 2. install 3. test\n#\n# Remaining steps:\n#\n# 2. install\n# 3. test\n#\n# Exit codes: 0. success\n# 1. failure\nfoo\n',
+		printWidth: 52,
+		subject: 'follows the parser when numbered lines continue a paragraph',
+	},
+])('$subject', async ({ input, output, printWidth }) => {
+	const options = { parser: 'sh', plugins: [pluginShell], printWidth };
+
+	await expect(
+		format(input, { ...options, shCommentWrap: 'none' })
+	).resolves.toBe(input);
+	await expect(format(input, options)).resolves.toBe(output);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('preserves Markdown blocks in line comments', async () => {
 	const preserved = `# See [foo] and [bar].
 #
@@ -1792,8 +1934,8 @@ echo qux #DW swap 1GiB
 # name=foo BB_LUA DW
 # swap 1GiB
 
-# @QUEUE
-# @ environment = FIRST=foo; \\
+# @QUEUE @ environment =
+# FIRST=foo; \\
 SECOND=bar
 THIRD=baz
 # DW swap 1GiB

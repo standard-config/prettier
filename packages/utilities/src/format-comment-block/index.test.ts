@@ -1,8 +1,9 @@
 import type { CommentSyntax } from '../types/index.ts';
-import { expect, test } from 'vite-plus/test';
+import { parsers } from 'prettier/plugins/markdown';
+import { expect, test, vi } from 'vite-plus/test';
 import formatCommentBlock, {
 	findLiteralBlockLines,
-	getCommentParagraph,
+	formatLeadingParagraph,
 } from './index.ts';
 
 const TEST_SYNTAX: CommentSyntax = {
@@ -59,8 +60,14 @@ test('wraps prose and list items with pipes next to a Markdown table', () => {
 	const options = { printWidth: 20 };
 
 	expect(formatComment(input, options)).toBe(
-		`# Choose foo | bar\n# here.\n${table}\n# Read the output of\n# \`foo | bar\` here.`
+		`# Choose foo | bar\n# here.\n${table}\n# Read the output of \`foo | bar\` here.`
 	);
+	expect(
+		formatComment(
+			`${table}\n#\n# Read the output of \`foo | bar\` here.`,
+			options
+		)
+	).toBe(`${table}\n#\n# Read the output of\n# \`foo | bar\` here.`);
 	expect(formatComment(`${table}\n# - Choose foo | bar here.`, options)).toBe(
 		`${table}\n# - Choose foo | bar\n#   here.`
 	);
@@ -106,7 +113,7 @@ test('advances tabs to the next tab stop', () => {
 	).toBe('# foo bar\n# baz');
 	expect(
 		formatComment('#\t- foo bar baz qux', { printWidth: 14, tabWidth: 4 })
-	).toBe('#\t- foo bar\n#\t  baz qux');
+	).toBe('#\t- foo bar baz qux');
 });
 
 test('collapses whitespace between words', () => {
@@ -156,8 +163,146 @@ test('keeps code spans that continue on the next line together', () => {
 
 test('keeps inline tags on one line', () => {
 	expect(
+		formatComment('# See {@link X | the\n# #guide} after a label', {
+			printWidth: 14,
+		})
+	).toBe('# See\n# {@link X | the #guide}\n# after a\n# label');
+	expect(
 		formatComment('# foo bar baz {@link qux | quux}', { printWidth: 20 })
 	).toBe('# foo bar baz\n# {@link qux | quux}');
+	expect(
+		formatComment(
+			'# See {@link Foo | `the full guide} with `some   text` after',
+			{ printWidth: 18 }
+		)
+	).toBe(
+		'# See\n# {@link Foo | `the full guide}\n# with\n# `some   text`\n# after'
+	);
+});
+
+test('batches inline tags after a code span during reflow', () => {
+	const intro = '# See `value` and';
+	const tags = Array.from(
+		{ length: 20 },
+		(_, index) => `{@link Option${index} | the full guide}`
+	);
+	const input = [intro, ...tags].join(' ');
+	const expected = [intro, ...tags.map((tag) => `# ${tag}`)].join('\n');
+	const options = { printWidth: 40 };
+	using parse = vi.spyOn(parsers.markdown, 'parse');
+
+	// Both the input and the wrapped paragraph need at most one parse for the
+	// code span and one for the masked Markdown.
+	const output = formatComment(input, options);
+
+	expect(output).toBe(expected);
+	expect(parse.mock.calls.length).toBeLessThanOrEqual(4);
+
+	parse.mockClear();
+
+	expect(formatComment(output, options)).toBe(output);
+	expect(parse.mock.calls.length).toBeLessThanOrEqual(2);
+});
+
+test('keeps tag examples in code spans next to a table delimiter', () => {
+	const input =
+		'# `{@link A | one}\n# {@link B | two}` `{@link C | three}` {@link D | four}\n# ---|---';
+
+	expect(formatComment(input, { printWidth: 20 })).toBe(input);
+});
+
+test('keeps a heading separate from an incomplete inline tag', () => {
+	const input = '# See {@link X | the\n# # guide} after a label';
+
+	expect(formatComment(input)).toBe(input);
+});
+
+test('finds a complete tag in the item after an incomplete one', () => {
+	expect(
+		formatComment(
+			'# - See {@link Foo for details\n# - Read {@link Bar | some { example  here} for the rest',
+			{ printWidth: 30 }
+		)
+	).toBe(
+		'# - See {@link Foo for details\n# - Read\n#   {@link Bar | some { example  here}\n#   for the rest'
+	);
+});
+
+test('joins soft breaks inside successive inline tags', () => {
+	expect(
+		formatComment(
+			'# One {@link A | the\n# first link} then {@link B | the\n# second link} today',
+			{ printWidth: 14 }
+		)
+	).toBe(
+		'# One\n# {@link A | the first link}\n# then\n# {@link B | the second link}\n# today'
+	);
+});
+
+test('wraps lists after incomplete tag examples in code blocks', () => {
+	for (const example of ['# ~~~\n# {@link Foo\n# ~~~', '#     {@link Foo']) {
+		expect(
+			formatComment(`${example}\n# - words   words\n# - } then words`)
+		).toBe(`${example}\n# - words words\n# - } then words`);
+	}
+});
+
+test('keeps the first word after a checkbox with its marker', () => {
+	expect(formatComment('# - [ ] `first thing` end', { printWidth: 14 })).toBe(
+		'# - [ ] `first thing`\n#   end'
+	);
+	expect(
+		formatComment('# - [ ]\n#   `foo bar baz` long end', { printWidth: 14 })
+	).toBe('# - [ ]\n#   `foo bar baz`\n#   long end');
+});
+
+test('keeps code spans after a leading byte order mark intact', () => {
+	expect(
+		formatComment('# \uFEFFfoo  `hey  abc` end', { printWidth: 14 })
+	).toBe('# \uFEFFfoo\n# `hey  abc`\n# end');
+});
+
+test('preserves hard breaks in link labels', () => {
+	const comment = '# see [first  \n# next `word`](x) and more';
+
+	expect(formatComment(comment, { printWidth: 14 })).toBe(
+		'# see [first  \n# next\n# `word`](x)\n# and more'
+	);
+});
+
+test('wraps link labels and keeps their references intact', () => {
+	expect(
+		formatComment(
+			'# See [a long label for our link][reference id] now\n#\n# [reference id]: example.org',
+			{ printWidth: 24 }
+		)
+	).toBe(
+		'# See [a long label for\n# our\n# link][reference id]\n# now\n#\n# [reference id]: example.org'
+	);
+	expect(
+		formatComment('# See [](url "title  with spaces") later', {
+			printWidth: 24,
+		})
+	).toBe('# See\n# [](url "title  with spaces")\n# later');
+});
+
+test('keeps inline Liquid expressions intact while wrapping prose', () => {
+	expect(
+		formatComment('# See {{ some   name }} and another example here', {
+			printWidth: 24,
+		})
+	).toBe('# See {{ some   name }}\n# and another example\n# here');
+});
+
+test('keeps link titles and HTML attributes intact', () => {
+	expect(
+		formatComment('# foo 😀 `a  b` [ab](c "d e")', { printWidth: 18 })
+	).toBe('# foo 😀 `a  b`\n# [ab](c "d e")');
+	expect(
+		formatComment('# foo <em class="space    text">tag</em> end', {
+			printWidth: 20,
+		})
+	).toBe('# foo\n# <em class="space    text">tag</em>\n# end');
 });
 
 test('treats unmatched backticks as text', () => {
@@ -226,10 +371,10 @@ test('aligns list item continuation lines with the item text', () => {
 	);
 });
 
-test('starts list items at markers without text', () => {
+test('keeps empty list items separate from the paragraph below', () => {
 	expect(
 		formatComment('# -\n# foo bar baz qux quux', { printWidth: 20 })
-	).toBe('# - foo bar baz qux\n#   quux');
+	).toBe('# -\n# foo bar baz qux\n# quux');
 	expect(formatComment('# 1.')).toBe('# 1.');
 });
 
@@ -424,10 +569,21 @@ test('finds the lines of code fences', () => {
 });
 
 test('keeps the prefix and continuation for a paragraph', () => {
-	expect(
-		getCommentParagraph('bar baz qux quux', '# foo ', '#     ', TEST_SYNTAX)
-	).toStrictEqual({
-		continuation: '#     ',
-		parts: ['# foo bar', 'baz', 'qux', 'quux'],
+	const paragraph = formatLeadingParagraph(
+		['# foo bar baz', '#     qux quux', '#', '# Another paragraph.'],
+		TEST_SYNTAX,
+		{
+			contents: ['bar baz', 'qux quux', '', 'Another paragraph.'],
+			continuation: '#     ',
+			prefix: '# foo ',
+		}
+	);
+
+	expect(paragraph).toStrictEqual({
+		last: 1,
+		unit: {
+			continuation: '#     ',
+			parts: ['# foo bar', 'baz', 'qux', 'quux'],
+		},
 	});
 });

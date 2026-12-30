@@ -3,8 +3,6 @@ export type CommentBlockOptions = {
 	printWidth: number;
 	syntax: CommentSyntax;
 	tabWidth: number;
-	getMarkdownBlock?: (index: number) => 'item' | 'literal' | undefined;
-	keepCodeSpanLine?: (index: number) => boolean;
 };
 
 export type CommentSyntax = {
@@ -34,8 +32,8 @@ export type CommentSyntax = {
 	isDirectiveTag?: (line: string) => boolean;
 	/**
 	 * Returns whether a line stays as written without extra blank lines.
-	 * `lines` keeps the original markers. In `texts`, markers are stripped and
-	 * fenced lines are empty.
+	 * `lines` retains the comment markers. In `texts`, the markers are gone and
+	 * each line of a literal block is an empty string.
 	 */
 	isLineKept: (
 		texts: ReadonlyArray<string>,

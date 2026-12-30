@@ -1,18 +1,18 @@
 import { doc } from 'prettier';
 import { expect, test } from 'vite-plus/test';
-import { printUnits } from '../print-comments/index.ts';
-import formatBlockComment from './index.ts';
+import { printBlockComments } from '../print-comments/index.ts';
+import formatBlockComments from './index.ts';
 
 function formatComment(
 	input: string,
 	{ indentation = '', printWidth = 80 } = {}
 ): string | undefined {
-	const units = formatBlockComment(input, { tabWidth: 4 });
+	const blocks = formatBlockComments(input, { tabWidth: 4 });
 
-	if (!units) {
+	if (!blocks) {
 		return undefined;
 	}
-	return doc.printer.printDocToString(printUnits(units, true), {
+	return doc.printer.printDocToString(printBlockComments(blocks), {
 		printWidth: printWidth - indentation.replaceAll('\t', '    ').length,
 		tabWidth: 4,
 		useTabs: false,
@@ -193,6 +193,9 @@ test('keeps the body of a standalone tag as written', () => {
 });
 
 test('ends tag text at an empty line or a list', () => {
+	const belowDash = '/**\n * @param foo -\n * - first\n * - second\n */';
+
+	expect(formatComment(belowDash)).toBe(belowDash);
 	expect(
 		formatComment(
 			'/**\n * @param foo bar\n *     baz\n *\n *     qux   quux\n * @param corge One of:\n *     - grault\n */'
@@ -563,7 +566,7 @@ test('keeps code indentation in lists with protected lines', () => {
  *   grault   garply
  *   \`\`\`
  *
- *   waldo   fred
+ *   waldo fred
  */`);
 });
 
@@ -586,15 +589,22 @@ test('keeps list items and tag text from creating coverage range markers', () =>
 	);
 });
 
-test.each(['# bar', '* * *', '--', '---', '==', '> bar', 'a | b'])(
-	'keeps the Markdown block `%s` on a line of its own',
-	(block) => {
+test.each([
+	['# bar', 'foo bar', 'baz qux'],
+	['* * *', 'foo bar', 'baz qux'],
+	['--', 'foo   bar', 'baz qux'],
+	['---', 'foo   bar', 'baz qux'],
+	['==', 'foo   bar', 'baz qux'],
+	['> bar', 'foo bar', 'baz   qux'],
+])(
+	'wraps only the prose outside the Markdown block containing `%s`',
+	(block, before, after) => {
 		expect(
 			formatComment(`/**\n * foo   bar\n * ${block}\n * baz   qux\n */`)
-		).toBe(`/**\n * foo bar\n * ${block}\n * baz qux\n */`);
+		).toBe(`/**\n * ${before}\n * ${block}\n * ${after}\n */`);
 		expect(
 			formatComment(`/*\n * foo   bar\n * ${block}\n * baz   qux\n */`)
-		).toBe(`/*\n * foo bar\n * ${block}\n * baz qux\n */`);
+		).toBe(`/*\n * ${before}\n * ${block}\n * ${after}\n */`);
 		expect(
 			formatComment(
 				`/**\n * @returns foo\n *\n *     bar   baz\n *     ${block}\n */`
@@ -608,7 +618,27 @@ test.each(['# bar', '* * *', '--', '---', '==', '> bar', 'a | b'])(
 	}
 );
 
+test('wraps prose containing pipes outside Markdown tables', () => {
+	expect(formatComment("/**\n * foo\n * 'a' | 'b'\n * bar   baz\n */")).toBe(
+		"/**\n * foo 'a' | 'b' bar baz\n */"
+	);
+	expect(formatComment('/*\n * foo   bar\n * a | b\n * baz   qux\n */')).toBe(
+		'/*\n * foo bar a | b baz qux\n */'
+	);
+	expect(formatComment('/**\n * @returns foo\n * a | b\n */')).toBe(
+		'/**\n * @returns foo a | b\n */'
+	);
+
+	const example =
+		'/**\n * @returns foo\n *\n *     bar   baz\n *     a | b\n */';
+
+	expect(formatComment(example)).toBe(example);
+});
+
 test('keeps Markdown table rows on lines of their own', () => {
+	const tagInTable =
+		'/**\n * key | value\n * --- | ---\n * @first  |   second\n */';
+
 	const input = '/**\n * a | b\n * --- | ---\n * 1 | 2\n * 3 | 4\n */';
 	const inputWithEdgePipes =
 		'/**\n * | a | b |\n * |:--|--:|\n * | 1 | 2 |\n */';
@@ -616,6 +646,7 @@ test('keeps Markdown table rows on lines of their own', () => {
 	const inputInTag =
 		'/**\n * @returns foo\n *\n *     a | b\n *     --- | ---\n *     1 | 2\n */';
 
+	expect(formatComment(tagInTable)).toBe(tagInTable);
 	expect(formatComment(input)).toBe(input);
 	expect(formatComment(inputWithEdgePipes)).toBe(inputWithEdgePipes);
 	expect(formatComment(inputWithOneColumn)).toBe(inputWithOneColumn);
@@ -627,9 +658,6 @@ test('keeps Markdown table rows on lines of their own', () => {
 		)
 	).toBe(
 		'/**\n * foo bar\n * a | b\n * --- | ---\n * baz   qux\n *\n * quux corge\n */'
-	);
-	expect(formatComment("/**\n * foo\n * 'a' | 'b'\n * bar   baz\n */")).toBe(
-		"/**\n * foo\n * 'a' | 'b'\n * bar baz\n */"
 	);
 	expect(
 		formatComment('/**\n * foo   bar:\n * Baz\n * | ---\n * | Qux\n */')

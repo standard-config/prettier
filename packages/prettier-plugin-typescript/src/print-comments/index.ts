@@ -10,7 +10,7 @@ import createCommentSyntax, {
 	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
 import { isOnOwnLine } from '../find-comments/index.ts';
-import formatBlockComment from '../format-block-comment/index.ts';
+import formatBlockComments from '../format-block-comment/index.ts';
 import inspectComments from '../inspect-comments/index.ts';
 import { skipWhitespaceForward } from '../skip-whitespace/index.ts';
 
@@ -66,10 +66,17 @@ export default function printComments(printer: Printer): Printer {
 	};
 }
 
+export function printBlockComments(blocks: CommentUnit[][]): Doc {
+	return join(
+		[hardline, hardline],
+		blocks.map((units) => printUnits(units, true))
+	);
+}
+
 /**
  * Builds a paragraph at the column where the printer places its first word.
  */
-export function printUnits(units: CommentUnit[], block = false): Doc {
+function printUnits(units: CommentUnit[], block = false): Doc {
 	const docs = units.map((unit, index) => {
 		const gutter = block && index > 0 ? ' ' : '';
 
@@ -107,9 +114,7 @@ function prepareComments(
 				const syntax = createCommentSyntax(
 					locStart(anchor) < leadingEnd
 				);
-				const paragraph = printUnits(
-					getCommentUnits(lines, { syntax, tabWidth })
-				);
+				const paragraph = printUnits(getCommentUnits(lines, syntax));
 				documents.set(
 					anchor,
 					unsplittable.has(node)
@@ -150,13 +155,13 @@ function prepareComments(
 				flush();
 
 				if (eligible && raw.startsWith('/*')) {
-					const units = formatBlockComment(raw, {
+					const blocks = formatBlockComments(raw, {
 						tabWidth,
 						isFallThroughPosition: fallThrough,
 					});
 
-					if (units) {
-						documents.set(comment, printUnits(units, true));
+					if (blocks) {
+						documents.set(comment, printBlockComments(blocks));
 					}
 				}
 

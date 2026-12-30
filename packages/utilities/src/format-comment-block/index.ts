@@ -1,5 +1,8 @@
+import type { MarkdownBlock } from '../parse-markdown/index.ts';
 import type { CommentBlockOptions, CommentSyntax } from '../types/index.ts';
 import { util } from 'prettier';
+import maskInlineTags from '../inline-tags/index.ts';
+import parseMarkdown, { isLiteralBlock } from '../parse-markdown/index.ts';
 
 export type CommentUnit =
 	| string
@@ -8,69 +11,87 @@ export type CommentUnit =
 			parts: string[];
 	  };
 
-export type CommentLayout = Omit<
-	CommentBlockOptions,
-	'indentation' | 'printWidth'
->;
+type CommentSource = {
+	blocks: MarkdownBlock[];
+	/**
+	 * The Markdown source of each line, without the comment marker.
+	 */
+	contents: ReadonlyArray<string>;
+	/**
+	 * Whether the first line has a prefix, such as a documentation tag.
+	 */
+	hasLeadingText: boolean;
+	/**
+	 * Lines that continue inline markup from the preceding line.
+	 */
+	joined: ReadonlySet<number>;
+	lines: ReadonlyArray<string>;
+	/**
+	 * Markdown with inline tags hidden from the parser.
+	 */
+	markdown: ReadonlyArray<string>;
+	/**
+	 * Markdown with spaces masked where inline markup must stay together.
+	 */
+	masked: ReadonlyArray<string>;
+	/**
+	 * Text for `isLineKept` to check on each line.
+	 */
+	texts: ReadonlyArray<string>;
+};
 
-type BlockNode =
-	| {
-			continuation: string;
-			lines: string[];
-			prefix: string;
-			texts: string[];
-			type: 'item';
-	  }
-	| {
-			continuation?: string;
-			lines: string[];
-			texts: string[];
-			type: 'paragraph';
-			words: string;
-	  }
-	| { line: string; type: 'directive' | 'kept' | 'verbatim' }
-	| { type: 'empty' };
+/**
+ * Consecutive lines of a paragraph that wrap together.
+ */
+type Prose = {
+	/**
+	 * Whether a list marker or a documentation tag comes before the text. The
+	 * lines below can then have any indentation.
+	 */
+	hangs: boolean;
+	indent: string;
+	last: number;
+	/**
+	 * The indentation or list markers before the text.
+	 */
+	lead: string;
+	lines: string[];
+	masked: string;
+	text: string;
+	type: 'prose';
+};
 
-const EMPTY_NODE: BlockNode = { type: 'empty' };
+type KeptType = 'directive' | 'kept' | 'verbatim';
 
-// A backtick fence can’t have a backtick in its info string, even after
-// `U+2028` or `U+2029`.
-export const FENCE_PATTERN = /^(?:`{3,}(?![^\n\r]*`)|~{3,})/;
+type CommentNode =
+	Prose | { lines: string[]; type: KeptType } | { type: 'empty' };
+
+const DIVIDER_PATTERN = /^[-=]+[ \t]*$/;
+
+const EMPTY_NODE: CommentNode = { type: 'empty' };
+
+// An inline tag counts as one word, so a `$$` after whitespace can still be
+// inside the tag. A backtick fence can’t have a backtick in its info string,
+// even after `U+2028` or `U+2029`.
+const FENCE_PATTERN = /^(?:\$\$(?![^ \t\n\r]*\$\$)|`{3,}(?![^\n\r]*`)|~{3,})/;
 
 const HARD_BREAK_PATTERN = /(?: {2,}|(?<!\\)(?:\\\\)*\\)$/;
 
-const HTML_BLOCK_TAG_PATTERN =
-	/^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[ \t>]|\/>|$)/i;
+// Three or more identical markers on their own line can form a thematic break
+// even with spaces between them.
+const SPACED_THEMATIC_BREAK_PATTERN =
+	/(?:^|[ \t])([*_-])(?=\1*[ \t]+\1)(?:[ \t]*\1){2,}(?=[ \t]|$)/;
 
-const HTML_COMPLETE_TAG_PATTERN =
-	/^(?:<\/[A-Za-z][\w-]*[ \t]*>|<[A-Za-z][\w-]*(?:[ \t]+[A-Za-z_:][\w.:-]*(?:[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|[^ \t"'=<>`]+))?)*[ \t]*\/?>)[ \t]*$/;
+// Wrapping can put a delimiter row below a header containing `|`. Each cell
+// must end at whitespace, a pipe, or the end of the line, so `--yaml` is safe.
+const TABLE_BREAK_PATTERN =
+	/[ \t](?:\|[ \t]*:?-+:?(?=[ \t|]|$)|:?-+:?[ \t]*\||(?::-+:?|-+:)(?=[ \t]|$))/;
 
-// CommonMark HTML block types 1–5 end at a delimiter rather than a blank line.
-const HTML_DELIMITERS: ReadonlyArray<readonly [RegExp, RegExp]> = [
-	[
-		/^<(?:pre|script|style|textarea)(?=[ \t>]|$)/i,
-		/<\/(?:pre|script|style|textarea)>/i,
-	],
-	[/^<!--/, /-->/],
-	[/^<\?/, /\?>/],
-	[/^<![A-Z]/i, />/],
-	[/^<!\[CDATA\[/, /\]\]>/],
-];
+// A one-column table header needs no pipe.
+const TABLE_CELL_PATTERN = /^\|?[ \t]*:?-+:?[ \t]*\|?$/;
 
-// A backslash followed by `U+2028` or `U+2029` is still inside the link label.
-const LINK_DEFINITION_PATTERN = /^\[(?:\\[^\n\r]|[^[\]\\])+\]:[ \t]*/;
-
-export const LIST_MARKER_PATTERN = /^([*+-]|\d+[).])(?:[ \t]+|$)/;
-
-export const MARKDOWN_LIST_MARKER_PATTERN = /^([*+-]|\d{1,9}[).])(?:[ \t]+|$)/;
-
-const MARKDOWN_SINGLE_LINE_PATTERN =
-	/^(?:#{1,6}(?=[ \t]|$)|>|(?:-{2,}|=+)[ \t]*$)/;
-
-const SETEXT_UNDERLINE_PATTERN = /^(?:-{2,}|=+)[ \t]*$/;
-
-export const TABLE_DELIMITER_PATTERN =
-	/^(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const UNSAFE_LINE_START_PATTERN =
+	/^(?:>|\{[%{]|(?:#{1,6}|[*+-]|\*{3,}|\d+[).]|_{3,})$)/;
 
 /**
  * Formats one comment block without its indentation.
@@ -82,7 +103,7 @@ export default function formatCommentBlock(
 	const fits = (line: string) =>
 		getLineWidth(options.indentation + line, options.tabWidth) <=
 		options.printWidth;
-	return getCommentUnits(lines, options, fits).flatMap((unit) =>
+	return getCommentUnits(lines, options.syntax, fits).flatMap((unit) =>
 		typeof unit === 'string'
 			? unit
 			: unit.parts.map((part, index) =>
@@ -97,550 +118,540 @@ export default function formatCommentBlock(
  */
 export function getCommentUnits(
 	lines: ReadonlyArray<string>,
-	options: CommentLayout,
+	syntax: CommentSyntax,
 	fits?: (line: string) => boolean
 ): CommentUnit[] {
-	if (lines.some((line) => options.syntax.isBlockKept(line))) {
+	if (lines.some((line) => syntax.isBlockKept(line))) {
 		return [...lines];
 	}
 
-	const nodes = separateNodes(parseNodes(lines, options));
-	const { syntax } = options;
-	const markerPattern = getMarkerPattern(syntax.marker);
+	const nodes = separateNodes(
+		selectNodes(readComment(lines, syntax), syntax)
+	);
 
 	return nodes.flatMap<CommentUnit>((node) => {
-		if (!('lines' in node)) {
-			return node.type === 'empty' ? syntax.marker : node.line;
+		if (node.type === 'empty') {
+			return syntax.marker;
 		}
 
-		const continuation = node.continuation ?? `${syntax.marker} `;
-		const prefix = node.type === 'item' ? node.prefix : continuation;
-		const unit = getCommentParagraph(
-			node.texts.join(' '),
-			prefix,
-			continuation,
-			syntax,
-			fits
-		);
-		const starts = unit.parts.map((part, index) =>
-			index === 0 ? part : continuation + part
-		);
-
-		if (
-			isUnsafeMarkdownReflow(
-				starts.map((line, index) =>
-					index === 0
-						? line.slice(prefix.length)
-						: line.replace(markerPattern, '')
-				)
-			) ||
-			syntax.isUnsafeReflow?.(
-				fits ? starts : [...starts, unit.parts.join(' ')]
-			)
-		) {
+		if (node.type !== 'prose') {
 			return node.lines;
 		}
 
-		return unit;
+		const prefix = toCommentLine(node.lead, syntax);
+		const continuation = toCommentLine(node.indent, syntax);
+		return (
+			wrapProse(node, { continuation, prefix }, syntax, fits) ??
+			node.lines
+		);
 	});
 }
 
 /**
- * Finds code fences and raw HTML blocks, including blocks nested in list items.
- * Skips `canOpenListItem` on lines that continue or close an open block.
+ * Wraps the leading paragraph after a prefix. `contents` holds the Markdown for
+ * each original line without the prefix, separator, or continuation indent. The
+ * result replaces lines zero through `last`, inclusive.
  */
-export function findLiteralBlockLines(
+export function formatLeadingParagraph(
 	lines: ReadonlyArray<string>,
-	{ isDirectiveTag, marker }: CommentSyntax,
-	canOpenListItem?: (index: number) => boolean
-): Set<number> {
-	const markerPattern = getMarkerPattern(marker);
-	const listMarkerPattern = canOpenListItem
-		? MARKDOWN_LIST_MARKER_PATTERN
-		: LIST_MARKER_PATTERN;
-	const itemIndentations = [0];
-	const literalLines = new Set<number>();
-	let block:
-		| { end: RegExp; indentation: number; kind: 'fence' | 'html' }
-		| undefined;
-	let inParagraph = false;
-	let lastIndented = -1;
-
-	for (const [index, line] of lines.entries()) {
-		const content = line.replace(markerPattern, '').replace(/^ /, '');
-		const text = content.replace(/^[ \t]*/, '');
-		const indentation = getLineWidth(
-			content.slice(0, content.length - text.length),
-			4
-		);
-
-		if (block && (text === '' || indentation >= block.indentation)) {
-			literalLines.add(index);
-
-			// In a list, measure the closing fence’s three-column limit from
-			// the start of the item’s content.
-			const closes =
-				block.kind === 'html'
-					? block.end.test(content)
-					: indentation - block.indentation <= 3 &&
-						block.end.test(text);
-
-			if (closes) {
-				block = undefined;
-			}
-
-			continue;
-		}
-
-		block = undefined;
-
-		if (text.startsWith('<') && isDirectiveTag?.(line)) {
-			inParagraph = false;
-			itemIndentations.length = 1;
-			continue;
-		}
-
-		// Unindented prose can continue a list item. A standalone tag below the
-		// item’s indentation can instead start a separate HTML block.
-		let htmlBlockEnd = getHTMLBlockEnd(
-			text,
-			!inParagraph || indentation < itemIndentations.at(-1)!
-		);
-
-		if (
-			text !== '' &&
-			(!inParagraph ||
-				listMarkerPattern.test(text) ||
-				FENCE_PATTERN.test(text) ||
-				htmlBlockEnd !== undefined ||
-				MARKDOWN_SINGLE_LINE_PATTERN.test(text))
-		) {
-			while (indentation < itemIndentations.at(-1)!) {
-				itemIndentations.pop();
-			}
-		}
-
-		let itemIndentation = itemIndentations.at(-1)!;
-		const canOpenBlock = indentation - itemIndentation < 4;
-		let blockText = text;
-
-		if (canOpenListItem?.(index) !== false && canOpenBlock) {
-			let width = 0;
-
-			for (;;) {
-				const marker = listMarkerPattern.exec(blockText);
-
-				if (!marker || marker[0] === marker[1]) {
-					break;
-				}
-
-				width = getLineWidth(marker[0], 4, width);
-				itemIndentation = indentation + width;
-				itemIndentations.push(itemIndentation);
-				blockText = blockText.slice(marker[0].length);
-			}
-		}
-
-		// Blank lines between indented code lines belong to the code.
-		if (text !== '') {
-			if (!canOpenBlock && lastIndented !== -1) {
-				for (let blank = lastIndented + 1; blank < index; blank++) {
-					literalLines.add(blank);
-				}
-			}
-
-			lastIndented = canOpenBlock || inParagraph ? -1 : index;
-		}
-
-		if (blockText !== text) {
-			htmlBlockEnd = getHTMLBlockEnd(blockText, true);
-		}
-
-		if (canOpenBlock && htmlBlockEnd) {
-			// An HTML block can start and end on the same line.
-			if (!htmlBlockEnd.test(blockText)) {
-				block = {
-					end: htmlBlockEnd,
-					indentation: itemIndentation,
-					kind: 'html',
-				};
-			}
-
-			literalLines.add(index);
-			inParagraph = false;
-			continue;
-		}
-
-		// A fence can open a list item, even a nested one.
-		const fence = canOpenBlock && FENCE_PATTERN.exec(blockText)?.[0];
-
-		if (fence) {
-			block = {
-				end: new RegExp(`^${fence[0]!}{${fence.length},}[ \\t]*$`),
-				indentation: itemIndentation,
-				kind: 'fence',
-			};
-			literalLines.add(index);
-			inParagraph = false;
-			continue;
-		}
-
-		inParagraph =
-			blockText !== '' &&
-			!MARKDOWN_SINGLE_LINE_PATTERN.test(blockText) &&
-			!LINK_DEFINITION_PATTERN.test(blockText) &&
-			(canOpenBlock || inParagraph);
+	syntax: CommentSyntax,
+	{
+		contents,
+		continuation,
+		prefix,
+		separator = '',
+	}: {
+		contents: ReadonlyArray<string>;
+		continuation: string;
+		prefix: string;
+		separator?: string;
 	}
+): { last: number; unit: Exclude<CommentUnit, string> } | undefined {
+	const source = readComment(lines, syntax, contents);
+	const [block] = source.blocks;
 
-	return literalLines;
-}
-
-/**
- * Returns the closing pattern for a Markdown HTML block that can start here.
- */
-function getHTMLBlockEnd(
-	text: string,
-	canStartTypeSeven: boolean
-): RegExp | undefined {
-	if (!text.startsWith('<')) {
+	// Prose can start just below a separator. A list that starts on a later
+	// line keeps its own indentation.
+	if (
+		block?.type !== 'paragraph' ||
+		(block.first > 0 && block.listPrefix !== '') ||
+		block.first > (contents[0] === '' ? 1 : 0)
+	) {
 		return undefined;
 	}
 
-	return (
-		HTML_DELIMITERS.find(([start]) => start.test(text))?.[1] ??
-		(HTML_BLOCK_TAG_PATTERN.test(text) ||
-		(canStartTypeSeven && HTML_COMPLETE_TAG_PATTERN.test(text))
-			? /^[ \t]*$/
-			: undefined)
+	const [prose] = selectProse(source, block, syntax);
+
+	if (prose?.type !== 'prose') {
+		return undefined;
+	}
+
+	// Keep a list marker and its first word together after the separator.
+	const lead = prose.lead.trimStart();
+	const unit = wrapProse(
+		prose,
+		{
+			continuation,
+			prefix: prefix + (lead ? separator + lead : ''),
+			separator: lead ? '' : separator,
+		},
+		syntax
 	);
+	return unit && { last: prose.last, unit };
 }
 
 /**
- * Keeps line breaks that carry Markdown structure or inline formatting.
+ * Wraps prose after a first-line prefix. Returns `undefined` if wrapping could
+ * change the meaning. A separator such as the dash after a parameter name can
+ * end the first line but isn’t part of the Markdown.
  */
-export function isMarkdownLineKept(line: string): boolean {
-	const text = line.trimStart();
-
-	return (
-		HARD_BREAK_PATTERN.test(line) ||
-		LINK_DEFINITION_PATTERN.test(text) ||
-		MARKDOWN_SINGLE_LINE_PATTERN.test(text)
+function wrapProse(
+	{ indent, lead, lines, masked, text }: Prose,
+	{
+		continuation,
+		prefix,
+		separator = '',
+	}: { continuation: string; prefix: string; separator?: string },
+	syntax: CommentSyntax,
+	fits?: (line: string) => boolean
+): Exclude<CommentUnit, string> | undefined {
+	const offset = separator.length;
+	const unit = getCommentParagraph(
+		separator + text,
+		prefix,
+		continuation,
+		syntax,
+		{
+			fits,
+			masked: separator + masked,
+		}
 	);
-}
+	const { parts } = unit;
+	const starts = parts.map((part, index) =>
+		index === 0 ? part : continuation + part
+	);
 
-/**
- * Checks whether reflow starts a block inside an ordinary paragraph.
- */
-export function isUnsafeMarkdownReflow(lines: ReadonlyArray<string>): boolean {
-	return lines.some((line, index) => {
-		const text = line.trimStart();
-
-		return (
-			FENCE_PATTERN.test(text) ||
-			getHTMLBlockEnd(text, index === 0) !== undefined ||
-			LINK_DEFINITION_PATTERN.test(text) ||
-			SETEXT_UNDERLINE_PATTERN.test(text)
-		);
-	});
-}
-
-/**
- * Checks for a pipe outside code spans and inline tags.
- */
-export function hasPipeOutsideInlineMarkup(text: string): boolean {
-	if (!text.includes('|')) {
-		return false;
+	// With final line breaks, text that stays the same needs no check.
+	if (fits && starts.join('\n') === lines.join('\n')) {
+		return unit;
 	}
 
-	const findEnd = createInlineSpanEndFinder(text);
-
-	for (let index = 0; index < text.length; index += 1) {
-		if (text[index] === '|') {
-			return true;
-		}
-
-		const end = findEnd(index);
-
-		if (end !== -1) {
-			index = end;
-		}
-	}
-
-	return false;
+	// A line that stays as written above the paragraph can become a heading or
+	// a table header if the first break leaves a delimiter below it.
+	const first = parts[0]!.slice(prefix.length + offset);
+	return !DIVIDER_PATTERN.test(first) &&
+		!TABLE_CELL_PATTERN.test(first) &&
+		!SPACED_THEMATIC_BREAK_PATTERN.test(lead + text) &&
+		isParagraph([first, ...parts.slice(1)], lead, indent) &&
+		syntax.isUnsafeReflow?.(
+			fits ? starts : [...starts, parts.join(' ')]
+		) !== true
+		? unit
+		: undefined;
 }
 
 /**
- * Returns line ranges of multi-line code spans in a paragraph, joining ranges
- * where two spans share a line.
+ * Finds the lines where a directive is literal text.
  */
-export function findMultilineCodeSpanRanges(
-	text: string
-): Array<[number, number]> {
-	const spans: Array<[number, number]> = [];
-	const findEnd = createInlineSpanEndFinder(text);
-	let line = 0;
-	let nextLine = text.indexOf('\n');
-
-	for (let index = 0; index < text.length; index += 1) {
-		const end = findEnd(index);
-		const startLine = line;
-
-		while (nextLine !== -1 && nextLine <= Math.max(index, end)) {
-			line += 1;
-			nextLine = text.indexOf('\n', nextLine + 1);
-		}
-
-		if (end !== -1) {
-			if (text[index] === '`' && startLine !== line) {
-				const previous = spans.at(-1);
-
-				if (previous?.[1] === startLine) {
-					previous[1] = line;
-				} else {
-					spans.push([startLine, line]);
-				}
-			}
-
-			index = end;
-		}
-	}
-
-	return spans;
-}
-
-/**
- * Finds breaks that preserve indentation or prevent reflow from creating
- * directives or Markdown list items.
- */
-export function findReflowBoundaryLines(
+export function findLiteralBlockLines(
 	lines: ReadonlyArray<string>,
-	options: CommentLayout
+	syntax: CommentSyntax
 ): Set<number> {
-	const boundaries = new Set<number>();
-	parseNodes(lines, options, boundaries);
-	return boundaries;
+	const { blocks, contents } = readMarkdown(lines, syntax);
+
+	// HTML and fenced examples protect directives from conversion. Fenced code
+	// starts at its fence. Indented code starts at whitespace.
+	return getLiteralLines(
+		blocks.filter(
+			({ first, start, type }) =>
+				type === 'html' ||
+				(type === 'code' &&
+					!/^[ \t]/.test(contents[first]!.slice(start)))
+		)
+	);
 }
 
 /**
- * Reads comment lines into paragraphs, list items, and lines kept as written,
- * such as those in code fences.
+ * Parses the comment or just the tag description as Markdown.
  */
-function parseNodes(
+function readMarkdown(
 	lines: ReadonlyArray<string>,
-	{ getMarkdownBlock, keepCodeSpanLine, syntax }: CommentLayout,
-	boundaries?: Set<number>
-): BlockNode[] {
-	const { marker } = syntax;
+	{ isDirectiveTag, marker }: CommentSyntax,
+	description?: ReadonlyArray<string>
+) {
 	const markerPattern = getMarkerPattern(marker);
-	const nodes: BlockNode[] = [];
-	const literalLines = getMarkdownBlock
-		? undefined
-		: findLiteralBlockLines(lines, syntax);
-	const isLiteral = (index: number) =>
-		getMarkdownBlock?.(index) === 'literal' ||
-		literalLines?.has(index) === true;
-	const texts = lines.map((line, index) =>
-		isLiteral(index)
-			? ''
-			: line.replace(markerPattern, '').replace(/^[ \t]*/, '')
+	const contents =
+		description ??
+		lines.map((line) =>
+			line.replace(markerPattern, '').replace(/^ (?! *\t)/, '')
+		);
+
+	// A directive like a TypeScript triple-slash reference takes precedence
+	// over an HTML block. Keep source columns intact inside inline tags.
+	const joined = new Set<number>();
+	const markdown = maskInlineTags(contents, joined);
+	const blocks = parseMarkdown(
+		markdown.map((content, index) =>
+			isDirectiveTag?.(lines[index]!) === true ? '' : content
+		)
 	);
-	let openNode: Extract<BlockNode, { texts: string[] }> | undefined;
-	let keptItemContinuation: string | undefined;
-	let inTable = false;
+	return { blocks, contents, joined, markdown };
+}
 
-	for (const [index, line] of lines.entries()) {
-		const previousContinuation = keptItemContinuation;
-		keptItemContinuation = undefined;
-		const rest = line.replace(markerPattern, '');
-		const [indentation] = /^[ \t]*/.exec(rest)!;
-		const text = rest.slice(indentation.length);
-		const linePrefix = marker + indentation;
+/**
+ * Marks spaces and line breaks that must stay inside inline markup.
+ */
+function readComment(
+	lines: ReadonlyArray<string>,
+	syntax: CommentSyntax,
+	description?: ReadonlyArray<string>
+): CommentSource {
+	const { blocks, contents, joined, markdown } = readMarkdown(
+		lines,
+		syntax,
+		description
+	);
+	const masked = [...markdown];
 
-		// A list item can contain a table header. In the delimiter and body
-		// rows, a list marker starts a new item instead.
-		const nextText = texts[index + 1] ?? '';
-		inTable =
-			marker !== '*' &&
-			((inTable && !LIST_MARKER_PATTERN.test(text)) ||
-				(TABLE_DELIMITER_PATTERN.test(nextText) &&
-					!LIST_MARKER_PATTERN.test(nextText))) &&
-			!MARKDOWN_SINGLE_LINE_PATTERN.test(text) &&
-			hasPipeOutsideInlineMarkup(texts[index]!);
+	for (const { spans } of blocks) {
+		for (const { end, start, type } of spans) {
+			for (let index = start.line; index <= end.line; index += 1) {
+				const line = masked[index]!;
+				const from = index === start.line ? start.column : 0;
+				const to = index === end.line ? end.column : line.length;
 
-		// Keep literal lines as written. An empty one already separates the
-		// block from a following directive.
-		if (isLiteral(index)) {
-			nodes.push({ line, type: text === '' ? 'kept' : 'verbatim' });
-			openNode = undefined;
-			continue;
-		}
+				// The parser reads prose between two mentions of `$$` as inline
+				// math. Allow breaks at single spaces and existing line breaks.
+				const mask =
+					type === 'inlineMath'
+						? line
+								.slice(from, to)
+								.replaceAll(/[ \t]{2,}|\t/g, (space) =>
+									'x'.repeat(space.length)
+								)
+						: 'x'.repeat(to - from);
+				masked[index] = line.slice(0, from) + mask + line.slice(to);
 
-		if (text === '') {
-			nodes.push(EMPTY_NODE);
-			openNode = undefined;
-			continue;
-		}
-
-		const markerMatch = (
-			getMarkdownBlock
-				? MARKDOWN_LIST_MARKER_PATTERN
-				: LIST_MARKER_PATTERN
-		).exec(text);
-		const listMarker =
-			getMarkdownBlock && getMarkdownBlock(index) !== 'item'
-				? null
-				: markerMatch;
-		const keepLine = inTable || syntax.isLineKept(texts, index, lines);
-		const itemText = text.slice(listMarker?.[0].length ?? 0);
-		const isBlockItem =
-			listMarker !== null &&
-			(listMarker[0].length - listMarker[1]!.length > 4 ||
-				MARKDOWN_LIST_MARKER_PATTERN.test(itemText) ||
-				isMarkdownLineKept(itemText));
-
-		// Joining text onto a genuine empty item would give it a body.
-		if (getMarkdownBlock && listMarker?.[0].length === text.length) {
-			nodes.push({ line, type: 'kept' });
-			openNode = undefined;
-			continue;
-		}
-
-		// A kept code span can still start or continue a list item.
-		if (
-			keepLine ||
-			isMarkdownLineKept(rest) ||
-			isBlockItem ||
-			keepCodeSpanLine?.(index) === true ||
-			syntax.hasLineSensitiveMarker?.(line)
-		) {
-			if (!keepLine && !syntax.isDirective(text)) {
-				const continuation =
-					openNode?.continuation ?? previousContinuation;
-
-				if (listMarker) {
-					const padding = listMarker[0].slice(listMarker[1]!.length);
-
-					// Extra padding can begin a Markdown code block.
-					if (/^ {1,4}$/.test(padding)) {
-						keptItemContinuation = `${linePrefix}${' '.repeat(listMarker[0].length)}`;
-					}
-				} else if (continuation?.startsWith(linePrefix)) {
-					keptItemContinuation = continuation;
+				if (index !== start.line && type !== 'inlineMath') {
+					joined.add(index);
 				}
 			}
-
-			nodes.push({ line, type: 'kept' });
-			openNode = undefined;
-			continue;
 		}
+	}
 
-		if (listMarker) {
-			const itemIndentation = indentation || ' ';
-			const prefix =
-				listMarker[0] === listMarker[1]
-					? `${listMarker[0]} `
-					: listMarker[0];
-			openNode = {
-				continuation: `${marker}${itemIndentation}${' '.repeat(prefix.length)}`,
-				lines: [line],
-				prefix: `${marker}${itemIndentation}${prefix}`,
-				texts: [text.slice(listMarker[0].length)],
-				type: 'item',
-			};
-			nodes.push(openNode);
-			continue;
+	const literalLines = getLiteralLines(blocks);
+	const texts = contents.map((content, index) =>
+		literalLines.has(index) ? '' : content.replace(/^[ \t]+/, '')
+	);
+
+	return {
+		blocks,
+		contents,
+		hasLeadingText: description !== undefined,
+		joined,
+		lines,
+		markdown,
+		masked,
+		texts,
+	};
+}
+
+/**
+ * Selects the prose to wrap from the comment’s paragraphs. Every other line
+ * stays as written.
+ */
+function selectNodes(
+	source: CommentSource,
+	syntax: CommentSyntax
+): CommentNode[] {
+	const { blocks, contents, lines } = source;
+	const nodes: CommentNode[] = [];
+	let next = 0;
+
+	const selectBetweenBlocks = (end: number) => {
+		for (; next < end; next += 1) {
+			nodes.push(
+				contents[next]!.trim() === ''
+					? EMPTY_NODE
+					: {
+							lines: [lines[next]!],
+							type: getKeptType(source, next, syntax) ?? 'kept',
+						}
+			);
 		}
+	};
 
-		const isIndented = indentation.length > 1 || indentation === '\t';
+	for (const block of blocks) {
+		let { last } = block;
 
-		if (syntax.isDirective(text)) {
-			nodes.push({ line, type: 'directive' });
-			openNode = undefined;
-			continue;
-		}
+		selectBetweenBlocks(block.first);
 
-		// An ordinary list item can include lazy continuations, while prose
-		// that resumes below a kept line uses the item’s continuation indent.
-		if (openNode?.type === 'item') {
-			openNode.lines.push(line);
-			openNode.texts.push(text);
-			continue;
-		}
-
-		const isContinuation =
-			(openNode?.continuation ?? previousContinuation) === linePrefix;
-
-		if (isIndented && !isContinuation) {
-			boundaries?.add(index);
-			nodes.push({ line, type: 'verbatim' });
-			openNode = undefined;
-			continue;
-		}
-
-		const words = splitWords(text).join(' ');
-		const paragraph =
-			openNode?.type === 'paragraph' &&
-			(openNode.continuation === undefined || isContinuation)
-				? openNode
-				: undefined;
-		const paragraphWords = paragraph
-			? `${paragraph.words} ${words}`
-			: words;
-		const paragraphPrefix = isContinuation ? linePrefix : `${marker} `;
-
-		// Keep the line as written on its own when joining lines or collapsing
-		// spaces would turn the paragraph into a directive, as with `c8`
-		// followed by `ignore next`, or `cspell:` followed by `words`.
-		if (
-			syntax.isDirective(paragraphWords) ||
-			syntax.hasLineSensitiveMarker?.(paragraphPrefix + paragraphWords)
+		// Blank lines separate blocks. If an unclosed fence reaches the end of
+		// the comment, its trailing blank lines are part of the code.
+		while (
+			last > block.first &&
+			last < lines.length - 1 &&
+			contents[last]!.trim() === ''
 		) {
-			boundaries?.add(index);
-			nodes.push({ line, type: 'kept' });
-			openNode = undefined;
-			continue;
+			last -= 1;
 		}
 
-		if (paragraph) {
-			paragraph.lines.push(line);
-			paragraph.texts.push(text);
-			paragraph.words = paragraphWords;
-			continue;
+		if (block.type === 'paragraph') {
+			nodes.push(...selectProse(source, block, syntax));
+		} else {
+			nodes.push({
+				lines: lines.slice(block.first, last + 1),
+				type: isLiteralBlock(block) ? 'verbatim' : 'kept',
+			});
 		}
 
-		// A marker separated from its paragraph can start a list item.
-		const startsWithLiteralMarker =
-			getMarkdownBlock !== undefined && markerMatch !== null;
+		next = last + 1;
+	}
 
-		if (startsWithLiteralMarker) {
-			boundaries?.add(index);
+	selectBetweenBlocks(lines.length);
+	return nodes;
+}
+
+/**
+ * Splits a paragraph at protected lines. Lines that share an inline span must
+ * either wrap together or all stay as written.
+ */
+function selectProse(
+	source: CommentSource,
+	block: MarkdownBlock,
+	syntax: CommentSyntax
+): CommentNode[] {
+	const { contents, hasLeadingText, joined, lines, masked, texts } = source;
+	const nodes: CommentNode[] = [];
+
+	// Joining lines can change HTML attributes, link titles, or image titles.
+	if (
+		block.spans.some(
+			({ end, start, type }) =>
+				start.line !== end.line &&
+				type !== 'inlineCode' &&
+				type !== 'inlineMath'
+		)
+	) {
+		return [
+			{
+				lines: lines.slice(block.first, block.last + 1),
+				type: 'verbatim',
+			},
+		];
+	}
+
+	// Markdown uses four columns per tab stop regardless of the host’s tab
+	// width. A tab after a list marker can span several columns.
+	const listWidth = getLineWidth(block.listPrefix, 4);
+	let continuation = listWidth;
+	let prose: Prose | undefined;
+
+	// Either the header or the delimiter can be on a line that stays as
+	// written. Check the whole paragraph before splitting it at those lines.
+	const paragraph = source.markdown
+		.slice(block.first, block.last + 1)
+		.join(' ');
+	const pipe = paragraph.indexOf('|');
+	const couldCreateTable =
+		pipe !== -1 && TABLE_BREAK_PATTERN.test(paragraph.slice(pipe + 1));
+
+	for (let { first } = block; first <= block.last;) {
+		let last = first;
+
+		while (last < block.last && joined.has(last + 1)) {
+			last += 1;
 		}
 
-		if (startsWithLiteralMarker || syntax.isUnsafeParagraphStart(line)) {
-			nodes.push({ line, type: 'kept' });
-			openNode = undefined;
-			continue;
+		const [indent] = /^[ \t]*/.exec(contents[first]!)!;
+		const lead =
+			first === block.first && block.start
+				? contents[first]!.slice(0, block.start)
+				: indent;
+		const hangs =
+			lead.trim() !== '' || (hasLeadingText && first === block.first);
+
+		// After a protected list line, only join lines that share the
+		// continuation indent. A directive can start back at the gutter.
+		if (prose && !prose.hangs && indent !== prose.indent) {
+			prose = undefined;
 		}
 
-		openNode = {
-			continuation: isContinuation ? linePrefix : undefined,
-			lines: [line],
-			texts: [text],
-			type: 'paragraph',
-			words,
-		};
-		nodes.push(openNode);
+		const original = lines.slice(first, last + 1);
+		let type: KeptType | undefined;
+		let text = '';
+		let mask = '';
+
+		for (let index = first; index <= last; index += 1) {
+			const content = contents[index]!;
+			const [whitespace] = /^[ \t]*/.exec(content)!;
+			const start = index === first ? lead.length : whitespace.length;
+			text += content.slice(start);
+			mask += masked[index]!.slice(start);
+
+			// A continuation inside inline markup becomes a space that the word
+			// splitter cannot break.
+			if (index < last) {
+				text += ' ';
+				mask += 'x';
+			}
+
+			const kept = getKeptType(source, index, syntax);
+
+			// A checkbox may occupy the entire first line of a paragraph.
+			if (
+				kept !== undefined ||
+				block.hardBreaks.has(index) ||
+				start >= content.length
+			) {
+				type =
+					first === last && kept === 'directive'
+						? 'directive'
+						: 'kept';
+
+				if (
+					syntax.isDirective(texts[index]!) ||
+					syntax.isLineKept(texts, index, lines)
+				) {
+					continuation = 0;
+				}
+			} else if (
+				couldCreateTable ||
+				(!hangs &&
+					!prose?.hangs &&
+					getLineWidth(whitespace, 4) > continuation)
+			) {
+				type = 'verbatim';
+			}
+		}
+
+		if (!type && !hangs && !prose?.hangs) {
+			// Joining lines or collapsing spaces can form a directive, as with
+			// `c8` followed by `ignore next`.
+			const words = `${prose?.text ?? ''} ${text}`
+				.replaceAll(/[ \t]+/g, ' ')
+				.replaceAll(/^ | $/g, '');
+
+			if (
+				syntax.isDirective(words) ||
+				syntax.hasLineSensitiveMarker?.(
+					toCommentLine(indent + words, syntax)
+				) === true ||
+				(!prose && syntax.isUnsafeParagraphStart(lines[first]!))
+			) {
+				type = 'kept';
+				continuation = 0;
+			} else if (getLineWidth(indent, 4) < listWidth) {
+				// A less-indented continuation can escape the list if a break
+				// leaves an HTML tag on a line of its own.
+				type = 'verbatim';
+			}
+		}
+
+		if (type) {
+			nodes.push({ lines: original, type });
+			prose = undefined;
+		} else if (prose) {
+			prose.text += ` ${text}`;
+			prose.masked += ` ${mask}`;
+			prose.last = last;
+			prose.lines.push(...original);
+		} else {
+			prose = {
+				hangs,
+				indent: hangs
+					? block.listPrefix.replaceAll(/\S/g, ' ')
+					: indent,
+				last,
+				lead,
+				lines: original,
+				masked: mask,
+				text,
+				type: 'prose',
+			};
+			nodes.push(prose);
+		}
+
+		first = last + 1;
 	}
 
 	return nodes;
 }
 
 /**
+ * Classifies lines that must stay separate from the surrounding prose.
+ */
+function getKeptType(
+	{ contents, lines, texts }: CommentSource,
+	index: number,
+	syntax: CommentSyntax
+): KeptType | undefined {
+	const text = contents[index]!.replace(/^[ \t]+/, '');
+
+	// Keep comment dividers separate so the prose below can wrap independently.
+	if (
+		DIVIDER_PATTERN.test(text) ||
+		syntax.isLineKept(texts, index, lines) ||
+		syntax.hasLineSensitiveMarker?.(lines[index]!) === true
+	) {
+		return 'kept';
+	}
+
+	return syntax.isDirective(text) ? 'directive' : undefined;
+}
+
+function getLiteralLines(blocks: ReadonlyArray<MarkdownBlock>): Set<number> {
+	return new Set(
+		blocks
+			.filter(isLiteralBlock)
+			.flatMap(({ first, last }) => getRange(first, last))
+	);
+}
+
+function getRange(first: number, last: number): number[] {
+	return Array.from(
+		{ length: last - first + 1 },
+		(_, index) => first + index
+	);
+}
+
+/**
+ * Checks whether wrapped lines still read as one paragraph. The first line can
+ * be empty if a break follows the text before it.
+ */
+function isParagraph(
+	texts: ReadonlyArray<string>,
+	lead: string,
+	indent: string
+): boolean {
+	const masked = maskInlineTags(texts);
+
+	// Check the item relative to its parent. Without the parent list, its outer
+	// indentation could make the parser read the item as code.
+	const marker = lead.trimStart();
+	const continuation = indent.slice(lead.length - marker.length);
+	const [block] = parseMarkdown(
+		marker
+			? masked.map(
+					(text, index) =>
+						(index === 0 ? marker : continuation) + text
+				)
+			: masked
+	);
+	return (
+		block?.type === 'paragraph' &&
+		block.listPrefix.length === continuation.length &&
+		block.first === (texts[0] === '' ? 1 : 0) &&
+		block.last === texts.length - 1
+	);
+}
+
+/**
  * Trims and collapses blank lines. Adds blank lines around groups of directives
  * except next to `kept` lines.
  */
-function separateNodes(nodes: ReadonlyArray<BlockNode>): BlockNode[] {
-	const result: BlockNode[] = [];
+function separateNodes(nodes: ReadonlyArray<CommentNode>): CommentNode[] {
+	const result: CommentNode[] = [];
 	let blank = false;
 
 	for (const node of nodes) {
@@ -669,129 +680,26 @@ function separateNodes(nodes: ReadonlyArray<BlockNode>): BlockNode[] {
 }
 
 /**
- * Splits text at spaces and tabs outside code spans and inline tags such as
- * `{@link …}`, which stay whole.
- */
-function splitWords(text: string): string[] {
-	const findEnd = createInlineSpanEndFinder(text);
-	const words: string[] = [];
-	let word = '';
-
-	for (let index = 0; index < text.length; index += 1) {
-		const end = findEnd(index);
-
-		if (end !== -1) {
-			word += text.slice(index, end + 1);
-			index = end;
-			continue;
-		}
-
-		const character = text[index]!;
-
-		if (character === ' ' || character === '\t') {
-			if (word !== '') {
-				words.push(word);
-				word = '';
-			}
-
-			continue;
-		}
-
-		word += character;
-	}
-
-	if (word !== '') {
-		words.push(word);
-	}
-
-	return words;
-}
-
-/**
- * Creates a finder for code spans and inline tags. From a given start offset,
- * the finder returns the closing character’s offset or `-1` if neither matches.
- */
-function createInlineSpanEndFinder(text: string): (index: number) => number {
-	let codeSpanEnds: Map<number, number> | undefined;
-
-	return (index) => {
-		const character = text[index];
-
-		if (character === '`') {
-			codeSpanEnds ??= findCodeSpanEnds(text);
-
-			return codeSpanEnds.get(index) ?? -1;
-		}
-
-		return character === '{' && text[index + 1] === '@'
-			? text.indexOf('}', index + 1)
-			: -1;
-	};
-}
-
-/**
- * Maps each possible code span opener to the end of its first matching closer.
- */
-function findCodeSpanEnds(text: string): Map<number, number> {
-	const ends = new Map<number, number>();
-	const starts = new Map<number, number[]>();
-
-	for (const { 0: delimiter, index } of text.matchAll(/`+/g)) {
-		const { length } = delimiter;
-		const matchingStarts = starts.get(length);
-
-		if (matchingStarts) {
-			for (const start of matchingStarts) {
-				ends.set(start, index + length - 1);
-			}
-
-			matchingStarts.length = 0;
-		}
-
-		// Escapes consume a backtick only when checking for an opener.
-		let start = index;
-
-		while (text[start - 1] === '\\') {
-			start -= 1;
-		}
-
-		const escaped = (index - start) % 2;
-		const openingLength = length - escaped;
-
-		if (openingLength === 0) {
-			continue;
-		}
-
-		const opening = index + escaped;
-		const pendingStarts = starts.get(openingLength);
-
-		// Several shortened openers can wait for the same full-length closer.
-		if (pendingStarts) {
-			pendingStarts.push(opening);
-		} else {
-			starts.set(openingLength, [opening]);
-		}
-	}
-
-	return ends;
-}
-
-/**
  * Keeps words together when a break would create markup or a directive.
  */
-export function getCommentParagraph(
+function getCommentParagraph(
 	text: string,
 	prefix: string,
 	continuation: string,
 	syntax: CommentSyntax,
-	fits?: (line: string) => boolean
+	{
+		fits,
+		masked,
+	}: {
+		masked: string;
+		fits?: (line: string) => boolean;
+	}
 ): Exclude<CommentUnit, string> {
 	const markerPattern = getMarkerPattern(syntax.marker);
-	const words = splitWords(text);
-
-	if (words.length === 0) {
-		return { continuation, parts: [prefix.trimEnd()] };
-	}
+	const words = masked
+		.matchAll(/[^ \t]+/g)
+		.map(({ 0: word, index }) => text.slice(index, index + word.length))
+		.toArray();
 
 	const parts: string[] = [];
 	const lastWordIndex = words.findLastIndex((word) => word.trim() !== '');
@@ -808,8 +716,7 @@ export function getCommentParagraph(
 				line.replace(markerPattern, '').replace(/^[ \t]*/, '')
 			) ||
 			FENCE_PATTERN.test(word) ||
-			LIST_MARKER_PATTERN.test(word) ||
-			/^(?:>|#{1,6}$)/.test(word) ||
+			UNSAFE_LINE_START_PATTERN.test(word) ||
 			syntax.isUnsafeLineStart(word, index === lastWordIndex)
 		) {
 			line += ` ${word}`;
@@ -823,6 +730,16 @@ export function getCommentParagraph(
 
 	parts.push(parts.length === 0 ? line : line.slice(continuation.length));
 	return { continuation, parts };
+}
+
+/**
+ * Adds the comment marker while preserving a tab after it.
+ */
+export function toCommentLine(
+	text: string,
+	{ marker }: Pick<CommentSyntax, 'marker'>
+): string {
+	return /^ *\t/.test(text) ? `${marker}${text}` : `${marker} ${text}`;
 }
 
 /**
@@ -842,8 +759,8 @@ function getMarkerPattern(marker: string): RegExp {
 /**
  * Measures a line in columns, advancing each tab to the next tab stop.
  */
-function getLineWidth(line: string, tabWidth: number, start = 0): number {
-	let width = start;
+function getLineWidth(line: string, tabWidth: number): number {
+	let width = 0;
 
 	for (const [index, segment] of line.split('\t').entries()) {
 		if (index > 0) {

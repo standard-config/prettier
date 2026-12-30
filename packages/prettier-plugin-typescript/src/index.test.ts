@@ -2835,12 +2835,170 @@ bar(missing);
 					title: 'joins touching plain comments without creating JSDoc',
 				},
 				{
+					input: '/**\n * Use `value` with {@link Foo | the full guide}.\n *//**\n * See **this** [example](url).\n */\nfoo();\n',
+					output: '/**\n * Use `value` with\n * {@link Foo | the full guide}.\n *\n * See **this** [example](url).\n */\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 32,
+					title: 'joins touching prose with inline formatting',
+				},
+				{
+					input: 'function foo() {\n  /*\n   * A long plain comment that should wrap on its own.\n   *//**\n   * - A list item with a long description of the return value.\n   *//**\n   * @returns The value of the property after the change.\n   */\n  return true;\n}\n',
+					output: 'function foo() {\n  /*\n   * A long plain comment that should\n   * wrap on its own.\n   */\n\n  /**\n   * - A list item with a long\n   *   description of the return value.\n   */\n\n  /**\n   * @returns The value of the property\n   *   after the change.\n   */\n  return true;\n}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps each comment in a mixed group at its final indentation',
+				},
+				{
+					input: '/*\n * Plain text\n *//**\n * - A list\n *//**\n * gitleaks:allow\n */\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 32,
+					title: 'keeps a protected comment at the end of a mixed group intact',
+				},
+				{
+					input: '/* eslint-disable-next-line no-console */\n/*\n * Plain text\n *//**\n * - A list\n */\nconsole.log(1);\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 32,
+					title: 'keeps a mixed group below a next-line directive intact',
+				},
+				{
+					input: '/**\n * @author Jane   Mary Smith <jane@example.com>\n *   and John Smith\n * @see Foo . Bar Read the guide before changing this property.\n *   Keep this line here.\n * @returns The value of the property after the change.\n */\nfoo();\n',
+					output: '/**\n * @author Jane   Mary Smith <jane@example.com>\n *   and John Smith\n *\n * @see Foo . Bar Read the guide before changing this property.\n *   Keep this line here.\n *\n * @returns The value of the property\n *   after the change.\n */\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'preserves `@author` and `@see` while wrapping the next tag',
+				},
+				{
+					input: '/**\n * @see Foo . Bar\n */\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 12,
+					title: 'keeps a spaced member name on one line in `@see`',
+				},
+				{
+					input: '/**\n * > The value can be empty.\n * @param foo The options that control how the renderer prints the value in the header.\n */\nfoo();\n',
+					output: '/**\n * > The value can be empty.\n *\n * @param foo The options that\n *   control how the renderer\n *   prints the value in the\n *   header.\n */\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 32,
+					title: 'ends a quote before a block tag',
+				},
+				{
+					input: '/**\n * > See `value`, {@link Foo | a} and {@link Bar | b}.\n * @param foo The options that control how the renderer prints the value in the header.\n */\nfoo();\n',
+					output: '/**\n * > See `value`, {@link Foo | a} and {@link Bar | b}.\n *\n * @param foo The options that control\n *   how the renderer prints the value\n *   in the header.\n */\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'ends a quote with code and inline links before a block tag',
+				},
+				{
+					input: '/**\n * > @param foo A long description inside a quoted example.\n *\n * > See [the example\n * @param foo in this label](url).\n *\n * > See `the example\n * @param foo in code`.\n *\n * > See {@link Foo | an example\n * @param foo inside this label}.\n *\n * name | value\n * --- | ---\n * @param foo | a very long description in the table\n */\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 32,
+					title: 'keeps quoted tag examples and tags inside link labels and code intact',
+				},
+				{
+					input: '/**\n * > Hello there. @author Jane\n *\n * An unrelated paragraph of prose that should wrap at the chosen width.\n */\nfunction foo() {}\n',
+					output: '/**\n * > Hello there. @author Jane\n *\n * An unrelated paragraph of prose that\n * should wrap at the chosen width.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps prose below a quoted `@author` example',
+				},
+				{
+					input: '/**\n * - > @see Foo\n *\n * An unrelated paragraph of prose that should wrap at the chosen width.\n */\nfunction foo() {}\n',
+					output: '/**\n * - > @see Foo\n *\n * An unrelated paragraph of prose that\n * should wrap at the chosen width.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps prose below a quoted `@see` in a list item',
+				},
+				{
+					input: '/**\n * > Read the example.\n * > @see Foo\n *\n * An unrelated paragraph of prose that should wrap at the chosen width.\n */\nfunction foo() {}\n',
+					output: '/**\n * > Read the example.\n * > @see Foo\n *\n * An unrelated paragraph of prose that\n * should wrap at the chosen width.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps prose below `@see` on a second quoted line',
+				},
+				{
+					input: '/**\n * > See the example.\n * @see Foo . Bar Read the guide before changing this property.\n */\nfunction foo() {}\n',
+					output: '/**\n * > See the example.\n *\n * @see Foo . Bar Read the guide before changing this property.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'ends a quote before an unquoted `@see` and keeps its description',
+				},
+				{
+					input: '/**\n * @param a First parameter.\n * > The value can be empty.\n * @param b Second parameter.\n * @param c Third parameter.\n */\nfoo();\n',
+					output: '/**\n * @param a First parameter.\n * > The value can be empty.\n *\n * @param b Second parameter.\n * @param c Third parameter.\n */\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'ends a quote between tags of the same kind',
+				},
+				{
+					input: '/**\n * @param foo First.\n * codespell:ignore-next-line wrod\n *\n * @param bar The options that control how the renderer prints the value in the header.\n */\nfunction foo() {}\n',
+					output: '/**\n * @param foo First.\n * codespell:ignore-next-line wrod\n *\n * @param bar The options that control\n *   how the renderer prints the value\n *   in the header.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'keeps a blank line covered by Codespell between parameter descriptions',
+				},
+				{
+					input: '/**\n * @see Foo . Bar\n *\n * @see Foo . Baz\n */\nfoo();\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'preserves breaks between consecutive `@see` tags',
+				},
+				{
+					input: '/**\n * @param foo > The value can be empty.\n * @param bar Some other value.\n */\nfunction foo() {}\n',
+					output: '/**\n * @param foo > The value can be empty.\n *\n * @param bar Some other value.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'ends a quote that starts on the preceding `@param` line',
+				},
+				{
+					input: '/**\n * @param foo The options that control how the renderer prints the value in the header.\n *\n * ~~~\n * @param bar an example inside the fence\n * ~~~\n */\nfunction foo() {}\n',
+					output: '/**\n * @param foo The options that control\n *   how the renderer prints the value\n *   in the header.\n *\n * ~~~\n * @param bar an example inside the fence\n * ~~~\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps a description above a fenced tag example',
+				},
+				{
+					input: '/**\n * @param width - The rendered width, which has to be at least 2*x for the grid to line up.\n * @param height - The rendered height, which has to be at least 3*y for the grid to line up.\n */\nfunction foo() {}\n',
+					output: '/**\n * @param width - The rendered width,\n *   which has to be at least 2*x for\n *   the grid to line up.\n * @param height - The rendered height,\n *   which has to be at least 3*y for\n *   the grid to line up.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps tags when asterisks span two descriptions',
+				},
+				{
+					input: '/**\n * > At least 2**x.\n * @param a The size of the 3**y grid in display units.\n */\nfunction foo() {}\n',
+					output: '/**\n * > At least 2**x.\n *\n * @param a The size of the 3**y grid in\n *   display units.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'ends a quote when strong emphasis spans a tag',
+				},
+				{
+					input: '/**\n * > At least 2~~x.\n * @param a The size of the 3~~y grid in display units.\n */\nfunction foo() {}\n',
+					output: '/**\n * > At least 2~~x.\n *\n * @param a The size of the 3~~y grid in\n *   display units.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'ends a quote when strikethrough spans a tag',
+				},
+				{
+					input: '/**\n * See [the guide](url "a title\n * that continues") now.\n *//**\n * Second comment here.\n */\nfunction foo() {}\n',
+					output: '/**\n * See [the guide](url "a title\n * that continues") now.\n *\n * Second comment here.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'joins touching paragraphs with a multi-line link title',
+				},
+				{
+					input: '/**\n * Use a | b |---| c\n *//**\n * Second comment here.\n */\nfunction foo() {}\n',
+					output: '/**\n * Use a | b |---| c\n *\n * Second comment here.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'joins touching paragraphs that contain a table-like pipe',
+				},
+				{
 					input: '/*\n * foo\n *//**\n * bar\n */\nfunction baz() {}\n',
+					output: '/*\n * foo\n */\n\n/**\n * bar\n */\nfunction baz() {}\n',
 					parsers: OXC_PARSER_NAMES,
 					title: 'preserves JSDoc after a touching plain comment',
 				},
 				{
 					input: '/**\n * foo\n *//*\n * bar\n */\nfunction baz() {}\n',
+					output: '/**\n * foo\n */\n\n/*\n * bar\n */\nfunction baz() {}\n',
 					parsers: OXC_PARSER_NAMES,
 					title: 'keeps a touching plain comment out of JSDoc',
 				},
@@ -2866,33 +3024,170 @@ bar(missing);
 				},
 				{
 					input: '/**\n * foo\n *//**\n * @type {Foo}\n */\nconst bar = 1;\n',
+					output: '/**\n * foo\n */\n\n/**\n * @type {Foo}\n */\nconst bar = 1;\n',
 					parsers: OXC_PARSER_NAMES,
 					printWidth: 20,
 					title: 'keeps JSDoc tags in their own comment',
 				},
 				{
+					input: '/**\n * See `an example\n * @param foo in code`.\n *//**\n * Second comment here.\n */\nfunction foo() {}\n',
+					output: '/**\n * See `an example\n * @param foo in code`.\n */\n\n/**\n * Second comment here.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'separates touching comments when TypeScript reads a tag in a code span',
+				},
+				{
+					input: '/**\n * Details. @param foo First parameter.\n *//**\n * This explains the declaration.\n */\nfunction foo() {}\n',
+					output: '/**\n * Details. @param foo First parameter.\n */\n\n/**\n * This explains the declaration.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'separates touching doc comments with a tag after prose',
+				},
+				...[
+					{
+						example: 'Use @Input() to pass data.',
+						subject: 'a decorator',
+					},
+					{
+						example: 'Run `npm add @scope/package` first.',
+						subject: 'a package name in a code span',
+					},
+					{
+						example: 'Import from @/components instead.',
+						subject: 'a path alias',
+					},
+					{
+						example: 'Use @scope/package for rendering.',
+						subject: 'a scoped package name',
+					},
+				].map(({ example, subject }) => ({
+					input: `/**\n * ${example}\n *//**\n * This explains the declaration.\n */\nfunction foo() {}\n`,
+					output: `/**\n * ${example}\n */\n\n/**\n * This explains the declaration.\n */\nfunction foo() {}\n`,
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: `separates touching JSDoc when TypeScript reads ${subject} as a tag`,
+				})),
+				{
+					input: '/**\n * See a@b.c, (@x), `@y`, and @ alone.\n *//**\n * This explains the declaration.\n */\nfunction foo() {}\n',
+					output: '/**\n * See a@b.c, (@x), `@y`, and @ alone.\n *\n * This explains the declaration.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'joins touching JSDoc with an email address and a standalone `@`',
+				},
+				{
+					input: '/**\n * @author: Jane Doe works with a team of people writing tools for the developers in our organization.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'preserves `@author` followed by a colon',
+				},
+				{
+					input: '/**\n * > A quote.\n * @see: Foo . Bar Read the guide before changing this property.\n */\nfunction foo() {}\n',
+					output: '/**\n * > A quote.\n *\n * @see: Foo . Bar Read the guide before changing this property.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'preserves `@see` followed by punctuation after a quote',
+				},
+				{
+					input: '/**\n * @see-also Foo . Bar Read the guide before changing this property.\n */\nfunction foo() {}\n',
+					output: '/**\n * @see-also Foo . Bar Read the guide\n *   before changing this property.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps a tag whose name starts with `@see`',
+				},
+				{
+					input: '/*\n * See `an example\n * @param foo in code`.\n *//*\n * Second comment here.\n */\nfunction foo() {}\n',
+					output: '/*\n * See `an example @param foo in code`.\n *\n * Second comment here.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'joins touching plain comments with a tag example in a code span',
+				},
+				{
+					input: '/**\n * An unrelated paragraph of prose that should wrap at the chosen width.\n *\n * Contributors: @author Jane Mary Smith and John Smith\n *   and another contributor\n * With the same name.\n */\nfunction foo() {}\n',
+					output: '/**\n * An unrelated paragraph of prose that\n * should wrap at the chosen width.\n *\n * Contributors: @author Jane Mary Smith and John Smith\n *   and another contributor\n * With the same name.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'preserves `@author` after prose and wraps the preceding paragraph',
+				},
+				{
+					input: '/**\n * Documentation: @see Foo . Bar Read the guide before changing this property.\n * @returns The value of the property after the change.\n */\nfunction foo() {}\n',
+					output: '/**\n * Documentation: @see Foo . Bar Read the guide before changing this property.\n *\n * @returns The value of the property\n *   after the change.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'preserves `@see` after prose and wraps the following block tag',
+				},
+				{
+					input: '/**\n * @param x More information @see Foo . Bar Read the guide before changing this property.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'preserves `@see` inside a parameter description',
+				},
+				{
+					input: '/**\n * @param foo The options to use.\n * Details: @see Foo . Bar Read the guide before changing this property.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'keeps a continuation with `@see` separate from the parameter name',
+				},
+				{
+					input: '/**\n * @param foo The options that control how the renderer prints the value in the header.\n *\n * Details: @see Foo . Bar Read the guide before changing this property.\n */\nfunction foo() {}\n',
+					output: '/**\n * @param foo The options that control\n *   how the renderer prints the value\n *   in the header.\n *\n * Details: @see Foo . Bar Read the guide before changing this property.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps a parameter description above a paragraph with `@see`',
+				},
+				{
+					input: '/**\n * Details. @see{@link Foo | the full guide} before changing the value.\n *//**\n * This explains the declaration.\n */\nfunction foo() {}\n',
+					output: '/**\n * Details. @see{@link Foo | the full guide} before changing the value.\n */\n\n/**\n * This explains the declaration.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'keeps `@see` before an inline link separate from a touching comment',
+				},
+				{
+					input: '/**\n * See {@link Foo | using @see here}.\n *//**\n * Second comment here.\n */\nfunction foo() {}\n',
+					output: '/**\n * See {@link Foo | using @see here}.\n *\n * Second comment here.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'joins touching JSDoc with a tag example in an inline link',
+				},
+				{
+					input: '/**\n * ~~~\n * Example: @see Lookup\n * ~~~\n *\n * An unrelated paragraph of prose that should wrap at the chosen width.\n */\nfunction foo() {}\n',
+					output: '/**\n * ~~~\n * Example: @see Lookup\n * ~~~\n *\n * An unrelated paragraph of prose that\n * should wrap at the chosen width.\n */\nfunction foo() {}\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps prose below a fenced example containing `@see`',
+				},
+				{
 					input: '/**\n * foo\n *//**\n * <pre>\n * bar\n * </pre>\n */\n',
+					output: '/**\n * foo\n */\n\n/**\n * <pre>\n * bar\n * </pre>\n */\n',
 					parsers: OXC_PARSER_NAMES,
 					printWidth: 20,
 					title: 'keeps literal blocks in their own comment',
 				},
+				{
+					input: '/**\n * Read [foo].\n *//**\n * foo\\\n * bar\n */\n',
+					output: '/**\n * Read [foo].\n *\n * foo\\\n * bar\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: 'joins touching paragraphs while preserving a hard line break',
+				},
 				...[
-					{ content: 'foo\\\n * bar', subject: 'a hard line break' },
 					{ content: '[foo]: /bar', subject: 'a link definition' },
 					{ content: '- foo', subject: 'a list item' },
 					{ content: 'foo\n * -', subject: 'a setext heading' },
-					{
-						content: '\u00A0@type {string}',
-						subject: 'a tag after a no-break space',
-					},
 					{ content: ' > foo', subject: 'an indented quote' },
 					{ content: '    foo();', subject: 'indented code' },
 				].map(({ content, subject }) => ({
 					input: `/**\n * Read [foo].\n *//**\n * ${content}\n */\n`,
+					output: `/**\n * Read [foo].\n */\n\n/**\n * ${content}\n */\n`,
 					parsers: OXC_PARSER_NAMES,
 					printWidth: 20,
-					title: `keeps touching comments with ${subject} intact`,
+					title: `separates touching comments with ${subject}`,
 				})),
+				{
+					input: '/**\n * Read [foo].\n *//**\n * \u00A0@type {string}\n */\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 20,
+					title: 'keeps touching comments with a tag after a no-break space intact',
+				},
 				{
 					input: '/*\n * foo\n *//*\n * wrod // codespell:ignore wrod\n * foo\n */\n',
 					parsers: OXC_PARSER_NAMES,
@@ -8324,6 +8619,385 @@ qux();
 			);
 		});
 
+		test.each([
+			{
+				input: '/**\n * @param mode - 1. fast   path\n * @returns - * foo   bar\n * @returns - - [ ] fast   path\n */\nfoo();\n',
+				output: '/**\n * @param mode - 1. fast\n *   path\n *\n * @returns - * foo bar\n * @returns - - [ ] fast\n *   path\n */\nfoo();\n',
+				printWidth: 24,
+				subject:
+					'keeps the separator before list markers in tag descriptions',
+			},
+			{
+				input: '/**\n * Items:\n * - `{@`   opens a tag and\n * - `}`   closes it\n */\nfoo();\n',
+				output: '/**\n * Items:\n * - `{@` opens a\n *   tag and\n * - `}` closes it\n */\nfoo();\n',
+				printWidth: 20,
+				subject:
+					'keeps list items separate around examples of inline tag delimiters',
+			},
+			{
+				input: '/**\n * foo bar baz qux alpha a | b |---|---|\n *\n * Ordinary words keep wrapping near a | b.\n */\nfoo();\n\n// foo bar baz qux alpha a | b |---|---|\nbar();\n',
+				output: '/**\n * foo bar baz qux alpha a | b |---|---|\n *\n * Ordinary words\n * keep wrapping\n * near a | b.\n */\nfoo();\n\n// foo bar baz qux alpha a | b |---|---|\nbar();\n',
+				printWidth: 20,
+				subject: 'wraps prose with pipes without creating a table',
+			},
+			{
+				input: '/**\n * -   foo \\\n *   baz **foo <a href="x  y">\n *\n * Ordinary words wrap here.\n */\nfoo();\n',
+				output: '/**\n * -   foo \\\n *   baz **foo <a href="x  y">\n *\n * Ordinary\n * words wrap\n * here.\n */\nfoo();\n',
+				printWidth: 14,
+				subject: 'keeps HTML in a list continuation after a hard break',
+			},
+			{
+				input: '/**\n * See [optional long label that was wrapped by\n * the author by hand](https://example.com/a) now.\n *\n * @param key See [optional long label that was wrapped by the author by hand](https://example.com/a) now.\n */\nfoo();\n\n// See [optional long label that was wrapped by the author by hand](https://example.com/a) now.\nbar();\n',
+				output: '/**\n * See [optional long label that was wrapped by\n * the author by hand](https://example.com/a) now.\n *\n * @param key See [optional long label that was\n *   wrapped by the author by\n *   hand](https://example.com/a) now.\n */\nfoo();\n\n// See [optional long label that was wrapped by\n// the author by hand](https://example.com/a) now.\nbar();\n',
+				printWidth: 50,
+				subject: 'wraps Markdown link labels as prose',
+			},
+			{
+				input: '//\tglobal foo\nfoo();\n\n//     eslint-disable-next-line foo\nbar();\n\n// foo bar\n//\n//\tprettier-ignore\nbaz(  );\n\n// foo | bar\n// ---|---\n// row | cell\n// eslint-disable-next-line foo\nqux();\n\n// ```\n//     global foo\n// ```\nfoo();\n',
+				output: '/* global foo */\nfoo();\n\n/* eslint-disable-next-line foo */\nbar();\n\n// foo bar\n/* prettier-ignore */\nbaz(  );\n\n// foo | bar\n// ---|---\n// row | cell\n/* eslint-disable-next-line foo */\nqux();\n\n// ```\n//     global foo\n// ```\nfoo();\n',
+				printWidth: 32,
+				subject:
+					'converts own-line directives after indentation and tables but leaves fenced examples intact',
+			},
+			{
+				input: '/**\n * - `{@link Foo`   opens\n * - `}`   closes\n *\n * See `{@link Foo` and some more words about the end `}` after a label\n *\n * Use `foo` and {@link Foo | this is the full guide} here.\n */\nfoo();\n',
+				output: '/**\n * - `{@link Foo` opens\n * - `}` closes\n *\n * See `{@link Foo` and some more\n * words about the end `}` after a\n * label\n *\n * Use `foo` and\n * {@link Foo | this is the full guide}\n * here.\n */\nfoo();\n',
+				printWidth: 34,
+				subject:
+					'distinguishes inline tags from tag fragments in code spans',
+			},
+			{
+				input: '/**\n * alpha beta | :--\n *\n * alpha beta | --:\n *\n * alpha beta | :-:\n *\n * alpha beta | gamma delta\n */\nfoo();\n\n// alpha beta | :--\nbar();\n',
+				output: '/**\n * alpha beta | :--\n *\n * alpha beta | --:\n *\n * alpha beta | :-:\n *\n * alpha beta |\n * gamma delta\n */\nfoo();\n\n// alpha beta | :--\nbar();\n',
+				printWidth: 16,
+				subject:
+					'keeps aligned delimiters from creating one-column tables',
+			},
+			{
+				input: '/**\n * The left column uses a | :--\n *\n * The other column uses a few words.\n */\nfoo();\n',
+				output: '/**\n * The left column uses a | :--\n *\n * The other column uses a\n * few words.\n */\nfoo();\n',
+				printWidth: 26,
+				subject:
+					'keeps a pipe and a delimiter from becoming a table row',
+			},
+			{
+				input: '/**\n * foo bar __ __\n *\n * foo bar ** **\n *\n * foo bar _ __\n *\n * foo bar __ _\n *\n * foo bar baz qux\n */\nfoo();\n',
+				output: '/**\n * foo bar __ __\n *\n * foo bar ** **\n *\n * foo bar _ __\n *\n * foo bar __ _\n *\n * foo bar\n * baz qux\n */\nfoo();\n',
+				printWidth: 10,
+				subject:
+					'keeps runs of underscores and asterisks from forming thematic breaks',
+			},
+			{
+				input: '// foo bar baz ** ** longword_here\n//\n// foo bar baz qux quux\nfoo();\n',
+				output: '// foo bar baz ** ** longword_here\n//\n// foo bar baz\n// qux quux\nfoo();\n',
+				printWidth: 14,
+				subject:
+					'keeps pairs of asterisks in line comments from forming a thematic break',
+			},
+			{
+				input: '// ---\n// global foo\n// ---\nfoo();\n\n// <pre>\n// global foo\n// </pre>\nbar();\n',
+				output: '// ---\n/* global foo */\n// ---\nfoo();\n\n// <pre>\n// global foo\n// </pre>\nbar();\n',
+				printWidth: 32,
+				subject:
+					'converts a directive between dividers but preserves it inside `<pre>`',
+			},
+			{
+				input: '/**\n * * ** longword bar\n * * ordinary words wrap here\n */\nfoo();\n\n/*\n * * ** longword bar\n */\nbar();\n\n// * ** longword bar\n// * ordinary words wrap here\nbaz();\n',
+				output: '/**\n * * ** longword bar\n * * ordinary\n *   words\n *   wrap\n *   here\n */\nfoo();\n\n/*\n * * ** longword bar\n */\nbar();\n\n// * ** longword bar\n// * ordinary\n//   words\n//   wrap\n//   here\nbaz();\n',
+				printWidth: 12,
+				subject:
+					'keeps a list marker and asterisks from forming a thematic break',
+			},
+			{
+				input: '/**\n * See {@link A | `odd label} and {@link Foo | the   full guide} with `code` after\n *\n * @remarks See {@link A | `odd label} then {@link Foo | `the full guide} with `code` after.\n */\nfoo();\n',
+				output: '/**\n * See {@link A | `odd label} and\n * {@link Foo | the   full guide} with `code`\n * after\n *\n * @remarks See {@link A | `odd label} then\n *   {@link Foo | `the full guide} with `code`\n *   after.\n */\nfoo();\n',
+				printWidth: 46,
+				subject:
+					'keeps backticks inside earlier tags from splitting later tags',
+			},
+			{
+				input: '/**\n * A `{@link Foo` opens and {@link Baz | to the full guide} and `}` closes\n */\nfoo();\n',
+				output: '/**\n * A `{@link Foo` opens and\n * {@link Baz | to the full guide}\n * and `}` closes\n */\nfoo();\n',
+				printWidth: 34,
+				subject: 'wraps inline tags after an example of a tag opener',
+			},
+			{
+				input: '// ---\n// Example:\n// ```\n// global foo\n// ```\n// ---\nfoo();\n\n// ---\n// <pre>\n// global foo\n// </pre>\n// ---\nbar();\n\n// ---\n// global foo\n// ---\nbaz();\n',
+				output: '// ---\n// Example:\n// ```\n// global foo\n// ```\n// ---\nfoo();\n\n// ---\n// <pre>\n// global foo\n// </pre>\n// ---\nbar();\n\n// ---\n/* global foo */\n// ---\nbaz();\n',
+				printWidth: 32,
+				subject:
+					'protects directives inside code and HTML between separators',
+			},
+			{
+				input: '/**\n * - first\n *   - second\n *     - third   item wraps over several lines\n *     * ** longword bar baz qux\n */\nfoo();\n\n/*\n * 10. first\n *     - [x] second   item wraps over several lines\n */\nbar();\n\n// - first\n//\t- second   item wraps over several lines\nbaz();\n',
+				output: '/**\n * - first\n *   - second\n *     - third item\n *       wraps over\n *       several lines\n *     * ** longword bar baz qux\n */\nfoo();\n\n/*\n * 10. first\n *     - [x] second item\n *       wraps over\n *       several lines\n */\nbar();\n\n// - first\n//\t- second item wraps\n//\t  over several lines\nbaz();\n',
+				printWidth: 24,
+				subject:
+					'wraps deeply nested items and keeps their list markers intact',
+			},
+			{
+				input: '/**\n * - See {@link Foo for details\n * - Pass `{ a: 1 }` to override\n * - See {@link X | the\n *   full guide} for more information\n */\nfoo();\n\n// See {@link Foo for details\n// # Heading with }\n// This ordinary paragraph should wrap independently.\nbar();\n',
+				output: '/**\n * - See {@link Foo for details\n * - Pass `{ a: 1 }` to override\n * - See {@link X | the full guide}\n *   for more information\n */\nfoo();\n\n// See {@link Foo for details\n// # Heading with }\n// This ordinary paragraph should\n// wrap independently.\nbar();\n',
+				printWidth: 35,
+				subject:
+					'keeps incomplete tags separate from later list items and headings',
+			},
+			{
+				input: '/**\n * See {@link Foo for details\n * ```ts\n * if (ok) { bar(); }\n * ```\n * Some other text that still needs to wrap.\n */\nfoo();\n\n// See {@link Foo for details\n// ```\n// }\n// ```\nbar();\n',
+				output: '/**\n * See {@link Foo for details\n * ```ts\n * if (ok) { bar(); }\n * ```\n * Some other text that still needs\n * to wrap.\n */\nfoo();\n\n// See {@link Foo for details\n// ```\n// }\n// ```\nbar();\n',
+				printWidth: 36,
+				subject:
+					'keeps an incomplete tag from absorbing a fenced example',
+			},
+			{
+				input: '/**\n * See {@link Foo | the full shape { a,  b } of it}   and more\n *\n * @param x - See {@link Foo | the full shape { a,  b } of it}   and more\n */\nfoo();\n\n// See {@link Foo | the full shape { a,  b } of it}   and more\nfoo();\n',
+				output: '/**\n * See\n * {@link Foo | the full shape { a,  b }\n * of it} and more\n *\n * @param x - See\n *   {@link Foo | the full shape { a,  b }\n *   of it} and more\n */\nfoo();\n\n// See\n// {@link Foo | the full shape { a,  b }\n// of it} and more\nfoo();\n',
+				printWidth: 40,
+				subject:
+					'keeps a link label with an opening brace intact through the first closing brace',
+			},
+			{
+				input: '/**\n * one two | three four | five\n *   ---|---\n */\nfoo();\n\n// one two | three four | five\n//   ---|---\nfoo();\n\n/*\n * Ordinary words keep wrapping near a | b.\n */\nfoo();\n',
+				output: '/**\n * one two | three four | five\n *   ---|---\n */\nfoo();\n\n// one two | three four | five\n//   ---|---\nfoo();\n\n/*\n * Ordinary words\n * keep wrapping\n * near a | b.\n */\nfoo();\n',
+				printWidth: 20,
+				subject:
+					'avoids creating a table header above an indented delimiter',
+			},
+			{
+				input: '/*\n * a | b | c\\\n * ---|---|--- one two three four\n */\nfoo();\n\n// a | b | c\\\n// ---|---|--- one two three four\nfoo();\n\n/**\n * x y `{@link Foo | b}` |---|---|\n */\nfoo();\n\n// Ordinary words keep wrapping near a | b.\nfoo();\n',
+				output: '/*\n * a | b | c\\\n * ---|---|--- one two three four\n */\nfoo();\n\n// a | b | c\\\n// ---|---|--- one two three four\nfoo();\n\n/**\n * x y `{@link Foo | b}` |---|---|\n */\nfoo();\n\n// Ordinary\n// words\n// keep\n// wrapping\n// near a |\n// b.\nfoo();\n',
+				printWidth: 12,
+				subject:
+					'avoids creating a table below a hard break or a code span',
+			},
+			{
+				input: '/**\n * Usage: deploy [-a | -b | -c] builds the current project and then uploads the result to the server\n *\n * Select --json | --yaml | --toml to write the result.\n */\nfoo();\n\n// Select --json | --yaml | --toml to write the result.\nfoo();\n',
+				output: '/**\n * Usage: deploy [-a | -b | -c]\n * builds the current project\n * and then uploads the result\n * to the server\n *\n * Select --json | --yaml |\n * --toml to write the result.\n */\nfoo();\n\n// Select --json | --yaml |\n// --toml to write the result.\nfoo();\n',
+				printWidth: 32,
+				subject:
+					'wraps prose with short and long command-line options separated by pipes',
+			},
+			{
+				input: '/**\n * foo bar\\\n * |---| grault baz\n *\n * foo bar\\\n * ---| grault baz\n *\n * foo bar\\\n * :-- grault baz\n *\n * A few words wrap here.\n */\nfoo();\n\n// foo bar\\\n// |---| grault baz\nfoo();\n',
+				output: '/**\n * foo bar\\\n * |---| grault baz\n *\n * foo bar\\\n * ---| grault baz\n *\n * foo bar\\\n * :-- grault baz\n *\n * A few\n * words\n * wrap\n * here.\n */\nfoo();\n\n// foo bar\\\n// |---| grault baz\nfoo();\n',
+				printWidth: 10,
+				subject:
+					'keeps a hard break from turning prose into a one-column table',
+			},
+			{
+				input: '/**\n * -\tfoo gitleaks:allow\n *   baz qux <br/> grault\n *\n * -\tfoo gitleaks:allow\n *     baz qux <br/> grault\n */\nfoo();\n\n// -\tfoo gitleaks:allow\n//   baz qux <br/> grault\nfoo();\n',
+				output: '/**\n * -\tfoo gitleaks:allow\n *   baz qux <br/> grault\n *\n * -\tfoo gitleaks:allow\n *     baz qux\n *     <br/>\n *     grault\n */\nfoo();\n\n// -\tfoo gitleaks:allow\n//   baz qux <br/> grault\nfoo();\n',
+				printWidth: 14,
+				subject:
+					'uses Markdown tab stops to keep HTML inside a list item',
+			},
+			{
+				input: '/**\n * -\tfirst\n *\n *     A second paragraph with more words.\n *\n * 10. next\n *\n * \tHere are several more words to wrap.\n */\nfoo();\n',
+				output: '/**\n * -\tfirst\n *\n *     A second\n *     paragraph with\n *     more words.\n *\n * 10. next\n *\n * \tHere are several more\n * \twords to wrap.\n */\nfoo();\n',
+				printWidth: 24,
+				subject:
+					'wraps later list paragraphs aligned with a mix of tabs and spaces',
+			},
+			{
+				input: '/**\n * =====\n * Usage and a long title with more words to wrap.\n *\n * --\n * Run the script to see the available options.\n */\nfoo();\n\n// =====\n// Usage and a long title with more words to wrap.\nfoo();\n',
+				output: '/**\n * =====\n * Usage and a long\n * title with more words\n * to wrap.\n *\n * --\n * Run the script to see\n * the available\n * options.\n */\nfoo();\n\n// =====\n// Usage and a long\n// title with more words\n// to wrap.\nfoo();\n',
+				printWidth: 24,
+				subject:
+					'keeps comment dividers separate while wrapping the prose below them',
+			},
+			{
+				input: '/**\n * React checks the $$typeof property to decide how to render a component.\n *\n * Use $$a  + b$$ to show the sum of two numbers.\n */\nfoo();\n\n// React checks the $$typeof property to decide how to render a component.\nfoo();\n\n/*\n * $$ is the process ID and changes between runs.\n *\n * This text is part of the same block.\n */\nfoo();\n',
+				output: '/**\n * React checks\n * the $$typeof\n * property to decide\n * how to render a\n * component.\n *\n * Use $$a  + b$$ to\n * show the sum of two\n * numbers.\n */\nfoo();\n\n// React checks\n// the $$typeof\n// property to decide\n// how to render a\n// component.\nfoo();\n\n/*\n * $$ is the process ID and changes between runs.\n *\n * This text is part of the same block.\n */\nfoo();\n',
+				printWidth: 22,
+				subject:
+					'wraps prose around dollar signs without opening a math block',
+			},
+			{
+				input: '/**\n * Check the $$typeof property before reading the other $$typeof value.\n *\n * @returns The $$typeof value from the first object or the $$typeof value from the second.\n */\nfoo();\n\n// Check the $$typeof property before reading the other $$typeof value.\nfoo();\n',
+				output: '/**\n * Check the $$typeof property\n * before reading the\n * other $$typeof value.\n *\n * @returns The $$typeof value\n *   from the first object or\n *   the $$typeof value from the\n *   second.\n */\nfoo();\n\n// Check the $$typeof property\n// before reading the\n// other $$typeof value.\nfoo();\n',
+				printWidth: 32,
+				subject: 'wraps prose between two mentions of `$$typeof`',
+			},
+			{
+				input: '// Use $$a  + b\t+ c$$ to find the total.\nfoo();\n',
+				output: '// Use $$a  + b\t+\n// c$$ to find\n// the total.\nfoo();\n',
+				printWidth: 16,
+				subject:
+					'preserves tabs and repeated spaces when wrapping inline math',
+			},
+			{
+				input: '/**\n * Replace {{ user.name }} with the name from the profile.\n *\n * @param message A template with {{key}} and other placeholders.\n */\nfoo();\n\n// Skip {% raw %} blocks when processing the template.\n//\n// Replace each value with *** or ___ in the log output.\nfoo();\n',
+				output: '/**\n * Replace {{ user.name }} with\n * the name from the profile.\n *\n * @param message A template\n *   with {{key}} and other\n *   placeholders.\n */\nfoo();\n\n// Skip {% raw %} blocks when\n// processing the template.\n//\n// Replace each value with ***\n// or ___ in the log output.\nfoo();\n',
+				printWidth: 32,
+				subject:
+					'wraps prose without isolating Liquid expressions or thematic breaks',
+			},
+			{
+				input: '/**\n * The $$ expression `see {@link Foo | a $$ b} in the guide` appears here.\n *\n * See `code` $$   {@link Foo | a $$ b} below for more $$ examples.\n */\nfoo();\n',
+				output: '/**\n * The $$\n * expression\n * `see {@link Foo | a $$ b} in the guide`\n * appears here.\n *\n * See\n * `code` $$   {@link Foo | a $$ b}\n * below for\n * more $$\n * examples.\n */\nfoo();\n',
+				printWidth: 16,
+				subject:
+					'keeps link labels with dollar signs intact inside and after code spans',
+			},
+			{
+				input: '/**\n * $$\n * @param mode - a very long line inside the math block\n * $$\n *\n * Ordinary words should wrap in this paragraph after the block.\n */\nfoo();\n',
+				output: '/**\n * $$\n * @param mode - a very long line inside the math block\n * $$\n *\n * Ordinary words should\n * wrap in this paragraph\n * after the block.\n */\nfoo();\n',
+				printWidth: 25,
+				subject:
+					'leaves tag examples in math blocks intact and wraps the following paragraph',
+			},
+			{
+				input: '/**\n * See <span title="first\n * @param mode - this text belongs to the title\n * second">the guide</span> here.\n *\n * Ordinary words should still wrap in the next paragraph.\n */\nfoo();\n\n// - See <span title="first\n//   second">text</span> in the guide.\n// - See [the text](url "first\n//   second") in the guide.\n// - See ![the text](url "first\n//   second") in the guide.\n//\n// Ordinary words should still wrap in the next paragraph.\nfoo();\n',
+				output: '/**\n * See <span title="first\n * @param mode - this text belongs to the title\n * second">the guide</span> here.\n *\n * Ordinary words should\n * still wrap in the next\n * paragraph.\n */\nfoo();\n\n// - See <span title="first\n//   second">text</span> in the guide.\n// - See [the text](url "first\n//   second") in the guide.\n// - See ![the text](url "first\n//   second") in the guide.\n//\n// Ordinary words should\n// still wrap in the next\n// paragraph.\nfoo();\n',
+				printWidth: 25,
+				subject:
+					'preserves line breaks in HTML attributes and Markdown link and image titles',
+			},
+			{
+				input: '/**\n * > See <span title="first\n * @param mode - this text belongs to the title\n * second">the guide</span> here.\n *\n * See `first\n * @param mode - an example\n * last` in the guide.\n *\n * See {@link Foo | a\n * @param mode - description} here.\n *\n * Ordinary words should still wrap in the next paragraph.\n */\nfoo();\n',
+				output: '/**\n * > See <span title="first\n * @param mode - this text belongs to the title\n * second">the guide</span> here.\n *\n * See `first\n * @param mode - an example\n * last` in the guide.\n *\n * See {@link Foo | a\n * @param mode - description} here.\n *\n * Ordinary words should\n * still wrap in the next\n * paragraph.\n */\nfoo();\n',
+				printWidth: 25,
+				subject:
+					'preserves tag lines in block quotes, code spans, and inline tags',
+			},
+			{
+				input: '/**\n * Use `foo` here.\n *\n * <{@link Foo | the full guide}>\n * The next few words should wrap.\n *\n * - <{@link Bar | another long label}>\n */\nfoo();\n\n// Use `foo` here.\n//\n// <{@link Foo | the full guide}>\n// The next few words should wrap.\n//\n// - <{@link Bar | another long label}>\nfoo();\n',
+				output: '/**\n * Use `foo` here.\n *\n * <{@link Foo | the full guide}>\n * The next few words\n * should wrap.\n *\n * - <{@link Bar | another long label}>\n */\nfoo();\n\n// Use `foo` here.\n//\n// <{@link Foo | the full guide}>\n// The next few words\n// should wrap.\n//\n// - <{@link Bar | another long label}>\nfoo();\n',
+				printWidth: 24,
+				subject:
+					'keeps inline tags in angle brackets intact after a code span',
+			},
+			{
+				input: '/**\n * Use `foo` here.\n *\n * <a href={@link Foo | the full guide}>\n *\n * The next few words should wrap.\n */\nfoo();\n',
+				output: '/**\n * Use `foo` here.\n *\n * <a href={@link Foo | the full guide}>\n *\n * The next few words\n * should wrap.\n */\nfoo();\n',
+				printWidth: 24,
+				subject:
+					'keeps a link intact when masking it changes the block type',
+			},
+			{
+				input: '// Remaining steps:\n// 2. install\n// 3. test\n//\n// Remaining steps:\n//\n// 2. install\n// 3. test\n//\n// Exit codes:\n// 0. success\n// 1. failure\nfoo();\n',
+				output: '// Remaining steps: 2. install 3. test\n//\n// Remaining steps:\n//\n// 2. install\n// 3. test\n//\n// Exit codes: 0. success\n// 1. failure\nfoo();\n',
+				printWidth: 52,
+				subject:
+					'joins numbered lines that continue a paragraph but keeps lists intact',
+			},
+		])('$subject', async ({ input, output, printWidth }) => {
+			const options = { parser, plugins: [pluginTypeScript], printWidth };
+			const reference = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			await expect(format(input, options)).resolves.toBe(output);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, reference)).resolves.toBe(output);
+			await expect(format(output, reference)).resolves.toBe(output);
+		});
+
+		test('keeps inline tags intact when a pipe could start a table', async () => {
+			const input = `/**
+ * See {@link Foo | the full guide}
+ * ---|---
+ * foo   bar
+ *
+ * @param x -
+ *   use {@link Foo | the   full guide} with   care.
+ * @returns foo\\
+ * bar
+ */
+function foo(x) {}
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 26,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * See
+ * {@link Foo | the full guide}
+ * ---|--- foo bar
+ *
+ * @param x - use
+ *   {@link Foo | the   full guide}
+ *   with care.
+ *
+ * @returns foo\\
+ * bar
+ */
+function foo(x) {}
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
+		test('wraps list paragraphs after checkboxes and padded markers', async () => {
+			const input = `/**
+ * - [ ]
+ *   first second third fourth
+ * - [x] pack one two three
+ * -    padded foo bar baz qux
+ * -     code    here
+ * -\tfoo gitleaks:allow
+ *   bar   baz
+ * -\tfoo gitleaks:allow
+ *     bar   baz
+ */
+foo();
+`;
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth: 22,
+			};
+			const referenceOptions = {
+				...options,
+				parser: BUILT_IN_PARSER_NAMES[parser],
+			};
+
+			const output = await format(input, options);
+
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
+			expect(output).toBe(`/**
+ * - [ ]
+ *   first second
+ *   third fourth
+ * - [x] pack one two
+ *   three
+ * -    padded foo bar
+ *      baz qux
+ * -     code    here
+ * -\tfoo gitleaks:allow
+ *   bar   baz
+ * -\tfoo gitleaks:allow
+ *     bar baz
+ */
+foo();
+`);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(format(input, referenceOptions)).resolves.toBe(output);
+			await expect(format(output, referenceOptions)).resolves.toBe(
+				output
+			);
+		});
+
 		test('wraps JSDoc prose around inline markup containing pipes', async () => {
 			const input = `/**
  * foo bar baz qux \`\`quux \`corge\` | grault\`\` garply waldo fred plugh
@@ -8372,7 +9046,10 @@ qux();
 foo();
 
 /**
- * foo bar baz qux \`\`quux \`corge\` grault\`\` | garply waldo fred plugh
+ * foo bar baz qux
+ * \`\`quux \`corge\` grault\`\`
+ * | garply waldo fred
+ * plugh
  */
 bar();
 
@@ -8463,7 +9140,7 @@ qux();
 			);
 		});
 
-		test('distinguishes JSDoc pipes inside and outside code spans near escaped backticks', async () => {
+		test('wraps JSDoc prose with pipes and escaped backticks', async () => {
 			const input = `/**
  * \\\` foo | bar \`baz\` qux quux corge grault garply
  */
@@ -8494,7 +9171,8 @@ bar();
 				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
 			).resolves.toBe(input);
 			expect(output).toBe(`/**
- * \\\` foo | bar \`baz\` qux quux corge grault garply
+ * \\\` foo | bar \`baz\` qux
+ * quux corge grault garply
  */
 foo();
 
@@ -8515,7 +9193,7 @@ bar();
 			);
 		});
 
-		test('preserves multi-line code spans that touch JSDoc pipe rows', async () => {
+		test('joins multi-line code spans beside pipes in JSDoc prose', async () => {
 			const input = `/**
  * foo \\\`\`bar  baz\`\`
  * qux\` | quux
@@ -8585,27 +9263,25 @@ corge();
 				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
 			).resolves.toBe(input);
 			expect(output).toBe(`/**
- * foo \\\`\`bar  baz\`\`
- * qux\` | quux
+ * foo \\\`\`bar  baz\`\` qux\` | quux
  * Ordinary words still wrap
  * across comment lines
  */
 foo();
 
 /**
- * foo | \`bar
- * baz  qux\` quux
+ * foo | \`bar baz  qux\` quux
  * Ordinary words still wrap
  * across comment lines
  */
 bar();
 
 /**
- * foo \`bar\` | baz
- * qux \`quux  corge grault\`
- * garply waldo fred Ordinary
- * words still wrap across
- * comment lines
+ * foo \`bar\` | baz qux
+ * \`quux  corge grault\` garply
+ * waldo fred Ordinary words
+ * still wrap across comment
+ * lines
  */
 baz();
 
@@ -8646,7 +9322,7 @@ corge();
 			);
 		});
 
-		test('preserves code spans that share a line with a span crossing a JSDoc pipe row', async () => {
+		test('keeps adjacent code spans intact when prose contains a pipe', async () => {
 			const input = `/**
  * foo \`bar  baz
  * qux\` quux \`corge
@@ -8692,9 +9368,8 @@ baz();
 				format(input, { ...referenceOptions, tsCommentWrap: 'none' })
 			).resolves.toBe(input);
 			expect(output).toBe(`/**
- * foo \`bar  baz
- * qux\` quux \`corge
- * grault\` | garply
+ * foo \`bar  baz qux\` quux
+ * \`corge grault\` | garply
  * Ordinary words still wrap
  * across comment lines.
  */
@@ -8711,8 +9386,8 @@ foo();
 bar();
 
 /**
- * @remarks foo \`bar  baz
- *     qux\` | quux
+ * @remarks foo \`bar  baz qux\` |
+ *   quux
  *
  *     Ordinary words still wrap across comment lines.
  */
@@ -8807,8 +9482,7 @@ function baz(foo) {}
  * - foo bar baz qux quux corge grault
  *   garply waldo \`fred
  * - plugh\` | xyzzy
- * - Use \`foo  bar
- *   baz\` | qux
+ * - Use \`foo  bar baz\` | qux
  * - Ordinary prose can still wrap in
  *   its own list item.
  */
@@ -9064,17 +9738,13 @@ bar();
  *
  * foo bar * baz qux
  *
- * foo | \`bar
- * 2. baz\` qux
+ * foo | \`bar 2. baz\` qux
  */
 baz();
 
 /**
- * foo bar
- * 01) baz
- * 2) qux quux corge grault garply
- *    waldo
- * 3)
+ * foo bar 01) baz 2) qux quux corge
+ * grault garply waldo 3)
  *
  * 4. fred
  *
@@ -9106,7 +9776,7 @@ quux();
  * baz qux\` quux
  *
  * > foo
- * baz \`qux
+ * baz  \`qux
  * > > quux\` corge
  *
  * > foo
@@ -9569,8 +10239,7 @@ baz();
 qux();
 
 /*
- * foo \`bar  baz
- * qux\` | quux
+ * foo \`bar  baz qux\` | quux
  *
  * foo \`bar  baz qux\` quux corge
  * grault garply waldo
@@ -11822,9 +12491,9 @@ test.each([
 		settings: {},
 	},
 	{
-		context: 'wrapping after a URL in `@see`',
+		context: 'a line break after a URL in `@see`',
 		input: '/**\n * @see https://example.com\n * Always remember to check which data the script can actually process.\n */\nfunction foo() {}\n',
-		output: '/**\n * @see https://example.com Always\n *     remember to check which data the\n *     script can actually process.\n */\nfunction foo() {}\n',
+		output: '/**\n * @see https://example.com\n * Always remember to check which data the script can actually process.\n */\nfunction foo() {}\n',
 		settings: { printWidth: 40 },
 	},
 	{
@@ -11848,13 +12517,13 @@ test.each([
 	{
 		context: 'a hyphenated name in `@see`',
 		input: '/** @see Foo-barVeryLongIdentifierThatAlmostFillsTheLine for details. */\nfunction foo() {}\n',
-		output: '/**\n * @see Foo-barVeryLongIdentifierThatAlmostFillsTheLine for\n *     details.\n */\nfunction foo() {}\n',
+		output: '/**\n * @see Foo-barVeryLongIdentifierThatAlmostFillsTheLine for details.\n */\nfunction foo() {}\n',
 		settings: { printWidth: 40 },
 	},
 	{
 		context: 'the description of a member reference in `@see`',
 		input: '/** @see AVeryLongIdentifierThatAlmostFillsTheLine#foo for details. */\nfunction foo() {}\n',
-		output: '/**\n * @see AVeryLongIdentifierThatAlmostFillsTheLine#foo for\n *     details.\n */\nfunction foo() {}\n',
+		output: '/**\n * @see AVeryLongIdentifierThatAlmostFillsTheLine#foo for details.\n */\nfunction foo() {}\n',
 		settings: { printWidth: 40 },
 	},
 	{
@@ -11927,7 +12596,7 @@ test.each([
 	{
 		context: 'the first word after a long `@see` name',
 		input: '/** @see AVeryLongIdentifierThatAlmostFillsTheWholeLineOfTheCommentOnItsOwnOkay for the details. */\nfunction foo() {}\n',
-		output: '/**\n * @see AVeryLongIdentifierThatAlmostFillsTheWholeLineOfTheCommentOnItsOwnOkay for\n *     the details.\n */\nfunction foo() {}\n',
+		output: '/**\n * @see AVeryLongIdentifierThatAlmostFillsTheWholeLineOfTheCommentOnItsOwnOkay for the details.\n */\nfunction foo() {}\n',
 		settings: {},
 	},
 	{

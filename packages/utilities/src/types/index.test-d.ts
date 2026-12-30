@@ -12,8 +12,6 @@ test('exposes valid types', () => {
 		printWidth: number;
 		syntax: CommentSyntax;
 		tabWidth: number;
-		getMarkdownBlock?: (index: number) => 'item' | 'literal' | undefined;
-		keepCodeSpanLine?: (index: number) => boolean;
 	}>();
 
 	expectTypeOf<CommentSyntax>().toEqualTypeOf<{
