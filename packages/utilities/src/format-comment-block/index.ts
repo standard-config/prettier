@@ -45,6 +45,10 @@ type CommentSource = {
  */
 type Prose = {
 	/**
+	 * Markdown preceding the first possible break.
+	 */
+	context: string[];
+	/**
 	 * Whether a list marker or a documentation tag comes before the text. The
 	 * lines below can then have any indentation.
 	 */
@@ -64,7 +68,9 @@ type Prose = {
 type KeptType = 'directive' | 'kept' | 'verbatim';
 
 type CommentNode =
-	Prose | { lines: string[]; type: KeptType } | { type: 'empty' };
+	| Prose
+	| { inList?: boolean; lines: string[]; type: KeptType }
+	| { type: 'empty' };
 
 const DIVIDER_PATTERN = /^[-=]+[ \t]*$/;
 
@@ -125,9 +131,31 @@ export function getCommentUnits(
 		return [...lines];
 	}
 
-	const nodes = separateNodes(
-		selectNodes(readComment(lines, syntax), syntax)
-	);
+	const source = readComment(lines, syntax);
+	const original = selectNodes(source, syntax);
+	const initial = separateDirectives(original);
+	let { nodes } = initial;
+
+	// A blank line can end a list, start a paragraph in a list item, or turn
+	// indented directives into code blocks. Check directive boundaries with the
+	// new spacing before wrapping prose.
+	if (initial.addedSeparator) {
+		const separated = nodes.flatMap((node) =>
+			node.type === 'empty' ? syntax.marker : node.lines
+		);
+		const spaced = readComment(separated, syntax);
+		// If a separator would break a list, leave its directives in place.
+		// Still normalize blank lines and separate unrelated directives.
+		const selected = keepsListBlocks(source, spaced)
+			? selectNodes(spaced, syntax)
+			: original.map((node): CommentNode =>
+					node.type === 'directive' && node.inList
+						? { lines: node.lines, type: 'kept' }
+						: node
+				);
+
+		({ nodes } = separateDirectives(selected));
+	}
 
 	return nodes.flatMap<CommentUnit>((node) => {
 		if (node.type === 'empty') {
@@ -206,7 +234,7 @@ export function formatLeadingParagraph(
  * end the first line but isn’t part of the Markdown.
  */
 function wrapProse(
-	{ indent, lead, lines, masked, text }: Prose,
+	{ context, indent, lead, lines, masked, text }: Prose,
 	{
 		continuation,
 		prefix,
@@ -242,7 +270,7 @@ function wrapProse(
 	return !DIVIDER_PATTERN.test(first) &&
 		!TABLE_CELL_PATTERN.test(first) &&
 		!SPACED_THEMATIC_BREAK_PATTERN.test(lead + text) &&
-		isParagraph([first, ...parts.slice(1)], lead, indent) &&
+		isParagraph([first, ...parts.slice(1)], lead, indent, context) &&
 		syntax.isUnsafeReflow?.(
 			fits ? starts : [...starts, parts.join(' ')]
 		) !== true
@@ -392,7 +420,7 @@ function selectNodes(
 		}
 	};
 
-	for (const block of blocks) {
+	for (const [index, block] of blocks.entries()) {
 		let { last } = block;
 
 		selectBetweenBlocks(block.first);
@@ -408,7 +436,9 @@ function selectNodes(
 		}
 
 		if (block.type === 'paragraph') {
-			nodes.push(...selectProse(source, block, syntax));
+			nodes.push(
+				...selectProse(source, block, syntax, blocks[index - 1])
+			);
 		} else {
 			nodes.push({
 				lines: lines.slice(block.first, last + 1),
@@ -430,7 +460,8 @@ function selectNodes(
 function selectProse(
 	source: CommentSource,
 	block: MarkdownBlock,
-	syntax: CommentSyntax
+	syntax: CommentSyntax,
+	previous?: MarkdownBlock
 ): CommentNode[] {
 	const { contents, hasLeadingText, joined, lines, masked, texts } = source;
 	const nodes: CommentNode[] = [];
@@ -560,7 +591,7 @@ function selectProse(
 		}
 
 		if (type) {
-			nodes.push({ lines: original, type });
+			nodes.push({ inList: listWidth > 0, lines: original, type });
 			prose = undefined;
 		} else if (prose) {
 			prose.text += ` ${text}`;
@@ -568,7 +599,31 @@ function selectProse(
 			prose.last = last;
 			prose.lines.push(...original);
 		} else {
+			// A break can complete markup on a retained line or in the
+			// preceding block. Check list text relative to the item.
+			let context: string[] = [];
+
+			if (first > block.first) {
+				const line = source.markdown[first - 1]!;
+				context = [
+					first - 1 === block.first
+						? line.slice(block.start)
+						: line.trimStart(),
+				];
+			} else if (previous?.type === 'definition') {
+				context = source.markdown
+					.slice(previous.first, first)
+					.map((line, index) =>
+						index === 0
+							? line.slice(previous.start)
+							: line.trimStart()
+					);
+			} else if (!listWidth && previous?.type === 'paragraph') {
+				context = source.markdown.slice(previous.first, first);
+			}
+
 			prose = {
+				context,
 				hangs,
 				indent: hangs
 					? block.listPrefix.replaceAll(/\S/g, ' ')
@@ -633,9 +688,18 @@ function getRange(first: number, last: number): number[] {
 function isParagraph(
 	texts: ReadonlyArray<string>,
 	lead: string,
-	indent: string
+	indent: string,
+	context: string[]
 ): boolean {
 	const masked = maskInlineTags(texts);
+
+	if (context.length > 0) {
+		const last = parseMarkdown([...context, ...masked]).at(-1);
+
+		if (last?.type !== 'paragraph' || last.first > context.length) {
+			return false;
+		}
+	}
 
 	// Check the item relative to its parent. Without the parent list, its outer
 	// indentation could make the parser read the item as code.
@@ -657,12 +721,47 @@ function isParagraph(
 	);
 }
 
+// Separating a directive can split a paragraph. It must not turn a nested list
+// or a fenced example into code outside the list.
+function keepsListBlocks(
+	source: CommentSource,
+	spaced: CommentSource
+): boolean {
+	// A continuation paragraph can follow the directive out of the list. Keep
+	// the item markers and the other blocks nested under them.
+	const items = source.blocks.filter(
+		({ first, listPrefix, type }) =>
+			listPrefix &&
+			(type !== 'paragraph' ||
+				source.contents[first]!.startsWith(listPrefix))
+	);
+	let index = 0;
+
+	for (const block of spaced.blocks) {
+		const item = items[index];
+
+		if (
+			item &&
+			item.type === block.type &&
+			item.listPrefix === block.listPrefix &&
+			source.contents[item.first] === spaced.contents[block.first]
+		) {
+			index += 1;
+		}
+	}
+	return index === items.length;
+}
+
 /**
  * Trims and collapses blank lines. Adds blank lines around groups of directives
  * except next to `kept` lines.
  */
-function separateNodes(nodes: ReadonlyArray<CommentNode>): CommentNode[] {
+function separateDirectives(nodes: CommentNode[]): {
+	addedSeparator: boolean;
+	nodes: CommentNode[];
+} {
 	const result: CommentNode[] = [];
+	let addedSeparator = false;
 	let blank = false;
 
 	for (const node of nodes) {
@@ -679,6 +778,7 @@ function separateNodes(nodes: ReadonlyArray<CommentNode>): CommentNode[] {
 
 		if (previous && (blank || separateDirective)) {
 			result.push(EMPTY_NODE);
+			addedSeparator ||= !blank;
 		}
 
 		result.push(node);
@@ -687,7 +787,7 @@ function separateNodes(nodes: ReadonlyArray<CommentNode>): CommentNode[] {
 
 	// Removing every line can leave a stray blank line that a later formatting
 	// pass collapses.
-	return result.length > 0 ? result : [EMPTY_NODE];
+	return { addedSeparator, nodes: result.length > 0 ? result : [EMPTY_NODE] };
 }
 
 /**

@@ -68,20 +68,22 @@ export default async function wrapComments(
 			index += 1;
 		}
 
+		// Reflow trims leading empty comments. If we restore one below, the
+		// directive covers that line and the prose after it can still wrap.
+		const startsWithEmptyComment = EMPTY_COMMENT_PATTERN.test(block[0]!);
+		const keepFirstLine = isBelowDirective && !startsWithEmptyComment;
 		const syntax = createCommentSyntax(isLeading);
 
 		const formattedBlock = formatCommentBlock(block, {
 			indentation,
 			printWidth: options.printWidth,
-			// Keep the block’s first line as written when a directive on the
-			// line above covers it.
-			syntax: isBelowDirective
+			syntax: keepFirstLine
 				? {
 						...syntax,
 						isLineKept: (texts, lineIndex, blockLines) =>
 							lineIndex === 0 ||
 							hasTrailingDirectiveMarker(
-								block,
+								blockLines,
 								lineIndex - 1,
 								continued
 							) ||
@@ -94,7 +96,7 @@ export default async function wrapComments(
 		// Keep a separator after a trailing comment or a next-line directive.
 		if (
 			(isBelowDirective || found.trailing.has(start - 1)) &&
-			EMPTY_COMMENT_PATTERN.test(block[0]!) &&
+			startsWithEmptyComment &&
 			!EMPTY_COMMENT_PATTERN.test(formattedBlock[0]!)
 		) {
 			formattedBlock.unshift('#');

@@ -564,6 +564,36 @@ test.each([
 		title: 'doesn’t start wrapped lines with directives that cover the next line',
 	},
 	{
+		input: '# Notes for this script:\n# - Read the configuration before anything else.\n# shellcheck disable=SC2034\n# The variable looks unused here because the scripts that source this file read it later on.\nFOO=1\n',
+		output: '# Notes for this script:\n# - Read the configuration before anything else.\n#\n# shellcheck disable=SC2034\n#\n# The variable looks unused here because the scripts that source this file read\n# it later on.\nFOO=1\n',
+		printWidth: 80,
+		title: 'wraps prose below a ShellCheck directive that ends a list',
+	},
+	{
+		input: '# - Read the configuration.\n#   shellcheck disable=SC2034\n#   The scripts that source this file read the variable later on.\nFOO=1\n',
+		output: '# - Read the configuration.\n#\n#   shellcheck disable=SC2034\n#\n#   The scripts that source this file\n#   read the variable later on.\nFOO=1\n',
+		printWidth: 40,
+		title: 'wraps prose below a ShellCheck directive inside a list item',
+	},
+	{
+		input: '# - Read the configuration.\n# shellcheck disable=SC2034\n#\n#   Keep   this   example as it was written in the guide.\nFOO=1\n',
+		output: '# - Read the configuration.\n#\n# shellcheck disable=SC2034\n#\n#   Keep   this   example as it was written in the guide.\nFOO=1\n',
+		printWidth: 40,
+		title: 'preserves an indented example when a ShellCheck directive ends the list',
+	},
+	{
+		input: 'foo # cspell:disable-next-line\n#\n# The scripts that source this file read the variable later on.\n# shellcheck disable=SC2034\nbar=1\n',
+		output: 'foo # cspell:disable-next-line\n#\n# The scripts that source this file read\n# the variable later on.\n#\n# shellcheck disable=SC2034\nbar=1\n',
+		printWidth: 40,
+		title: 'wraps prose below the empty comment covered by a CSpell directive',
+	},
+	{
+		input: 'foo # cspell:disable-next-line\n# Set up the job.\n# Load the modules first.\n# shellcheck disable=SC2034\n# The variable is\n# read by the job.\n#PBS -N foo \\\n# -l bar\nbar=1\n',
+		output: 'foo # cspell:disable-next-line\n# Set up the job.\n# Load the modules first.\n#\n# shellcheck disable=SC2034\n#\n# The variable is read by the job.\n#PBS -N foo \\\n# -l bar\nbar=1\n',
+		printWidth: 60,
+		title: 'keeps a PBS continuation with its directive while joining the prose above it',
+	},
+	{
 		input: '# Comment before the istanbul ignore next hint\necho foo\n',
 		output: '# Comment before the istanbul\n# ignore next hint\necho foo\n',
 		printWidth: 23,
@@ -1461,6 +1491,63 @@ test.each([
 		output: '# Remaining steps: 2. install 3. test\n#\n# Remaining steps:\n#\n# 2. install\n# 3. test\n#\n# Exit codes: 0. success\n# 1. failure\nfoo\n',
 		printWidth: 52,
 		subject: 'follows the parser when numbered lines continue a paragraph',
+	},
+	{
+		input: '#  [guide]:\n# https://example.test/guide/installation for Linux.\n#\n# See [guide].\n#\n# [guide]: https://example.test/start\n#\n# The settings below apply to every supported environment.\necho ok\n',
+		output: '#  [guide]:\n# https://example.test/guide/installation for Linux.\n#\n# See [guide].\n#\n# [guide]: https://example.test/start\n#\n# The settings below apply to every\n# supported environment.\necho ok\n',
+		printWidth: 40,
+		subject:
+			'preserves the destination of a reference link across a retained line',
+	},
+	{
+		input: '# - Read the [guide].\n#\n#    [guide]:\n#   https://example.test/guide/installation for Linux.\n#\n# [guide]: https://example.test/start\necho ok\n',
+		output: '# - Read the [guide].\n#\n#    [guide]:\n#   https://example.test/guide/installation for Linux.\n#\n# [guide]: https://example.test/start\necho ok\n',
+		printWidth: 40,
+		subject: 'preserves the destination of a reference link inside a list',
+	},
+	{
+		input: '# [guide]: https://example.test/start\n# "The complete installation guide" explains every setting.\necho ok\n',
+		output: '# [guide]: https://example.test/start\n# "The complete installation guide" explains every setting.\necho ok\n',
+		printWidth: 40,
+		subject: 'keeps quoted prose out of a link definition',
+	},
+	{
+		input: '# 10. See [guide].\n#\n#     [guide]: https://example.test/start\n#     "The complete installation guide" explains every setting.\necho ok\n',
+		output: '# 10. See [guide].\n#\n#     [guide]: https://example.test/start\n#     "The complete installation guide" explains every setting.\necho ok\n',
+		printWidth: 40,
+		subject: 'keeps quoted prose out of an indented link definition',
+	},
+	{
+		input: '#\n# region Setup\n# Configure the project first.\n#\n#\n# 1. Install the package.\n# region Example\n#     - Check the license.\n#\n#\n# Done.\n#\necho ok\n',
+		output: '# region Setup\n#\n# Configure the project first.\n#\n# 1. Install the package.\n# region Example\n#     - Check the license.\n#\n# Done.\necho ok\n',
+		printWidth: 40,
+		subject:
+			'separates other directives when a list needs its original spacing',
+	},
+	{
+		input: '# {% if enabled\n#\n# and ready %} `long identifier for the service`\n# {% endif %}\n#\n# The settings below apply to every supported environment.\necho ok\n',
+		output: '# {% if enabled\n#\n# and ready %} `long identifier for the service`\n# {% endif %}\n#\n# The settings below apply to every\n# supported environment.\necho ok\n',
+		printWidth: 40,
+		subject: 'wraps prose without creating a block across a blank line',
+	},
+	{
+		input: '# 1. Install the package.\n# region Example\n#     - Check that the installer can access your local configuration file.\n#     - Check that the license file is up to date.\n#\n# The settings below apply to every supported environment.\necho ok\n',
+		output: '# 1. Install the package.\n# region Example\n#     - Check that the installer can\n#       access your local configuration\n#       file.\n#     - Check that the license file is\n#       up to date.\n#\n# The settings below apply to every\n# supported environment.\necho ok\n',
+		printWidth: 40,
+		subject:
+			'wraps a nested list after a directive without ending the outer list',
+	},
+	{
+		input: '# 1. Install the package.\n# region Example\n#     ```sh\n#     echo ok\n#     ```\n#\n# The settings below apply to every supported environment.\necho ok\n',
+		output: '# 1. Install the package.\n# region Example\n#     ```sh\n#     echo ok\n#     ```\n#\n# The settings below apply to every\n# supported environment.\necho ok\n',
+		printWidth: 40,
+		subject: 'keeps a fenced example inside a list after a directive',
+	},
+	{
+		input: '# - Install the package.\n# region Example\n#   ```sh\n#   echo ok\n#\n# The settings below apply to every supported environment.\necho ok\n',
+		output: '# - Install the package.\n# region Example\n#   ```sh\n#   echo ok\n#\n# The settings below apply to every\n# supported environment.\necho ok\n',
+		printWidth: 40,
+		subject: 'wraps prose after a fence that ends with its list item',
 	},
 ])('$subject', async ({ input, output, printWidth }) => {
 	const options = { parser: 'sh', plugins: [pluginShell], printWidth };

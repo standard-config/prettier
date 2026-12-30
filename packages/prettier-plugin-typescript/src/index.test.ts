@@ -3292,6 +3292,20 @@ bar(missing);
 					title: 'wraps prose without creating a `v8` coverage hint',
 				},
 				{
+					input: '// 1. Read the configuration.\n// #region Setup\n// The scripts that import this file\n// read the configuration before the first request.\nfoo();\n// #endregion\n',
+					output: '// 1. Read the configuration.\n//\n// #region Setup\n//\n// The scripts that import this file\n// read the configuration before the\n// first request.\nfoo();\n// #endregion\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'wraps prose below a region marker that ends a numbered list',
+				},
+				{
+					input: '// - Check the settings.\n//       #region Setup\n// #region Defaults\n// Read the configuration before running any commands.\nfoo();\n// #endregion\n// #endregion\n',
+					output: '// - Check the settings.\n//\n//       #region Setup\n//\n// #region Defaults\n//\n// Read the configuration before running\n// any commands.\nfoo();\n// #endregion\n// #endregion\n',
+					parsers: OXC_PARSER_NAMES,
+					printWidth: 40,
+					title: 'separates a region marker from an indented code example in a list',
+				},
+				{
 					input: '/// <reference types="vite/client" />\n// foo bar baz qux quux corge\n',
 					output: '/// <reference types="vite/client" />\n//\n// foo bar baz qux\n// quux corge\n',
 					printWidth: 20,
@@ -9245,6 +9259,68 @@ qux();
 				output: '/**\n * @defaultValue [\n *   "dist", // build output\n *   "node_modules",\n * ]\n */\nconst ignore = [];\n',
 				printWidth: 40,
 				subject: 'preserves line breaks in documented default values',
+			},
+			{
+				input: '//  [guide]:\n// https://example.test/guide/installation for Linux.\n//\n// See [guide].\n//\n// [guide]: https://example.test/start\n//\n// The settings below apply to every supported environment.\nconst ok = true;\n',
+				output: '//  [guide]:\n// https://example.test/guide/installation for Linux.\n//\n// See [guide].\n//\n// [guide]: https://example.test/start\n//\n// The settings below apply to every\n// supported environment.\nconst ok = true;\n',
+				printWidth: 40,
+				subject:
+					'preserves the destination of a reference link across a retained line',
+			},
+			{
+				input: '// 1. Read the [guide].\n//\n//     [guide]:\n//    https://example.test/guide/installation for Linux.\n//\n// [guide]: https://example.test/start\nconst foo = true;\n',
+				output: '// 1. Read the [guide].\n//\n//     [guide]:\n//    https://example.test/guide/installation for Linux.\n//\n// [guide]: https://example.test/start\nconst foo = true;\n',
+				printWidth: 40,
+				subject:
+					'preserves the destination of a reference link inside a list',
+			},
+			{
+				input: '// [guide]: https://example.test/start\n// "The complete installation guide" explains every setting.\nconst foo = true;\n',
+				output: '// [guide]: https://example.test/start\n// "The complete installation guide" explains every setting.\nconst foo = true;\n',
+				printWidth: 40,
+				subject: 'keeps quoted prose out of a link definition',
+			},
+			{
+				input: '// 10. See [guide].\n//\n//     [guide]: https://example.test/start\n//     "The complete installation guide" explains every setting.\nconst foo = true;\n',
+				output: '// 10. See [guide].\n//\n//     [guide]: https://example.test/start\n//     "The complete installation guide" explains every setting.\nconst foo = true;\n',
+				printWidth: 40,
+				subject:
+					'keeps quoted prose out of an indented link definition',
+			},
+			{
+				input: '// #region Setup\n// Configure the project first.\n//\n//\n// 1. Install the package.\n// #region Example\n//     - Check the license.\n//\n//\n// Done.\nconst foo = true;\n',
+				output: '// #region Setup\n//\n// Configure the project first.\n//\n// 1. Install the package.\n// #region Example\n//     - Check the license.\n//\n// Done.\nconst foo = true;\n',
+				printWidth: 40,
+				subject:
+					'separates other directives when a list needs its original spacing',
+			},
+			{
+				input: '// {% if enabled\n//\n// and ready %} `long identifier for the service`\n// {% endif %}\n//\n// The settings below apply to every supported environment.\nconst ok = true;\n',
+				output: '// {% if enabled\n//\n// and ready %} `long identifier for the service`\n// {% endif %}\n//\n// The settings below apply to every\n// supported environment.\nconst ok = true;\n',
+				printWidth: 40,
+				subject:
+					'wraps prose without creating a block across a blank line',
+			},
+			{
+				input: '// 1. Install the package.\n// #region Example\n//     - Check that the installer can access your local configuration file.\n//     - Check that the license file is up to date.\n//\n// The settings below apply to every supported environment.\nconst ok = true;\n',
+				output: '// 1. Install the package.\n// #region Example\n//     - Check that the installer can\n//       access your local configuration\n//       file.\n//     - Check that the license file is\n//       up to date.\n//\n// The settings below apply to every\n// supported environment.\nconst ok = true;\n',
+				printWidth: 40,
+				subject:
+					'wraps a nested list after a directive without ending the outer list',
+			},
+			{
+				input: '// 1. Install the package.\n// #region Example\n//     ```sh\n//     echo ok\n//     ```\n//\n// The settings below apply to every supported environment.\nconst ok = true;\n',
+				output: '// 1. Install the package.\n// #region Example\n//     ```sh\n//     echo ok\n//     ```\n//\n// The settings below apply to every\n// supported environment.\nconst ok = true;\n',
+				printWidth: 40,
+				subject:
+					'keeps a fenced example inside a list after a directive',
+			},
+			{
+				input: '// - Install the package.\n// #region Example\n//   ```sh\n//   echo ok\n//\n// The settings below apply to every supported environment.\nconst ok = true;\n',
+				output: '// - Install the package.\n// #region Example\n//   ```sh\n//   echo ok\n//\n// The settings below apply to every\n// supported environment.\nconst ok = true;\n',
+				printWidth: 40,
+				subject:
+					'wraps prose after a fence that ends with its list item',
 			},
 		])('$subject', async (example) => {
 			const { input, output, printWidth, unwrapped = input } = example;
