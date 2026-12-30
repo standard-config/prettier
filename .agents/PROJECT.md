@@ -277,7 +277,11 @@ The [TypeScript comment printer](../packages/prettier-plugin-typescript/src/prin
 
 Markdown allows a quoted paragraph to continue on a line without a `>` marker. A JSDoc or TSDoc block tag can start there if the line begins in paragraph text, even within emphasis. The [documentation tag rules](../AGENTS.md#plugins) protect tags whose line breaks can affect [hover text and navigation](#comment-reflow).
 
-Only a description that starts on the tag line can wrap. Its first paragraph uses a hanging indent of `tabWidth` spaces, capped at four. A list item that starts on the tag line wraps as part of the description. Later paragraphs, examples, and lists that start below the tag keep their layout.
+TypeScript can read a JSDoc tag after prose or another tag on the same line. Wrapping its type can change a signature, even when the type starts on the next line. The plugin keeps the rest of the section as written from the line with the embedded tag. This can leave later paragraphs over `printWidth` when TypeScript reads a mention such as `@Input` as a tag.
+
+A parameter type can come before or after its name. The plugin keeps complex `@template` declarations, documented default values, and tags that allow types without braces as written.
+
+Only a description that starts on the tag line can wrap. Its first paragraph uses a hanging indent of `tabWidth` spaces, capped at four. A list item that starts on the tag line wraps as part of the description. Later paragraphs, examples, and lists that start below the tag keep their layout. The plugin preserves padding before a description when removing it could change the indentation of a later block in TypeScript’s hover text.
 
 ### Directive Conversion
 

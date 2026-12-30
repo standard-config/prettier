@@ -8953,7 +8953,301 @@ qux();
 				printWidth: 40,
 				subject: 'keeps JSX pragmas in inline tag labels inactive',
 			},
-		])('$subject', async ({ input, output, printWidth }) => {
+			{
+				input: '/**\n * Show the current order status. @param {"waiting for confirmation" | "ready"} status\n */\nfunction render(status) {}\n',
+				output: '/**\n * Show the current order status. @param {"waiting for confirmation" | "ready"} status\n */\nfunction render(status) {}\n',
+				printWidth: 40,
+				subject: 'keeps parameter types after prose intact',
+			},
+			{
+				input: '/**\n * Display status. @type\n * {"waiting for confirmation" | "ready"}\n */\nlet render = "waiting for confirmation";\n',
+				output: '/**\n * Display status. @type\n * {"waiting for confirmation" | "ready"}\n */\nlet render = "waiting for confirmation";\n',
+				printWidth: 40,
+				subject: 'keeps a type on the line below a tag after prose',
+			},
+			{
+				input: '/**\n * @param status{"waiting for confirmation" | "ready"}\n */\nfunction render(status) {}\nrender("waiting for confirmation");\n',
+				output: '/**\n * @param status{"waiting for confirmation" | "ready"}\n */\nfunction render(status) {}\nrender("waiting for confirmation");\n',
+				printWidth: 40,
+				subject: 'keeps a type touching a parameter name intact',
+			},
+			{
+				input: '/**\n * @param[status] {"waiting for confirmation" | "ready"} Current status.\n */\nfunction render(status) {}\nrender("waiting for confirmation");\n',
+				output: '/**\n * @param [status] {"waiting for confirmation" | "ready"} Current\n *   status.\n */\nfunction render(status) {}\nrender("waiting for confirmation");\n',
+				printWidth: 40,
+				subject:
+					'preserves the type after an optional parameter adjacent to `@param`',
+			},
+			{
+				input: '/**\n * @param[status] {"a  b" | "c"} Current status.\n */\nfunction render(status) {}\nrender("a  b");\n',
+				output: '/**\n * @param [status] {"a  b" | "c"} Current status.\n */\nfunction render(status) {}\nrender("a  b");\n',
+				printWidth: 80,
+				subject:
+					'preserves double spaces in an optional parameter type',
+			},
+			{
+				input: '/**\n * Show the current status. @param[status] {"waiting for confirmation" | "ready"} Current status.\n */\nfunction render(status) {}\nrender("waiting for confirmation");\n',
+				output: '/**\n * Show the current status. @param[status] {"waiting for confirmation" | "ready"} Current status.\n */\nfunction render(status) {}\nrender("waiting for confirmation");\n',
+				printWidth: 40,
+				subject:
+					'keeps `@param` and the optional parameter together after prose',
+			},
+			{
+				input: '/**\n * @param action -\n *\t\topen(file);\n *\t\tread(file);\n */\nfunction render(action) {}\n',
+				output: '/**\n * @param action -\n *\t\topen(file);\n *\t\tread(file);\n */\nfunction render(action) {}\n',
+				printWidth: 40,
+				subject:
+					'preserves tab-indented code below a parameter with a trailing dash',
+			},
+			{
+				input: '/**\n * @template T - The type of each item, in the order in which the items were first added to the queue.\n * @param {T} item\n */\nfunction render(item) {}\n',
+				output: '/**\n * @template T - The type of each item,\n *   in the order in which the items\n *   were first added to the queue.\n *\n * @param {T} item\n */\nfunction render(item) {}\n',
+				printWidth: 40,
+				subject:
+					'wraps a type parameter description that mentions a modifier',
+			},
+			{
+				input: '/**\n * Works with the @Input decorator.\n *\n * This paragraph belongs to the tag until a new section begins.\n * @returns The last value assigned to this property before the change.\n */\nfunction render() {}\n',
+				output: '/**\n * Works with the @Input decorator.\n *\n * This paragraph belongs to the tag until a new section begins.\n *\n * @returns The last value assigned to\n *   this property before the change.\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject:
+					'resumes wrapping at the next tag after a tag in prose',
+			},
+			{
+				input: '/**\n * @deprecated Use the new renderer. @returns {"waiting for confirmation" | "ready"}\n */\nfunction render() {}\n',
+				output: '/**\n * @deprecated Use the new renderer. @returns {"waiting for confirmation" | "ready"}\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject: 'keeps return types after another tag intact',
+			},
+			{
+				input: '/**\n * @param [status] {"a  b" | "ready"} Select the text to render in the dialog.\n */\nfunction render(status) {}\n',
+				output: '/**\n * @param [status] {"a  b" | "ready"} Select\n *   the text to render in the dialog.\n */\nfunction render(status) {}\n',
+				printWidth: 40,
+				subject:
+					'preserves spaces in types after optional parameter names',
+			},
+			{
+				input: '/**\n * @param {Object} [options={ label: "a  b",\n *   retries: 3 }] Options for the request sent to the server.\n */\nfunction render(options) {}\n',
+				output: '/**\n * @param {Object} [options={ label: "a  b",\n *   retries: 3 }] Options for the request sent to the server.\n */\nfunction render(options) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps a parameter default that continues on the next line',
+			},
+			{
+				input: '/**\n * @param[status{"a  b" | "c"} Current status.\n */\nfunction render(status) {}\nrender("a  b");\n',
+				output: '/**\n * @param[status{"a  b" | "c"} Current status.\n */\nfunction render(status) {}\nrender("a  b");\n',
+				printWidth: 80,
+				subject: 'keeps an unclosed optional parameter as written',
+			},
+			{
+				input: '/**\n * @param {Object} [options={ label: "a  b", retries: 3 }] Options for the request sent to the server.\n */\nfunction render(options) {}\n',
+				output: '/**\n * @param {Object} [options={ label: "a  b", retries: 3 }] Options\n *   for the request sent to the server.\n */\nfunction render(options) {}\n',
+				printWidth: 40,
+				subject:
+					'wraps a description after a complete parameter default',
+			},
+			{
+				input: '/**\n * @template [T=string] The response type.\n * > Use the server default.\n * @template [U=number] The error code.\n */\nfunction render() {}\n',
+				output: '/**\n * @template [T=string] The response type.\n * > Use the server default.\n *\n * @template [U=number] The error code.\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject:
+					'separates the next `@template` tag from a block quote after a default',
+			},
+			{
+				input: '/**\n * @param status {"waiting for confirmation" | "ready"}\n */\nfunction render(status) {}\n',
+				output: '/**\n * @param status {"waiting for confirmation" | "ready"}\n */\nfunction render(status) {}\n',
+				printWidth: 40,
+				subject: 'keeps long types after parameter names intact',
+			},
+			{
+				input: '/**\n * @param status {"waiting for confirmation" | "ready"\n *   } Current status.\n */\nfunction render(status) {}\n',
+				output: '/**\n * @param status {"waiting for confirmation" | "ready"\n *   } Current status.\n */\nfunction render(status) {}\n',
+				printWidth: 40,
+				subject: 'preserves a multi-line type after a parameter name',
+			},
+			{
+				input: '/**\n * @template {object} const InputSchema, OutputSchema\n * @param {InputSchema} input\n */\nfunction render(input) {}\n',
+				output: '/**\n * @template {object} const InputSchema, OutputSchema\n *\n * @param {InputSchema} input\n */\nfunction render(input) {}\n',
+				printWidth: 40,
+				subject: 'keeps type parameters with their modifiers',
+			},
+			{
+				input: '/**\n * @template in out VeryLongInvariantTypeParameterName\n */\nclass Container {}\n',
+				output: '/**\n * @template in out VeryLongInvariantTypeParameterName\n */\nclass Container {}\n',
+				printWidth: 40,
+				subject: 'keeps variance modifiers with their type parameter',
+			},
+			{
+				input: '/**\n * @template [First = string], [Second = number]\n */\nclass Container {}\n',
+				output: '/**\n * @template [First = string], [Second = number]\n */\nclass Container {}\n',
+				printWidth: 40,
+				subject: 'keeps multiple type parameter defaults together',
+			},
+			{
+				input: '/**\n * @param output - Buffer for the diff. Filled with:\n *                 - Grayscale for unchanged pixels\n *                 - Red for different pixels\n */\nfunction diff(output) {}\n',
+				output: '/**\n * @param output - Buffer for the diff.\n *   Filled with:\n *                 - Grayscale for unchanged pixels\n *                 - Red for different pixels\n */\nfunction diff(output) {}\n',
+				printWidth: 40,
+				subject: 'keeps lists aligned below a parameter description',
+			},
+			{
+				input: '/**\n * @param input - Read these settings.\n *\t```ts\n *\tparse(input);\n *\t```\n */\nfunction parse(input) {}\n',
+				output: '/**\n * @param input - Read these settings.\n *\t```ts\n *\tparse(input);\n *\t```\n */\nfunction parse(input) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps a tab before a fenced example in a parameter description',
+			},
+			{
+				input: '/**\n * @param output - Buffer for the diff.\n *                 Each pixel shows the difference between images.\n */\nfunction diff(output) {}\n',
+				output: '/**\n * @param output - Buffer for the diff.\n *   Each pixel shows the difference\n *   between images.\n */\nfunction diff(output) {}\n',
+				printWidth: 40,
+				subject: 'wraps aligned prose in a parameter description',
+			},
+			{
+				input: '/**\n * Read [this @returns\n * {"waiting for confirmation" | "ready"}](https://example.test).\n */\nfunction render(output) {}\n',
+				output: '/**\n * Read [this @returns\n * {"waiting for confirmation" | "ready"}](https://example.test).\n */\nfunction render(output) {}\n',
+				printWidth: 40,
+				subject: 'keeps the type below `@returns` in a link label',
+			},
+			{
+				input: '/**\n * Read [this\n * @returns {"ready" |\n * "waiting for confirmation"}](https://example.test).\n */\nfunction render() {}\n',
+				output: '/**\n * Read [this\n * @returns {"ready" |\n * "waiting for confirmation"}](https://example.test).\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject: 'preserves a multi-line return type in a link label',
+			},
+			{
+				input: '/**\n * @returns The exit code of the command that ran: \n *   - Usage error\n *   - Network error\n */\nfunction render() {}\n',
+				output: '/**\n * @returns The exit code of the command\n *   that ran:\n *   - Usage error\n *   - Network error\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject:
+					'wraps a tag description that ends with one space above a list',
+				unwrapped:
+					'/**\n * @returns The exit code of the command that ran:\n *   - Usage error\n *   - Network error\n */\nfunction render() {}\n',
+			},
+			{
+				input: '/**\n * @returns The exit code of the command that ran:  \n *   Usage errors are different from network errors.\n */\nfunction render() {}\n',
+				output: '/**\n * @returns The exit code of the command that ran:  \n *   Usage errors are different from network errors.\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject: 'preserves a hard break within a return description',
+			},
+			{
+				input: '/**\n * @param {Buffer}   output   The buffer that the result is written to when the caller provides one for the whole of the run.\n *\n * A later paragraph.\n */\nfunction render(output) {}\n',
+				output: '/**\n * @param {Buffer} output The buffer\n *   that the result is written to when\n *   the caller provides one for the\n *   whole of the run.\n *\n * A later paragraph.\n */\nfunction render(output) {}\n',
+				printWidth: 40,
+				subject:
+					'wraps a padded description above an unindented paragraph',
+			},
+			{
+				input: '/**\n * @deprecated Read [this @returns\n * {"waiting for confirmation" | "ready"}](https://example.test).\n */\nfunction render(output) {}\n',
+				output: '/**\n * @deprecated Read [this @returns\n * {"waiting for confirmation" | "ready"}](https://example.test).\n */\nfunction render(output) {}\n',
+				printWidth: 48,
+				subject:
+					'keeps a multi-line return type in a link inside another tag',
+			},
+			{
+				input: '/**\n * @param {string} path/{id} The path of the resource in the specified collection.\n */\nfunction render(output) {}\n',
+				output: '/**\n * @param {string} path/{id} The path of the resource in the specified collection.\n */\nfunction render(output) {}\n',
+				printWidth: 40,
+				subject: 'keeps braces inside a path after a parameter type',
+			},
+			{
+				input: '/**\n * @param status{@link Foo | the label} Current status of the program.\n */\nfunction render(output) {}\n',
+				output: '/**\n * @param status{@link Foo | the label} Current status of the program.\n */\nfunction render(output) {}\n',
+				printWidth: 40,
+				subject: 'keeps an inline tag next to a parameter name',
+			},
+			{
+				input: '/**\n * @param output -\n *     The buffer that receives one color for each pixel that differs between the two images.\n */\nfunction render(output) {}\n',
+				output: '/**\n * @param output - The buffer that receives one color for each pixel that\n *   differs between the two images.\n */\nfunction render(output) {}\n',
+				printWidth: 80,
+				subject:
+					'wraps a description with a hanging indent below a dash',
+			},
+			{
+				input: '/**\n * @returns     The exit code:\n *              1. Usage error\n *              2. Network error\n */\nfunction render(output) {}\n',
+				output: '/**\n * @returns     The exit code:\n *              1. Usage error\n *              2. Network error\n */\nfunction render(output) {}\n',
+				printWidth: 80,
+				subject:
+					'keeps a numbered list aligned with a padded return description',
+			},
+			{
+				input: '/**\n * @type number | "a  b"\n */\nlet value = "a  b";\n',
+				output: '/**\n * @type number | "a  b"\n */\nlet value = "a  b";\n',
+				printWidth: 40,
+				subject: 'preserves repeated spaces inside an unbraced type',
+			},
+			{
+				input: '/**\n * @param action -\n *                      open(file);\n *                      read(file);\n */\nfunction render(action) {}\n',
+				output: '/**\n * @param action -\n *                      open(file);\n *                      read(file);\n */\nfunction render(action) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps indented code below a parameter with a trailing dash',
+			},
+			{
+				input: '/**\n * @param {Buffer}        output   Buffer for the diff. Filled with:\n *                                 - Grayscale for unchanged pixels\n *                                 - Red for different pixels\n */\nfunction diff(output) {}\n',
+				output: '/**\n * @param {Buffer}        output   Buffer for the diff. Filled with:\n *                                 - Grayscale for unchanged pixels\n *                                 - Red for different pixels\n */\nfunction diff(output) {}\n',
+				printWidth: 80,
+				subject:
+					'preserves the alignment of a padded parameter and its list',
+			},
+			{
+				input: '/**\n * @param output -     Write the result here.\n *                     ```js\n *                     open(output);\n *                     read(output);\n *                     ```\n */\nfunction diff(output) {}\n',
+				output: '/**\n * @param output -     Write the result here.\n *                     ```js\n *                     open(output);\n *                     read(output);\n *                     ```\n */\nfunction diff(output) {}\n',
+				printWidth: 40,
+				subject: 'keeps the padding above an aligned fence',
+			},
+			{
+				input: '/**\n * @param output - {@link Buffer | the buffer} filled with:\n *                    - Grayscale for unchanged pixels\n *                    - Red for different pixels\n */\nfunction render() {}\n',
+				output: '/**\n * @param output -\n *   {@link Buffer | the buffer} filled\n *   with:\n *                    - Grayscale for unchanged pixels\n *                    - Red for different pixels\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject:
+					'keeps a list when an inline link moves below a parameter name',
+			},
+			{
+				input: '/**\n * Read [this @returns {"waiting for confirmation" | "ready"}](https://example.test).\n */\nfunction render() {}\n',
+				output: '/**\n * Read [this @returns {"waiting for confirmation" | "ready"}](https://example.test).\n */\nfunction render() {}\n',
+				printWidth: 48,
+				subject: 'preserves a return type in a link label',
+			},
+			{
+				input: '/**\n * @deprecated Read [this @returns {"waiting for confirmation" | "ready"}](https://example.test).\n */\nfunction render() {}\n',
+				output: '/**\n * @deprecated Read [this @returns {"waiting for confirmation" | "ready"}](https://example.test).\n */\nfunction render() {}\n',
+				printWidth: 48,
+				subject: 'preserves a return type in a link within another tag',
+			},
+			{
+				input: '/**\n * Display status. $$ @returns {"waiting for confirmation" | "ready"} $$\n */\nfunction render() {}\n',
+				output: '/**\n * Display status. $$ @returns {"waiting for confirmation" | "ready"} $$\n */\nfunction render() {}\n',
+				printWidth: 48,
+				subject: 'preserves a return type inside inline math',
+			},
+			{
+				input: '/**\n * @template T,\n * U The type parameters of this very long one.\n */\nfunction render() {}\n',
+				output: '/**\n * @template T,\n * U The type parameters of this very long one.\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject:
+					'keeps a trailing comma from adding another type parameter',
+			},
+			{
+				input: '/**\n * @extends Bar<"waiting for confirmation", "ready">\n */\nclass Foo extends Bar {}\n',
+				output: '/**\n * @extends Bar<"waiting for confirmation", "ready">\n */\nclass Foo extends Bar {}\n',
+				printWidth: 40,
+				subject:
+					'keeps unbraced type arguments together in an `@extends` tag',
+			},
+			{
+				input: '/**\n * @default \'    \'\n */\nconst indent = "    ";\n',
+				output: '/**\n * @default \'    \'\n */\nconst indent = "    ";\n',
+				printWidth: 40,
+				subject: 'preserves spaces inside documented default values',
+			},
+			{
+				input: '/**\n * @defaultValue [\n *   "dist", // build output\n *   "node_modules",\n * ]\n */\nconst ignore = [];\n',
+				output: '/**\n * @defaultValue [\n *   "dist", // build output\n *   "node_modules",\n * ]\n */\nconst ignore = [];\n',
+				printWidth: 40,
+				subject: 'preserves line breaks in documented default values',
+			},
+		])('$subject', async (example) => {
+			const { input, output, printWidth, unwrapped = input } = example;
 			const options = { parser, plugins: [pluginTypeScript], printWidth };
 			const reference = {
 				...options,
@@ -8962,7 +9256,7 @@ qux();
 
 			await expect(
 				format(input, { ...options, tsCommentWrap: 'none' })
-			).resolves.toBe(input);
+			).resolves.toBe(unwrapped);
 			await expect(format(input, options)).resolves.toBe(output);
 			await expect(format(output, options)).resolves.toBe(output);
 			await expect(format(input, reference)).resolves.toBe(output);
