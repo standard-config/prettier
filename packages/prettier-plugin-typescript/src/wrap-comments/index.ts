@@ -70,7 +70,8 @@ export default async function wrapComments(
 			continue;
 		}
 
-		const literal = findLiteralBlockLines(lines, syntax);
+		let first = 0;
+		let literal: Set<number> | undefined;
 
 		for (const [index, { end, start }] of group.entries()) {
 			const line = lines[index]!;
@@ -78,13 +79,25 @@ export default async function wrapComments(
 			const directive = trimDirectiveWhitespace(body);
 
 			if (
-				!found.protectedStarts.has(start) &&
-				!literal.has(index) &&
-				canConvertLine(line) &&
-				BLOCK_DIRECTIVE_PATTERN.test(directive)
+				!BLOCK_DIRECTIVE_PATTERN.test(directive) ||
+				found.protectedStarts.has(start) ||
+				!canConvertLine(line)
 			) {
-				edits.push({ start, end, text: `/* ${body} */` });
+				continue;
 			}
+
+			literal ??= findLiteralBlockLines(lines.slice(first), syntax);
+
+			if (literal.has(index - first)) {
+				continue;
+			}
+
+			edits.push({ end, start, text: `/* ${body} */` });
+
+			// A block comment ends the group. Backticks in the remaining lines
+			// can pair differently once the directive is gone.
+			first = index + 1;
+			literal = undefined;
 		}
 	}
 

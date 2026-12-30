@@ -257,18 +257,29 @@ export function findLiteralBlockLines(
 	lines: ReadonlyArray<string>,
 	syntax: CommentSyntax
 ): Set<number> {
-	const { blocks, contents } = readMarkdown(lines, syntax);
+	const { blocks, joined } = readMarkdown(lines, syntax);
+	const literal = getLiteralLines(blocks);
 
-	// HTML and fenced examples protect directives from conversion. Fenced code
-	// starts at its fence. Indented code starts at whitespace.
-	return getLiteralLines(
-		blocks.filter(
-			({ first, start, type }) =>
-				type === 'html' ||
-				(type === 'code' &&
-					!/^[ \t]/.test(contents[first]!.slice(start)))
-		)
-	);
+	// A directive at the start of a line can be part of an inline tag or
+	// Markdown span that began on an earlier line.
+	for (const index of joined) {
+		literal.add(index);
+	}
+
+	for (const { spans } of blocks) {
+		for (const { end, start, type } of spans) {
+			// Inline math can span ordinary identifiers such as `$$props`.
+			if (type === 'inlineMath') {
+				continue;
+			}
+
+			for (let index = start.line + 1; index <= end.line; index += 1) {
+				literal.add(index);
+			}
+		}
+	}
+
+	return literal;
 }
 
 /**

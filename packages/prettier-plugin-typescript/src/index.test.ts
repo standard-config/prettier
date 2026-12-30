@@ -8654,10 +8654,10 @@ qux();
 			},
 			{
 				input: '//\tglobal foo\nfoo();\n\n//     eslint-disable-next-line foo\nbar();\n\n// foo bar\n//\n//\tprettier-ignore\nbaz(  );\n\n// foo | bar\n// ---|---\n// row | cell\n// eslint-disable-next-line foo\nqux();\n\n// ```\n//     global foo\n// ```\nfoo();\n',
-				output: '/* global foo */\nfoo();\n\n/* eslint-disable-next-line foo */\nbar();\n\n// foo bar\n/* prettier-ignore */\nbaz(  );\n\n// foo | bar\n// ---|---\n// row | cell\n/* eslint-disable-next-line foo */\nqux();\n\n// ```\n//     global foo\n// ```\nfoo();\n',
+				output: '//\tglobal foo\nfoo();\n\n//     eslint-disable-next-line foo\nbar();\n\n// foo bar\n//\n//\tprettier-ignore\nbaz(  );\n\n// foo | bar\n// ---|---\n// row | cell\n// eslint-disable-next-line foo\nqux();\n\n// ```\n//     global foo\n// ```\nfoo();\n',
 				printWidth: 32,
 				subject:
-					'converts own-line directives after indentation and tables but leaves fenced examples intact',
+					'preserves directives inside code blocks and table rows',
 			},
 			{
 				input: '/**\n * - `{@link Foo`   opens\n * - `}`   closes\n *\n * See `{@link Foo` and some more words about the end `}` after a label\n *\n * Use `foo` and {@link Foo | this is the full guide} here.\n */\nfoo();\n',
@@ -8880,6 +8880,78 @@ qux();
 				printWidth: 52,
 				subject:
 					'joins numbered lines that continue a paragraph but keeps lists intact',
+			},
+			{
+				input: '// Example `pragma\n// @jsxImportSource preact\n// ` sets the import source.\nexport const foo = <div />;\n',
+				output: '// Example `pragma\n// @jsxImportSource preact\n// ` sets the import source.\nexport const foo = <div />;\n',
+				printWidth: 40,
+				subject:
+					'keeps JSX pragmas inside multi-line code spans inactive',
+			},
+			{
+				input: '// | Pragma | Effect |\n// | --- | --- |\n// @jsxImportSource preact | Changes the JSX runtime |\n//\n// @jsxRuntime classic\nexport const foo = <div />;\n',
+				output: '// | Pragma | Effect |\n// | --- | --- |\n// @jsxImportSource preact | Changes the JSX runtime |\n/* @jsxRuntime classic */\nexport const foo = <div />;\n',
+				printWidth: 40,
+				subject: 'converts only the JSX pragma outside a table',
+			},
+			{
+				input: '// $$\n// @jsxRuntime classic\n// $$\nexport const foo = <div />;\n',
+				output: '// $$\n// @jsxRuntime classic\n// $$\nexport const foo = <div />;\n',
+				printWidth: 40,
+				subject: 'keeps JSX pragmas in math blocks inactive',
+			},
+			{
+				input: '// global $$props\n// global $$restProps\n// global $$slots\nconst foo = true;\n',
+				output: '/* global $$props */\n/* global $$restProps */\n/* global $$slots */\nconst foo = true;\n',
+				printWidth: 40,
+				subject: 'converts consecutive Svelte globals together',
+			},
+			{
+				input: '// Read $$props before the call.\n// eslint-disable no-console\n// Then read $$slots.\nconsole.log(1);\n',
+				output: '// Read $$props before the call.\n/* eslint-disable no-console */\n// Then read $$slots.\nconsole.log(1);\n',
+				printWidth: 40,
+				subject:
+					'converts an ESLint directive between Svelte identifiers',
+			},
+			{
+				input: '// eslint no-restricted-imports: ["error", "`"]\n// eslint no-restricted-globals: ["error", "`"]\nconst foo = true;\n',
+				output: '/* eslint no-restricted-imports: ["error", "`"] */\n/* eslint no-restricted-globals: ["error", "`"] */\nconst foo = true;\n',
+				printWidth: 40,
+				subject:
+					'converts two ESLint settings that each contain a backtick',
+			},
+			{
+				input: '// eslint no-restricted-imports: ["error", "`"]\n// Read `foo` before the call, and `bar\n// @jsxImportSource preact\n// baz` after it.\nexport const foo = <div />;\n',
+				output: '/* eslint no-restricted-imports: ["error", "`"] */\n// Read `foo` before the call, and `bar\n// @jsxImportSource preact\n// baz` after it.\nexport const foo = <div />;\n',
+				printWidth: 40,
+				subject:
+					'keeps a JSX pragma inside a code span after converting a directive',
+			},
+			{
+				input: '// eslint no-restricted-imports: ["error", "`"]\n// See `foo` for the setup.\n// @jsxImportSource preact\n// Run `make` afterwards.\nexport const foo = <div />;\n',
+				output: '/* eslint no-restricted-imports: ["error", "`"] */\n// See `foo` for the setup.\n/* @jsxImportSource preact */\n// Run `make` afterwards.\nexport const foo = <div />;\n',
+				printWidth: 40,
+				subject:
+					'converts a JSX pragma between code spans after converting a directive',
+			},
+			{
+				input: '// Read `example\n// global foo ` and `second example\n// @jsxRuntime classic\n// ` before proceeding.\nexport const foo = <div />;\n',
+				output: '// Read `example\n// global foo ` and `second example\n// @jsxRuntime classic\n// ` before proceeding.\nexport const foo = <div />;\n',
+				printWidth: 40,
+				subject:
+					'keeps a JSX pragma inside the second of two code spans',
+			},
+			{
+				input: '// ```python\n// global cache\n// cache.clear()\n// cache.update(data)\n// ```\n//\n// Read the example before changing the default value.\nconst foo = true;\n',
+				output: '// ```python\n// global cache\n// cache.clear()\n// cache.update(data)\n// ```\n//\n// Read the example before changing the\n// default value.\nconst foo = true;\n',
+				printWidth: 40,
+				subject: 'keeps directive examples with the rest of the fence',
+			},
+			{
+				input: '// Read {@link Foo |\n// @jsxImportSource preact\n// } for details.\nexport const foo = <div />;\n',
+				output: '// Read {@link Foo |\n// @jsxImportSource preact\n// } for details.\nexport const foo = <div />;\n',
+				printWidth: 40,
+				subject: 'keeps JSX pragmas in inline tag labels inactive',
 			},
 		])('$subject', async ({ input, output, printWidth }) => {
 			const options = { parser, plugins: [pluginTypeScript], printWidth };

@@ -114,7 +114,16 @@ function prepareComments(
 				const syntax = createCommentSyntax(
 					locStart(anchor) < leadingEnd
 				);
-				const paragraph = printUnits(getCommentUnits(lines, syntax));
+				// Keep unconverted directives on their own lines. Splitting the
+				// group before parsing can turn part of a fence into prose.
+				const units = getCommentUnits(lines, {
+					...syntax,
+					isLineKept: (texts, index, group) =>
+						isBlockDirectiveInAnyCase(
+							trimDirectiveWhitespace(texts[index]!)
+						) || syntax.isLineKept(texts, index, group),
+				});
+				const paragraph = printUnits(units);
 				documents.set(
 					anchor,
 					unsplittable.has(node)
@@ -141,7 +150,6 @@ function prepareComments(
 						CONTAINERS.has(node.type) ||
 						(INLINE_CONTAINERS.has(node.type) &&
 							(isLine || raw.includes('\n'))));
-			const body = trimDirectiveWhitespace(raw.replace(/^\/+[ \t]*/, ''));
 			const fallThrough = fallThroughOffsets.has(
 				skipWhitespaceForward(text, end)
 			);
@@ -149,8 +157,7 @@ function prepareComments(
 			if (
 				!eligible ||
 				!isLine ||
-				(fallThrough && hasFallThroughMarker(raw)) ||
-				isBlockDirectiveInAnyCase(body)
+				(fallThrough && hasFallThroughMarker(raw))
 			) {
 				flush();
 
