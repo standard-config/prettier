@@ -1,5 +1,3 @@
-import type { ParserOptions } from 'prettier';
-
 /* oxlint-disable-next-line typescript/consistent-type-definitions */
 export interface PluginOptions {
 	/**
@@ -29,8 +27,3 @@ declare module 'prettier' {
 	/* oxlint-disable-next-line typescript/consistent-type-definitions, typescript/no-empty-object-type */
 	interface Options extends PluginOptions {}
 }
-
-export type ShellOptions = ParserOptions & {
-	/* oxlint-disable-next-line typescript/consistent-type-imports */
-	variant: import('sh-syntax').LangVariant;
-};

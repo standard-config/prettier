@@ -1,9 +1,8 @@
-import type { ShellOptions } from '../types/index.ts';
+import type { FindComments, FoundComments } from '../find-comments/index.ts';
 import {
 	PBS_DIRECTIVE_PATTERN,
 	PRESERVED_COMMENT_PREFIX_PATTERN,
 } from '../constants/index.ts';
-import findComments from '../find-comments/index.ts';
 
 type PrefixedComment = {
 	keep: boolean;
@@ -23,18 +22,19 @@ const INDENTATION_PATTERN = /^[ \t]*$/;
 export default async function preservePrefixedComments(
 	original: string,
 	printed: string,
-	options: Pick<ShellOptions, 'variant'>
+	findComments: FindComments
 ): Promise<string> {
 	if (original === printed || !/#(?:[#:]|PBS)/i.test(original)) {
 		return printed;
 	}
 
-	const sourceLines = original.split('\n');
 	const printedLines = printed.split('\n');
-	const [source, output] = await Promise.all([
-		getPrefixedComments(sourceLines, options),
-		getPrefixedComments(printedLines, options),
+	const [before, after] = await Promise.all([
+		findComments(original),
+		findComments(printed),
 	]);
+	const source = getPrefixedComments(original.split('\n'), before);
+	const output = getPrefixedComments(printedLines, after);
 
 	if (
 		source.length !== output.length ||
@@ -88,11 +88,10 @@ export default async function preservePrefixedComments(
  * Collects the marked comments in source order without treating matching text
  * in a string or heredoc as a shell comment.
  */
-async function getPrefixedComments(
+function getPrefixedComments(
 	lines: ReadonlyArray<string>,
-	options: Pick<ShellOptions, 'variant'>
-): Promise<PrefixedComment[]> {
-	const { fullLine, trailing } = await findComments(lines, options);
+	{ fullLine, trailing }: FoundComments
+): PrefixedComment[] {
 	const comments: PrefixedComment[] = [];
 	let pbsContinuation: 'active' | 'possible' | undefined;
 

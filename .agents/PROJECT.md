@@ -262,7 +262,7 @@ The hook rule matches dotless filenames directly inside `.hooks`, `.husky`, and 
 
 ### Shell Option Types
 
-[`ShellOptions`](../packages/prettier-plugin-shell/src/types/index.ts) uses an inline import for `LangVariant`. With a top-level `import type`, the declaration bundler adds `import "sh-syntax"` to the config’s published types. TypeScript then checks the shell parser’s references to `Buffer` and `node:fs` even in projects without Node.js types.
+The shell plugin adds its [public options](../packages/prettier-plugin-shell/src/types/index.ts) to Prettier’s `Options` interface. It keeps [`ShellOptions`](../packages/prettier-plugin-shell/src/types/shell.ts) separate because even an indirect type import can pull `sh-syntax` into the config’s published declarations. Consumers would then need Node.js types for `Buffer` and `node:fs`. The [consumer typecheck](../packages/tests/tsconfig.consumer.json) compiles the example config against the built declarations without Node.js types.
 
 ### Shell Parameter Expansion Operands
 

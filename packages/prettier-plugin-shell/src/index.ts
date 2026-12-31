@@ -8,7 +8,8 @@ import type {
 	SupportLanguage,
 } from 'prettier';
 import type { File, LangVariant, Node } from 'sh-syntax';
-import type { PluginOptions, ShellOptions } from './types/index.ts';
+import type { PluginOptions } from './types/index.ts';
+import type { ShellOptions } from './types/shell.ts';
 import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import separateShebang from '@standard-config/utilities/separate-shebang';
 import { basename, dirname } from 'node:path';
@@ -18,6 +19,7 @@ import {
 	LEADING_TRIVIA_LINE_PATTERN,
 	PRAGMA_PATTERN,
 } from './constants/index.ts';
+import createCommentFinder from './find-comments/index.ts';
 import inferVariant, { PARSER_VARIANTS } from './infer-variant/index.ts';
 import moveTrailingComments from './move-trailing-comments/index.ts';
 import preservePrefixedComments from './preserve-prefixed-comments/index.ts';
@@ -71,9 +73,11 @@ function getVariant(text: string, options: ParserOptions): LangVariant {
 async function printShell(
 	...[, options]: Parameters<Printer<File>['print']>
 ): Promise<Doc> {
+	const variant = getVariant(options.originalText, options);
 	const shOptions: ShellOptions = {
 		...getShOptions(options),
-		variant: getVariant(options.originalText, options),
+		findComments: createCommentFinder(variant),
+		variant,
 	};
 
 	const printText = async (text: string) => {
@@ -86,7 +90,7 @@ async function printShell(
 			variant: shOptions.variant,
 		});
 
-		return preservePrefixedComments(text, printed, shOptions);
+		return preservePrefixedComments(text, printed, shOptions.findComments);
 	};
 
 	const { shCommentWrap } = options as PluginOptions;

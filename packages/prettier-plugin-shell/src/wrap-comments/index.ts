@@ -1,10 +1,10 @@
-import type { ShellOptions } from '../types/index.ts';
+import type { ShellOptions } from '../types/shell.ts';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
 import formatCommentBlock from '@standard-config/utilities/format-comment-block';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { LEADING_TRIVIA_LINE_PATTERN } from '../constants/index.ts';
 import createCommentSyntax from '../create-comment-syntax/index.ts';
-import findComments, {
+import {
 	getIndentation,
 	isBelowNextLineDirective,
 } from '../find-comments/index.ts';
@@ -17,16 +17,16 @@ const EMPTY_COMMENT_PATTERN = /^#[ \t]*$/;
  */
 export default async function wrapComments(
 	text: string,
-	options: Pick<ShellOptions, 'printWidth' | 'tabWidth' | 'variant'>
+	options: Pick<ShellOptions, 'findComments' | 'printWidth' | 'tabWidth'>
 ): Promise<string> {
-	const lines = text.split('\n');
-	const found = await findComments(lines, options);
+	const found = await options.findComments(text);
 	const { fullLine: commentLines } = found;
 
 	if (commentLines.size === 0) {
 		return text;
 	}
 
+	const lines = text.split('\n');
 	// Standalone continuations act like blank lines in the leading comments.
 	const firstCodeIndex = lines.findIndex(
 		(line) => !LEADING_TRIVIA_LINE_PATTERN.test(line)

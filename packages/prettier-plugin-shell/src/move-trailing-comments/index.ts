@@ -1,4 +1,4 @@
-import type { ShellOptions } from '../types/index.ts';
+import type { ShellOptions } from '../types/shell.ts';
 import {
 	GITLEAKS_ALLOW_PATTERN,
 	NOSONAR_PATTERN,
@@ -15,7 +15,7 @@ import {
 import createCommentSyntax, {
 	isSchedulerDirectiveLine,
 } from '../create-comment-syntax/index.ts';
-import findComments, {
+import {
 	getIndentation,
 	isBelowNextLineDirective,
 	isBelowPhysicalSuppression,
@@ -51,12 +51,12 @@ export default async function moveTrailingComments(
 	text: string,
 	options: Pick<
 		ShellOptions,
-		'filepath' | 'tabWidth' | 'useTabs' | 'variant'
+		'filepath' | 'findComments' | 'tabWidth' | 'useTabs' | 'variant'
 	>,
 	reprint: (text: string) => Promise<string>
 ): Promise<string> {
 	const lines = text.split('\n');
-	const found = await findComments(lines, options);
+	const found = await options.findComments(text);
 	const { fullLine, trailing } = found;
 	const moves: Move[] = [];
 
@@ -210,12 +210,14 @@ export default async function moveTrailingComments(
 			(move) => move.comment
 		);
 
-		// Moves add only comment lines, which go blank when stripped.
+		// Stripping comments removes their markers too. Reuse the stripped code
+		// if every move passed the marker check.
 		codePromise ??= printWithoutComments(text, options);
-		const [code, movedCode] = await Promise.all([
-			codePromise,
-			printWithoutComments(movedText, options),
-		]);
+		const movedCode =
+			safeMoves.length < candidates.length
+				? await printWithoutComments(movedText, options)
+				: markedCode;
+		const code = await codePromise;
 
 		if (
 			code === undefined ||
@@ -246,10 +248,8 @@ export default async function moveTrailingComments(
 
 		// A comment that `sh-syntax` puts back at the end of its line didn’t
 		// move, and its attempted move can leave a blank line behind.
-		const { trailing: remainingTrailing } = await findComments(
-			result.split('\n'),
-			options
-		);
+		const { trailing: remainingTrailing } =
+			await options.findComments(result);
 
 		if (remainingTrailing.size > trailing.size - safeMoves.length) {
 			return undefined;

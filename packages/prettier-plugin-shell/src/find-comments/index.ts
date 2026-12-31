@@ -1,32 +1,52 @@
-import type { ShellOptions } from '../types/index.ts';
+import type { LangVariant } from 'sh-syntax';
 import { NEXT_LINE_DIRECTIVE_PATTERN } from '@standard-config/utilities/constants';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
 import { createSourceIndex, parse, walk } from 'sh-syntax';
 import { IGNORE_MARKER_PATTERN } from '../constants/index.ts';
 
-type FoundComments = {
+export type FoundComments = {
 	/**
-	 * This set contains the indexes of lines that hold only a comment.
+	 * Indexes of lines that contain only a comment.
 	 */
-	fullLine: Set<number>;
+	fullLine: ReadonlySet<number>;
 	/**
-	 * This map pairs trailing comments’ line indexes and starting columns.
+	 * Starting columns of trailing comments, keyed by line index.
 	 */
-	trailing: Map<number, number>;
+	trailing: ReadonlyMap<number, number>;
 };
+
+export type FindComments = (text: string) => Promise<FoundComments>;
+
+/**
+ * Returns a function that reuses comment positions until the script changes.
+ */
+export default function createCommentFinder(
+	variant: LangVariant
+): FindComments {
+	// Moving and wrapping comments often inspect the same text. Keep only the
+	// latest result so retries don’t retain every version of the script.
+	let last: { result: Promise<FoundComments>; text: string } | undefined;
+
+	return async (text) => {
+		if (last?.text !== text) {
+			last = { result: findComments(text, variant), text };
+		}
+
+		return last.result;
+	};
+}
 
 /**
  * Finds comments in shell code, excluding the initial shebang.
  */
-export default async function findComments(
-	lines: ReadonlyArray<string>,
-	options: Pick<ShellOptions, 'variant'>
+async function findComments(
+	text: string,
+	variant: LangVariant
 ): Promise<FoundComments> {
-	const foundComments: FoundComments = {
-		fullLine: new Set(),
-		trailing: new Map(),
+	const foundComments = {
+		fullLine: new Set<number>(),
+		trailing: new Map<number, number>(),
 	};
-	const text = lines.join('\n');
 
 	if (!text.includes('#')) {
 		return foundComments;
@@ -34,7 +54,7 @@ export default async function findComments(
 
 	const root = await parse(text, {
 		keepComments: true,
-		variant: options.variant,
+		variant,
 	});
 	const sourceIndex = createSourceIndex(text);
 	const comments: Array<{ line: number; offset: number }> = [];

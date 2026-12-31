@@ -1,4 +1,4 @@
-import type { ShellOptions } from '../types/index.ts';
+import type { ShellOptions } from '../types/shell.ts';
 import { processor } from 'sh-syntax';
 
 /**

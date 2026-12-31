@@ -1,8 +1,13 @@
 import { expect, test } from 'vite-plus/test';
 import { BASH_VARIANT } from '../constants/index.ts';
+import createCommentFinder from '../find-comments/index.ts';
 import wrapComments from './index.ts';
 
-const OPTIONS = { printWidth: 14, tabWidth: 2, variant: BASH_VARIANT };
+const OPTIONS = {
+	findComments: createCommentFinder(BASH_VARIANT),
+	printWidth: 14,
+	tabWidth: 2,
+};
 
 test('leaves text without comments unchanged', async () => {
 	await expect(wrapComments('foo\n', OPTIONS)).resolves.toBe('foo\n');

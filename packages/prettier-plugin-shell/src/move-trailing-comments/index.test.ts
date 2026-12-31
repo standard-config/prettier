@@ -1,10 +1,12 @@
 import { print } from 'sh-syntax';
 import { expect, test } from 'vite-plus/test';
 import { BASH_VARIANT } from '../constants/index.ts';
+import createCommentFinder from '../find-comments/index.ts';
 import moveTrailingComments from './index.ts';
 
 const OPTIONS = {
 	filepath: 'foo.sh',
+	findComments: createCommentFinder(BASH_VARIANT),
 	tabWidth: 2,
 	useTabs: false,
 	variant: BASH_VARIANT,
