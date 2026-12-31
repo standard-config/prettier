@@ -31,11 +31,14 @@ import {
 	isDefaultCaseComment,
 	trimDirectiveWhitespace,
 } from '../create-comment-syntax/index.ts';
-import formatDocComment from '../format-doc-comment/index.ts';
+import formatDocComment, {
+	DOC_TAG_PATTERN,
+} from '../format-doc-comment/index.ts';
 
 type BlockComment = {
 	contents: string[];
 	isDocComment: boolean;
+	openingLine: string;
 };
 
 type BlockCommentOptions = {
@@ -71,10 +74,6 @@ const COVERAGE_HINT_PATTERN =
 const COVERAGE_HINT_PREFIX_PATTERN = /^(?:c8|istanbul|v8)[ \t]+ignore\b/i;
 
 const DOC_COMMENT_PATTERN = /^\/\*\*(?![*/])/;
-
-// TypeScript can start a tag at a scoped package name, even in a code span.
-// Merging would make the next comment part of the tag’s description.
-const DOC_TAG_PATTERN = /(?<!\S)@\S/;
 
 // Reflow can hide these pragmas from Babel, Jest, Prettier, or Vitest.
 const PRAGMA_PATTERN =
@@ -173,7 +172,11 @@ function getReflowableBlock(
 		return undefined;
 	}
 
-	return { contents, isDocComment };
+	const openingLine =
+		isDocComment && commentLines.length > 1 && firstLine.slice(3).trim()
+			? firstLine
+			: '';
+	return { contents, isDocComment, openingLine };
 }
 
 /**
@@ -220,6 +223,8 @@ export default function formatBlockComments(
 // A paragraph can be safe to merge even when its line breaks must stay.
 function canMerge({ contents, isDocComment }: BlockComment): boolean {
 	const markdown = maskInlineTags(contents);
+
+	// Merging would make the next comment part of a tag’s description.
 	return (
 		(!isDocComment ||
 			!markdown.some((line) => DOC_TAG_PATTERN.test(line))) &&
@@ -228,23 +233,24 @@ function canMerge({ contents, isDocComment }: BlockComment): boolean {
 }
 
 function formatContents(
-	{ contents, isDocComment }: BlockComment,
+	{ contents, isDocComment, openingLine }: BlockComment,
 	{ tabWidth }: BlockCommentOptions
 ): CommentUnit[] {
 	const lines = isDocComment
 		? formatDocComment(contents, {
+				openingLine,
 				syntax: BLOCK_SYNTAX,
 				tabWidth,
 				toLine: toStarredLine,
 			})
-		: getCommentUnits(contents.map(toStarredLine), BLOCK_SYNTAX);
+		: ['/*', ...getCommentUnits(contents.map(toStarredLine), BLOCK_SYNTAX)];
 
 	// `getContents` keeps a final blank line only when a suppression covers it.
 	if (contents.at(-1) === '' && lines.at(-1) !== '*') {
 		lines.push('*');
 	}
 
-	return [isDocComment ? '/**' : '/*', ...lines, '*/'];
+	return [...lines, '*/'];
 }
 
 /**

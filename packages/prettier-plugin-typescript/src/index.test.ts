@@ -8986,6 +8986,348 @@ qux();
 				subject: 'keeps JSX pragmas in inline tag labels inactive',
 			},
 			{
+				input: '/**\n * @type("save  as")\n */\nlet action = "save  as";\n',
+				output: '/**\n * @type("save  as")\n */\nlet action = "save  as";\n',
+				printWidth: 40,
+				subject: 'preserves a literal type touching the tag name',
+			},
+			{
+				input: '/**\n * @param`value` {"waiting for confirmation" | "ready"}\n */\nfunction render(value) {\n  return value;\n}\n',
+				output: '/**\n * @param`value` {"waiting for confirmation" | "ready"}\n */\nfunction render(value) {\n  return value;\n}\n',
+				printWidth: 40,
+				subject: 'keeps a backticked parameter and its type together',
+			},
+			{
+				input: '/**\n * Reads the value.\n * @returns: The cached value.\n * @throws: When the cache is closed.\n */\nfunction render(value) {\n  return value;\n}\n',
+				output: '/**\n * Reads the value.\n * @returns: The cached value.\n * @throws: When the cache is closed.\n */\nfunction render(value) {\n  return value;\n}\n',
+				printWidth: 40,
+				subject: 'keeps tags followed by punctuation on separate lines',
+			},
+			{
+				input: '/**\n * Installs `npm i @acme/core` when it is missing.\n * Warns about `* @deprecated` exports.\n *\n * The installer checks the local cache before it requests the latest version from the registry.\n */\nfunction foo() {}\n',
+				output: '/**\n * Installs `npm i @acme/core` when it is missing.\n * Warns about `* @deprecated` exports.\n *\n * The installer checks the local cache before it requests the latest version\n * from the registry.\n */\nfunction foo() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps the line break before an `@deprecated` example after a scoped package name',
+			},
+			{
+				input: '/**\n * Finds examples such as `add @returns` in the source text and lists them next to [the @deprecated](https://example.com) tag.\n */\nfunction foo() {}\n',
+				output: '/**\n * Finds examples such as `add @returns` in the source text and lists them next to [the @deprecated](https://example.com) tag.\n */\nfunction foo() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps `@deprecated` literal in a link label after a code example',
+			},
+			{
+				input: '/**\n * Installs `npm i @acme/core`.\n *\n * Matches the literal `` ` `` followed by a tag name in a comment such as `* @deprecated`.\n */\nfunction foo() {}\n',
+				output: '/**\n * Installs `npm i @acme/core`.\n *\n * Matches the literal `` ` `` followed by a tag name in a comment such as `* @deprecated`.\n */\nfunction foo() {}\n',
+				printWidth: 80,
+				subject:
+					'preserves a tag after a scoped package name in an earlier paragraph',
+			},
+			{
+				input: '/**\n * Install `npm i @acme/core` when using `npm i @acme/utils` in a new project for the first time.\n */\nfunction foo() {}\n',
+				output: '/**\n * Install `npm i @acme/core` when using `npm i @acme/utils` in a new project for the first time.\n */\nfunction foo() {}\n',
+				printWidth: 40,
+				subject:
+					'keeps two scoped package names in code spans on the same line',
+			},
+			{
+				input: '/**\n * Installs `npm i @acme/core` when it is missing.\n * Warns about deprecated exports in the current package.\n */\nfunction foo() {}\n',
+				output: '/**\n * Installs `npm i @acme/core` when it is missing. Warns\n * about deprecated exports in the current package.\n */\nfunction foo() {}\n',
+				printWidth: 60,
+				subject: 'wraps a summary with a single scoped package name',
+			},
+			{
+				input: '/**\n * @returns {string} The text after the ` mark, which callers sometimes pair with @scope/package\n */\nfunction render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} The text after the ` mark, which callers sometimes pair with @scope/package\n */\nfunction render() {\n  return "ok";\n}\n',
+				printWidth: 80,
+				subject:
+					'keeps a scoped package name from becoming a tag after an unmatched backtick',
+			},
+			{
+				input: '/**\n * @returns {string} The text with `` ` `` characters escaped so that no single `` ` `` closes the example, as in {@link render} below.\n */\nfunction render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} The text with `` ` `` characters escaped so that no single `` ` `` closes the example, as in {@link render} below.\n */\nfunction render() {\n  return "ok";\n}\n',
+				printWidth: 80,
+				subject:
+					'keeps a link active when a break would separate two literal backticks',
+			},
+			{
+				input: '/**\n * @returns {string} The text after the closing `` ` `` mark.\n * See {@link render} for details.\n */\nfunction render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} The text after the closing `` ` `` mark.\n * See {@link render} for details.\n */\nfunction render() {\n  return "ok";\n}\n',
+				printWidth: 80,
+				subject:
+					'keeps the line break before a link after a literal backtick',
+			},
+			{
+				input: '/**\n * Installs `npm i @acme/core` when it is missing.\n * See {@link render} for details.\n */\nfunction render() {\n  return "ok";\n}\n',
+				output: '/**\n * Installs `npm i @acme/core` when it is missing.\n * See {@link render} for details.\n */\nfunction render() {\n  return "ok";\n}\n',
+				printWidth: 80,
+				subject:
+					'keeps a summary link active after a scoped package name',
+			},
+			{
+				input: '/**\n * @returns {string} The text with `` ` `` characters escaped so that no single `` ` `` closes the example in `npm i @acme/core` early.\n */\nfunction render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} The text with `` ` `` characters escaped so that no single `` ` `` closes the example in `npm i @acme/core` early.\n */\nfunction render() {\n  return "ok";\n}\n',
+				printWidth: 80,
+				subject:
+					'avoids turning a scoped package name into a tag between code examples',
+			},
+			{
+				input: '/**\n * @returns {string} The text after the `end` marker in the example, as in {@link render} below.\n */\nfunction render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} The text after the `end` marker in the example, as in\n *   {@link render} below.\n */\nfunction render() {\n  return "ok";\n}\n',
+				printWidth: 80,
+				subject:
+					'wraps a tag description around a code span and a link',
+			},
+			{
+				input: '/**\n * @returns {string} The command `npm i @acme/core` as printed in the introductory sample.\n */\nfunction render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} The command `npm i @acme/core` as printed in the\n *   introductory sample.\n */\nfunction render() {\n  return "ok";\n}\n',
+				printWidth: 80,
+				subject:
+					'wraps a tag description around a command with a scoped package name',
+			},
+			{
+				input: '/**\n * @returns {string} The syntax looks like ```{@link render | the ` marker}``` when used with [the @deprecated](https://example.com) tag.\n */\nexport function render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} The syntax looks like ```{@link render | the ` marker}``` when used with [the @deprecated](https://example.com) tag.\n */\nexport function render() {\n  return "ok";\n}\n',
+				printWidth: 65,
+				subject:
+					'keeps a literal link example from exposing a deprecation tag',
+			},
+			{
+				input: '/**\n * @returns {string} The syntax looks like {@link render | the ` marker} when used with the other syntax for {@link render} below.\n */\nexport function render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} The syntax looks like\n *   {@link render | the ` marker} when used with the other\n *   syntax for {@link render} below.\n */\nexport function render() {\n  return "ok";\n}\n',
+				printWidth: 65,
+				subject:
+					'wraps a description with a backtick in an active link label',
+			},
+			{
+				input: '/**\n * @returns {string} The text after the ` mark, which callers sometimes pair with @deprecated, as shown.\n */\nfunction render() {\n  return "text";\n}\n',
+				output: '/**\n * @returns {string} The text after the ` mark, which callers sometimes pair with @deprecated, as shown.\n */\nfunction render() {\n  return "text";\n}\n',
+				printWidth: 80,
+				subject:
+					'avoids introducing a deprecation tag after an unmatched backtick',
+			},
+			{
+				input: '/**\n * @returns {string} The text after the `` ` `` mark, which callers sometimes pair with [the @deprecated](https://example.com) tag.\n */\nfunction render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} The text after the `` ` `` mark, which callers sometimes pair with [the @deprecated](https://example.com) tag.\n */\nfunction render() {\n  return "ok";\n}\n',
+				printWidth: 80,
+				subject:
+					'keeps a backtick from turning `@deprecated` in a link label into a tag',
+			},
+			{
+				input: '/**\n * @returns {string} Use `` ` `` to mark the start of the command and `` ` `` to close it, as in `use @deprecated`.\n */\nfunction render() {\n  return "ok";\n}\n',
+				output: '/**\n * @returns {string} Use `` ` `` to mark the start of the command and `` ` `` to close it, as in `use @deprecated`.\n */\nfunction render() {\n  return "ok";\n}\n',
+				printWidth: 65,
+				subject:
+					'keeps literal backticks on one line to avoid activating `@deprecated`',
+			},
+			{
+				input: '/**\n * @param {string} text The text after the opening ` delimiter.\n * @returns: The text before the closing ` delimiter.\n */\nfunction render(text) {\n  return text;\n}\n',
+				output: '/**\n * @param {string} text The text after the opening ` delimiter.\n * @returns: The text before the closing ` delimiter.\n */\nfunction render(text) {\n  return text;\n}\n',
+				printWidth: 80,
+				subject:
+					'keeps `@returns` at the start of a line between two backticks',
+			},
+			{
+				input: '/**\n * @param {Object} value\n * @param value. mode {"save  as"} The mode to use.\n */\nfunction render(value) {\n  return value;\n}\n',
+				output: '/**\n * @param {Object} value\n * @param value. mode {"save  as"} The mode to use.\n */\nfunction render(value) {\n  return value;\n}\n',
+				printWidth: 40,
+				subject:
+					'preserves a literal type when a space follows the dot in a property name',
+			},
+			{
+				input: '/**\n * @param [value=/\\]/] {object | "no filter"}\n */\nfunction render(value) {\n  return value;\n}\n',
+				output: '/**\n * @param [value=/\\]/] {object | "no filter"}\n */\nfunction render(value) {\n  return value;\n}\n',
+				printWidth: 40,
+				subject:
+					'preserves an escaped closing bracket inside a parameter default',
+			},
+			{
+				input: '/**\n * @param {string} value {name}.txt is the output filename\n */\nfunction render(value) {\n  return value;\n}\n',
+				output: '/**\n * @param {string} value {name}.txt is the output filename\n */\nfunction render(value) {\n  return value;\n}\n',
+				printWidth: 80,
+				subject:
+					'keeps a placeholder next to its extension after a typed parameter',
+			},
+			{
+				input: '/**\n * @remarks {name}.txt is generated automatically\n */\nfunction render(value) {\n  return value;\n}\n',
+				output: '/**\n * @remarks {name}.txt is generated automatically\n */\nfunction render(value) {\n  return value;\n}\n',
+				printWidth: 80,
+				subject: 'preserves a filename starting with a placeholder',
+			},
+			{
+				input: '/**\n * @param {string} [value]: The display name\n */\nfunction render(value) {\n  return value;\n}\n',
+				output: '/**\n * @param {string} [value]: The display name\n */\nfunction render(value) {\n  return value;\n}\n',
+				printWidth: 80,
+				subject: 'preserves punctuation touching an optional parameter',
+			},
+			{
+				input: '/** See [guide].\n *\n *     [guide]: /install\n */\nfunction render() {}\n',
+				output: '/** See [guide].\n *\n *     [guide]: /install\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject:
+					'keeps opening prose in place so the link definition stays aligned on hover',
+			},
+			{
+				input: '/** Available options:\n *\n * - Cache results until the configuration changes.\n *   - Use a shorter lifetime when running in development mode to avoid unnecessary delays while testing.\n */\nexport function load() {}\n',
+				output: '/** Available options:\n *\n * - Cache results until the configuration changes.\n *   - Use a shorter lifetime when running in development mode to\n *     avoid unnecessary delays while testing.\n */\nexport function load() {}\n',
+				printWidth: 65,
+				subject:
+					'keeps list items at the same level in hover text when wrapping an indented item',
+			},
+			{
+				input: '/** Available options:\n *\n * - Cache results until\n *   the configuration changes.\n */\nexport function load() {}\n',
+				output: '/**\n * Available options:\n *\n * - Cache results until the configuration changes.\n */\nexport function load() {}\n',
+				printWidth: 65,
+				subject:
+					'moves the opening line after joining a list item’s continuation',
+			},
+			{
+				input: '/**\n * @param {Array<\n *   string\n * >} value The first argument\n * @param index The second argument\n */\nfunction render(value, index) {}\n',
+				output: '/**\n * @param {Array<\n *   string\n * >} value The first argument\n * @param index The second argument\n */\nfunction render(value, index) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps parameter tags together after a multi-line generic type',
+			},
+			{
+				input: '/**\n * @returns - `requestedOrganizationIdentifier` for managed accounts.\n * - `name` for personal accounts.\n */\nfunction render(value) {\n  return value;\n}\n',
+				output: '/**\n * @returns - `requestedOrganizationIdentifier`\n *   for managed accounts.\n * - `name` for personal accounts.\n */\nfunction render(value) {\n  return value;\n}\n',
+				printWidth: 40,
+				subject:
+					'keeps the first list marker in `@returns` with its code span',
+			},
+			{
+				input: '/**\n * @param [pattern=/^foo/] > Matches only values with the foo prefix.\n * @param fallback The value returned if the pattern does not match.\n */\nfunction render(pattern, fallback) {}\n',
+				output: '/**\n * @param [pattern=/^foo/] > Matches only values with the foo prefix.\n *\n * @param fallback The value returned if the pattern does not\n *   match.\n */\nfunction render(pattern, fallback) {}\n',
+				printWidth: 65,
+				subject:
+					'separates the next tag from a block quote after a regular expression default',
+			},
+			{
+				input: '/**\n * @param [pattern=/\\]/] Matches a trailing bracket.\n * > Use it for nested keys.\n * @param fallback The value returned if the pattern does not match.\n */\nfunction render(pattern, fallback) {}\n',
+				output: '/**\n * @param [pattern=/\\]/] Matches a trailing bracket.\n * > Use it for nested keys.\n *\n * @param fallback The value returned if the pattern does not\n *   match.\n */\nfunction render(pattern, fallback) {}\n',
+				printWidth: 65,
+				subject:
+					'separates a standalone block quote from the next tag after an ambiguous default',
+			},
+			{
+				input: '/**\n * @param [filter=/]  /] {RegExp | "no  filter"}\n */\nfunction render(filter) {}\n',
+				output: '/**\n * @param [filter=/]  /] {RegExp | "no  filter"}\n */\nfunction render(filter) {}\n',
+				printWidth: 80,
+				subject:
+					'keeps a closing bracket inside a regular expression in a parameter default',
+			},
+			{
+				input: '/**\n * @param [filter="/path/to/file"] A detailed message that will wrap to explain the file.\n */\nfunction render(filter) {}\n',
+				output: '/**\n * @param [filter="/path/to/file"] A\n *   detailed message that will wrap to\n *   explain the file.\n */\nfunction render(filter) {}\n',
+				printWidth: 40,
+				subject:
+					'wraps a description after a quoted path in a parameter default',
+			},
+			{
+				input: '/**\n * @param [filter=/\\]  /] {RegExp | "no  filter"}\n */\nfunction render(filter) {}\n',
+				output: '/**\n * @param [filter=/\\]  /] {RegExp | "no  filter"}\n */\nfunction render(filter) {}\n',
+				printWidth: 80,
+				subject:
+					'keeps a default and type intact after an escaped bracket followed by spaces',
+			},
+			{
+				input: '/**\n * @returns {string} The text after the ` mark, which callers sometimes pair with @deprecated()\n */\nfunction render() {\n  return "text";\n}\n',
+				output: '/**\n * @returns {string} The text after the ` mark, which callers sometimes pair with @deprecated()\n */\nfunction render() {\n  return "text";\n}\n',
+				printWidth: 80,
+				subject:
+					'preserves a tag mention with parentheses after an unmatched backtick',
+			},
+			{
+				input: '/**\n * @returns {string} The text after the ` mark, which callers sometimes pair with @deprecated\n */\nfunction render() {\n  return "text";\n}\n',
+				output: '/**\n * @returns {string} The text after the ` mark, which callers sometimes pair with @deprecated\n */\nfunction render() {\n  return "text";\n}\n',
+				printWidth: 80,
+				subject:
+					'keeps a final tag mention after an unmatched backtick in the description',
+			},
+			{
+				input: '/**\n * @returns {string} A shell token such as `notify @here:` that the worker can display in its status message.\n */\nfunction render() {\n  return "text";\n}\n',
+				output: '/**\n * @returns {string} A shell token such\n *   as `notify @here:` that the worker\n *   can display in its status message.\n */\nfunction render() {\n  return "text";\n}\n',
+				printWidth: 40,
+				subject:
+					'wraps a description around a code span containing a tag example',
+			},
+			{
+				input: '/** See [guide].\n *\n *     [guide]: /install\n *\n * An anonymous request uses the fallback account configured for the current environment.\n */\nfunction render() {\n  return "text";\n}\n',
+				output: '/** See [guide].\n *\n *     [guide]: /install\n *\n * An anonymous request uses the\n * fallback account configured for the\n * current environment.\n */\nfunction render() {\n  return "text";\n}\n',
+				printWidth: 40,
+				subject:
+					'wraps prose below an indented link definition and keeps the opening line',
+			},
+			{
+				input: '/** Reads the value from the cache and returns it to the caller when present.\n * @returns The value:\n *   - `null` when missing\n *     - nested\n */\nfunction render(x) {}\n',
+				output: '/**\n * Reads the value from the cache and returns it to the\n * caller when present.\n *\n * @returns The value:\n *   - `null` when missing\n *     - nested\n */\nfunction render(x) {}\n',
+				printWidth: 60,
+				subject:
+					'wraps opening prose independently of indentation in a later tag',
+			},
+			{
+				input: "/**\n * @param [eq='='] . The substring used to delimit keys and values in the query string.\n */\nfunction render(eq) {}\n",
+				output: "/**\n * @param [eq='='] . The substring used to delimit keys and values in the query\n *   string.\n */\nfunction render(eq) {}\n",
+				printWidth: 80,
+				subject:
+					'wraps a description starting with a period after an optional parameter',
+			},
+			{
+				input: '/**\n * @param {string} ext .js or .ts, the extension used for JavaScript or TypeScript files.\n */\nfunction render(ext) {}\n',
+				output: '/**\n * @param {string} ext .js or .ts, the\n *   extension used for JavaScript or\n *   TypeScript files.\n */\nfunction render(ext) {}\n',
+				printWidth: 40,
+				subject: 'wraps file extensions in a parameter description',
+			},
+			{
+				input: '/**\n * @param {Object[]} value\n * @param value[] .mode {"save  as"} The mode to use.\n */\nfunction render(value) {}\n',
+				output: '/**\n * @param {Object[]} value\n * @param value[] .mode {"save  as"} The mode to use.\n */\nfunction render(value) {}\n',
+				printWidth: 40,
+				subject:
+					'preserves a type when a space precedes the dot in an array property name',
+			},
+			{
+				input: '/** @deprecated Use `read` instead.\n * @param key The key to read\n *   from the cache.\n */\nfunction render(key) {}\n',
+				output: '/**\n * @deprecated Use `read` instead.\n *\n * @param key The key to read from the cache.\n */\nfunction render(key) {}\n',
+				printWidth: 80,
+				subject:
+					'moves an opening tag on the same pass that joins a parameter description',
+			},
+			{
+				input: '/** Loads the value:\n * - reads the\n *   key first.\n */\nfunction render(key) {}\n',
+				output: '/**\n * Loads the value:\n * - reads the key first.\n */\nfunction render(key) {}\n',
+				printWidth: 80,
+				subject:
+					'moves opening prose on the same pass that joins a list item',
+			},
+			{
+				input: '/** An @internal helper.\n * @param {string} options See [guide].\n *\n *                                [guide]: /install\n */\nfunction render(options) {}\n',
+				output: '/** An @internal helper.\n *\n * @param {string} options See [guide].\n *\n *                                [guide]: /install\n */\nfunction render(options) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps a link definition aligned when opening prose contains a tag',
+			},
+			{
+				input: '/**\n * @returns {module:lib/parser} The parser that reads the configuration file and loads all the values in it.\n */\nfunction render(key) {}\n',
+				output: '/**\n * @returns {module:lib/parser} The\n *   parser that reads the configuration\n *   file and loads all the values in\n *   it.\n */\nfunction render(key) {}\n',
+				printWidth: 40,
+				subject: 'wraps a description after a module path in a type',
+			},
+			{
+				input: '/** @deprecated Use `load` instead.\n * @returns See [guide].\n *\n *              [guide]: /install\n */\nfunction render(x) {}\n',
+				output: '/** @deprecated Use `load` instead.\n *\n * @returns See [guide].\n *\n *              [guide]: /install\n */\nfunction render(x) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps an opening tag when its margin affects a link definition in a later tag',
+			},
+			{
+				input: '/** @returns See [guide].\n *\n *              [guide]: /install\n */\nfunction render(x) {}\n',
+				output: '/** @returns See [guide].\n *\n *              [guide]: /install\n */\nfunction render(x) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps `@returns` on the opening line so its link definition stays aligned',
+			},
+			{
 				input: '/**\n * Show the current order status. @param {"waiting for confirmation" | "ready"} status\n */\nfunction render(status) {}\n',
 				output: '/**\n * Show the current order status. @param {"waiting for confirmation" | "ready"} status\n */\nfunction render(status) {}\n',
 				printWidth: 40,
