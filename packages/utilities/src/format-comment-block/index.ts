@@ -14,6 +14,10 @@ export type CommentUnit =
 type CommentSource = {
 	blocks: MarkdownBlock[];
 	/**
+	 * Lines that continue a Markdown code span.
+	 */
+	codeContinuations: ReadonlySet<number>;
+	/**
 	 * The Markdown source of each line, without the comment marker.
 	 */
 	contents: ReadonlyArray<string>;
@@ -38,6 +42,7 @@ type CommentSource = {
 	 * Text for `isLineKept` to check on each line.
 	 */
 	texts: ReadonlyArray<string>;
+	isUnsafeJoin?: (line: string, insideCode: boolean) => boolean;
 };
 
 /**
@@ -109,7 +114,7 @@ export default function formatCommentBlock(
 	const fits = (line: string) =>
 		getLineWidth(options.indentation + line, options.tabWidth) <=
 		options.printWidth;
-	return getCommentUnits(lines, options.syntax, fits).flatMap((unit) =>
+	return getCommentUnits(lines, options.syntax, { fits }).flatMap((unit) =>
 		typeof unit === 'string'
 			? unit
 			: unit.parts.map((part, index) =>
@@ -125,13 +130,23 @@ export default function formatCommentBlock(
 export function getCommentUnits(
 	lines: ReadonlyArray<string>,
 	syntax: CommentSyntax,
-	fits?: (line: string) => boolean
+	{
+		fits,
+		isUnsafeJoin,
+	}: {
+		isUnsafeJoin?: CommentSource['isUnsafeJoin'];
+		fits?: (line: string) => boolean;
+	} = {}
 ): CommentUnit[] {
 	if (lines.some((line) => syntax.isBlockKept(line))) {
 		return [...lines];
 	}
 
-	const source = readComment(lines, syntax);
+	const read = (input: ReadonlyArray<string>) => ({
+		...readComment(input, syntax),
+		isUnsafeJoin,
+	});
+	const source = read(lines);
 	const original = selectNodes(source, syntax);
 	const initial = separateDirectives(original);
 	let { nodes } = initial;
@@ -143,7 +158,7 @@ export function getCommentUnits(
 		const separated = nodes.flatMap((node) =>
 			node.type === 'empty' ? syntax.marker : node.lines
 		);
-		const spaced = readComment(separated, syntax);
+		const spaced = read(separated);
 		// If a separator would break a list, leave its directives in place.
 		// Still normalize blank lines and separate unrelated directives.
 		const selected = keepsListBlocks(source, spaced)
@@ -177,22 +192,22 @@ export function getCommentUnits(
 
 /**
  * Wraps the leading paragraph after a prefix. `contents` holds the Markdown for
- * each original line without the prefix, separator, or continuation indent. The
- * result replaces lines zero through `last`, inclusive.
+ * each original line without the prefix or continuation indent. The result
+ * replaces lines zero through `last`, inclusive.
  */
 export function formatLeadingParagraph(
 	lines: ReadonlyArray<string>,
 	syntax: CommentSyntax,
 	{
+		codeSpanMargin,
 		contents,
 		continuation,
 		prefix,
-		separator = '',
 	}: {
+		codeSpanMargin?: string;
 		contents: ReadonlyArray<string>;
 		continuation: string;
 		prefix: string;
-		separator?: string;
 	}
 ): { last: number; unit: Exclude<CommentUnit, string> } | undefined {
 	const source = readComment(lines, syntax, contents);
@@ -214,36 +229,26 @@ export function formatLeadingParagraph(
 		return undefined;
 	}
 
-	// The caller stripped alignment before parsing. TypeScript measures source
-	// offsets and Markdown uses columns. Keep a continued code span intact when
-	// either measure leaves literal whitespace.
-	const margin = (index: number) => {
+	// A continued code span can contain literal whitespace beyond the original
+	// margin. Check both source offsets and Markdown columns.
+	for (const index of source.codeContinuations) {
 		const line = lines[index]!;
-		return line.slice(0, line.length - contents[index]!.length);
-	};
-
-	for (const index of source.joined) {
-		const first = margin(0);
-		const next = margin(index);
+		const margin = line.slice(0, line.length - contents[index]!.length);
 
 		if (
 			index <= prose.last &&
-			(next.length > first.length ||
-				getLineWidth(next, 4) > getLineWidth(first, 4))
+			(codeSpanMargin === undefined ||
+				margin.length > codeSpanMargin.length ||
+				getLineWidth(margin, 4) > getLineWidth(codeSpanMargin, 4))
 		) {
 			return undefined;
 		}
 	}
 
-	// Keep a list marker and its first word together after the separator.
-	const lead = prose.lead.trimStart();
+	// Keep a list marker and its first word together.
 	const unit = wrapProse(
 		prose,
-		{
-			continuation,
-			prefix: prefix + (lead ? separator + lead : ''),
-			separator: lead ? '' : separator,
-		},
+		{ continuation, prefix: prefix + prose.lead.trimStart() },
 		syntax
 	);
 	return unit && { last: prose.last, unit };
@@ -251,30 +256,18 @@ export function formatLeadingParagraph(
 
 /**
  * Wraps prose after a first-line prefix. Returns `undefined` if wrapping could
- * change the meaning. A separator such as the dash after a parameter name can
- * end the first line but isn’t part of the Markdown.
+ * change the meaning.
  */
 function wrapProse(
 	{ context, indent, lead, lines, masked, text }: Prose,
-	{
-		continuation,
-		prefix,
-		separator = '',
-	}: { continuation: string; prefix: string; separator?: string },
+	{ continuation, prefix }: { continuation: string; prefix: string },
 	syntax: CommentSyntax,
 	fits?: (line: string) => boolean
 ): Exclude<CommentUnit, string> | undefined {
-	const offset = separator.length;
-	const unit = getCommentParagraph(
-		separator + text,
-		prefix,
-		continuation,
-		syntax,
-		{
-			fits,
-			masked: separator + masked,
-		}
-	);
+	const unit = getCommentParagraph(text, prefix, continuation, syntax, {
+		fits,
+		masked,
+	});
 	const { parts } = unit;
 	const starts = parts.map((part, index) =>
 		index === 0 ? part : continuation + part
@@ -287,7 +280,7 @@ function wrapProse(
 
 	// A line that stays as written above the paragraph can become a heading or
 	// a table header if the first break leaves a delimiter below it.
-	const first = parts[0]!.slice(prefix.length + offset);
+	const first = parts[0]!.slice(prefix.length);
 	return !DIVIDER_PATTERN.test(first) &&
 		!TABLE_CELL_PATTERN.test(first) &&
 		!SPACED_THEMATIC_BREAK_PATTERN.test(lead + text) &&
@@ -371,6 +364,7 @@ function readComment(
 		syntax,
 		description
 	);
+	const codeContinuations = new Set<number>();
 	const masked = [...markdown];
 
 	for (const { spans } of blocks) {
@@ -394,6 +388,10 @@ function readComment(
 
 				if (index !== start.line && type !== 'inlineMath') {
 					joined.add(index);
+
+					if (type === 'inlineCode') {
+						codeContinuations.add(index);
+					}
 				}
 			}
 		}
@@ -406,6 +404,7 @@ function readComment(
 
 	return {
 		blocks,
+		codeContinuations,
 		contents,
 		hasLeadingText: description !== undefined,
 		joined,
@@ -560,6 +559,8 @@ function selectProse(
 			}
 
 			const kept = getKeptType(source, index, syntax);
+			const insideCode =
+				index > first && source.codeContinuations.has(index);
 
 			// A checkbox may occupy the entire first line of a paragraph.
 			if (
@@ -580,6 +581,9 @@ function selectProse(
 				}
 			} else if (
 				couldCreateTable ||
+				((insideCode || (index === first && prose !== undefined)) &&
+					source.isUnsafeJoin?.(lines[index]!, insideCode) ===
+						true) ||
 				// A space before a tab can belong to the comment gutter.
 				// Removing it can change which tab stop the reader sees.
 				(index > first && /^ +\t/.test(whitespace)) ||
@@ -706,8 +710,7 @@ function getRange(first: number, last: number): number[] {
 }
 
 /**
- * Checks whether wrapped lines still read as one paragraph. The first line can
- * be empty if a break follows the text before it.
+ * Checks whether wrapped lines still read as one paragraph.
  */
 function isParagraph(
 	texts: ReadonlyArray<string>,
@@ -742,7 +745,7 @@ function isParagraph(
 		block.listPrefix.length === continuation.length &&
 		// Collapsing spaces can create a checkbox after the list marker.
 		block.start === marker.length &&
-		block.first === (texts[0] === '' ? 1 : 0) &&
+		block.first === 0 &&
 		block.last === texts.length - 1
 	);
 }

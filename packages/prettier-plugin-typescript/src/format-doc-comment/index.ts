@@ -8,7 +8,9 @@ import maskInlineTags, {
 	getBlockTagText,
 } from '@standard-config/utilities/inline-tags';
 import { hasPhysicalNextLineSuppression } from '@standard-config/utilities/line-suppressions';
-import parseMarkdown from '@standard-config/utilities/parse-markdown';
+import parseMarkdown, {
+	hasOnlyParagraphs,
+} from '@standard-config/utilities/parse-markdown';
 
 type DocCommentOptions = {
 	openingLine: string;
@@ -25,6 +27,10 @@ type Section = {
 
 type TagPurpose = 'quote' | 'reflow';
 
+// TypeScript aligns continuation lines with the description for simple
+// parameters and return values. Other tags can use the comment’s margin.
+const ALIGNED_TAGS = new Set(['arg', 'argument', 'param', 'return', 'returns']);
+
 // Punctuation can end a tag name in prose. Exclude scoped package names.
 const AMBIGUOUS_TAG_PATTERN =
 	/(?<!\S)@[A-Za-z][\w-]*(?![$\p{ID_Continue}/-]|$)/u;
@@ -34,6 +40,8 @@ export const DOC_TAG_PATTERN = /(?<!\S)@\S/;
 
 // Even outside paragraph text, a tag can introduce a type or an import.
 const EMBEDDED_TAG_PATTERN = /\s@[A-Za-z][\w-]*(?=[\s[{])/;
+
+const INDENTED_LINE_PATTERN = /^\*(?: [ \t]|\t)/;
 
 const NAMED_TAGS = new Set([
 	'arg',
@@ -47,7 +55,7 @@ const NAMED_TAGS = new Set([
 	'typedef',
 ]);
 
-// The dash between a name and its description doesn’t start a list.
+// Only named tags can use a dash as a description separator.
 const NAME_SEPARATOR_PATTERN = /^-(?:[ \t]+|$)/;
 
 // TypeScript ends a tag name at punctuation such as a colon, but allows hyphens
@@ -148,7 +156,7 @@ export default function formatDocComment(
 			: firstEnd;
 		const keepOpeningLine = lines.slice(1, end).some((unit) => {
 			const start = typeof unit === 'string' ? unit : unit.parts[0]!;
-			return /^\*(?: [ \t]|\t)/.test(start);
+			return INDENTED_LINE_PATTERN.test(start);
 		});
 
 		if (keepOpeningLine) {
@@ -158,6 +166,15 @@ export default function formatDocComment(
 	}
 
 	return ['/**', ...lines];
+}
+
+// The first word sets the hover margin. When that margin differs from the usual
+// gutter, indentation can be literal or start a separate list item.
+function isUnsafeSummaryJoin(line: string, insideCode: boolean): boolean {
+	return (
+		INDENTED_LINE_PATTERN.test(line) &&
+		(insideCode || !hasOnlyParagraphs([line.slice(1).trimStart()]))
+	);
 }
 
 // Removing a blank line could move a suppression onto the next tag.
@@ -186,7 +203,7 @@ function endsWithQuote({ lines, tag }: Section, tabWidth: number): boolean {
 		.join('\n')
 		.slice(tag!.length + 1)
 		.trimStart();
-	const description = splitTagText(tag!, tagText, 'quote')?.[1] ?? tagText;
+	const description = splitTagText(tag!, tagText, 'quote')?.text ?? tagText;
 	const [first, ...rest] = description.split('\n');
 	const { contents } = getDescription(tag!, first!, rest, tabWidth);
 	return (
@@ -241,7 +258,7 @@ function splitSections(contents: ReadonlyArray<string>): Section[] {
  */
 function formatSection(
 	section: Section,
-	{ syntax, tabWidth, toLine }: DocCommentOptions,
+	{ openingLine, syntax, tabWidth, toLine }: DocCommentOptions,
 	keepFirstLine: boolean
 ): CommentUnit[] {
 	const { lines: contents, preserveFrom, tag } = section;
@@ -251,9 +268,15 @@ function formatSection(
 	}
 
 	if (tag === undefined) {
+		const shiftedMargin =
+			openingLine !== '' ||
+			/^(?:[ \t]|\{@)/.test(contents[0] ?? '') ||
+			contents.some((line) => line.startsWith('\t'));
+
 		return getCommentUnits(
 			contents.map(toLine),
-			createDocSyntax(syntax, keepFirstLine, section)
+			createDocSyntax(syntax, keepFirstLine, section),
+			shiftedMargin ? { isUnsafeJoin: isUnsafeSummaryJoin } : {}
 		);
 	}
 
@@ -282,7 +305,7 @@ function formatSection(
 		return lines;
 	}
 
-	const [prefix, text] = parts;
+	const { name, prefix, text } = parts;
 	const tagPrefix = prefix === '' ? `* @${tag}` : `* @${tag} ${prefix}`;
 
 	// A type or name alone doesn’t start the description.
@@ -295,23 +318,55 @@ function formatSection(
 		indent,
 		separator,
 	} = getDescription(tag, text, rest, tabWidth);
+
+	// TypeScript includes the dash in the description. Let Markdown keep it
+	// with its first word and identify any list items that follow. A dash on
+	// its own line stays in the prefix when the prose starts below it.
+	const first = description[0]!;
 	const paragraph = formatLeadingParagraph(lines, syntax, {
-		contents: description,
+		// The source margin ends before any separator dash. A bracketed name
+		// can obscure where the description starts.
+		codeSpanMargin:
+			!prefix || (ALIGNED_TAGS.has(tag) && !name?.startsWith('['))
+				? lines[0]!.slice(0, -text.length)
+				: undefined,
+		contents:
+			first && separator
+				? [separator + first, ...description.slice(1)]
+				: description,
 		continuation: `* ${indent}`,
-		prefix: `${tagPrefix} `,
-		separator,
+		prefix: `${tagPrefix} ${first ? '' : separator}`,
 	});
 
 	if (
 		!paragraph ||
-		(preserveFrom !== undefined && paragraph.last >= preserveFrom) ||
-		// TypeScript measures indentation in hover text from the start of
-		// the description. Removing padding can flatten the block below.
-		(lines[0]!.trimEnd() !==
-			`${tagPrefix} ${separator}${description[0]}`.trimEnd() &&
-			rest.slice(paragraph.last).some((line) => /^[ \t]/.test(line)))
+		(preserveFrom !== undefined && paragraph.last >= preserveFrom)
 	) {
 		return lines;
+	}
+
+	// TypeScript uses the first word of the description to align later blocks
+	// in hover text. Keep that word on the same line as an opening inline link
+	// and any separator dash. Leave existing breaks and padding in place.
+	if (rest.slice(paragraph.last).some((line) => /^[ \t]/.test(line))) {
+		if (
+			!first ||
+			lines[0]!.trimEnd() !==
+				`${tagPrefix} ${separator}${first}`.trimEnd()
+		) {
+			return lines;
+		}
+
+		if (first.startsWith('{@')) {
+			const { parts } = paragraph.unit;
+			const opening = parts.slice(0, 2).join(' ');
+
+			if (!lines[0]!.startsWith(opening)) {
+				return lines;
+			}
+
+			parts.splice(0, 2, opening);
+		}
 	}
 
 	// TypeScript can read tags in link labels and math.
@@ -364,17 +419,18 @@ function getDescription(
 	const separator = NAMED_TAGS.has(tag)
 		? (NAME_SEPARATOR_PATTERN.exec(text)?.[0] ?? '')
 		: '';
-	// A list or example can align with the description. Its column can change
-	// when the tag wraps. Ignore alignment when finding the end of the first
-	// paragraph and keep the original lines below it. When only the dash fits,
-	// the next line’s indentation can start a code block.
+	// A list or example can align with the description, which can move when the
+	// tag wraps. Ignore alignment when finding the end of the first paragraph
+	// and keep the original lines below it. A dash at the end of the tag line
+	// can start a list in hover text. Only the two columns of the list marker
+	// count toward the example’s alignment.
 	const first = text.slice(separator.length);
 	const contents = [
 		first,
 		...rest.map((line, index) =>
 			!first && index === 0
 				? line.slice(
-						Math.min(indent.length, /^ */.exec(line)![0].length)
+						Math.min(indent.length, 2, /^ */.exec(line)![0].length)
 					)
 				: line.trimStart()
 		),
@@ -386,11 +442,8 @@ function getDescription(
  * Separates the type and name on the tag line from the description. Returns
  * `undefined` when the boundary is unclear.
  */
-function splitTagText(
-	tag: string,
-	tagText: string,
-	purpose: TagPurpose
-): [string, string] | undefined {
+function splitTagText(tag: string, tagText: string, purpose: TagPurpose) {
+	let name: string | undefined;
 	let rest = tagText;
 	const prefixes: string[] = [];
 
@@ -406,7 +459,7 @@ function splitTagText(
 	}
 
 	if (NAMED_TAGS.has(tag) && !rest.startsWith('{@')) {
-		const name = findTagName(tag, rest, purpose);
+		name = findTagName(tag, rest, purpose);
 
 		// A qualified name can continue after whitespace. A brace touching the
 		// name can start a type or belong to a path such as `path/{id}`.
@@ -455,7 +508,7 @@ function splitTagText(
 		}
 	}
 
-	return [prefixes.join(' '), rest];
+	return { name, prefix: prefixes.join(' '), text: rest };
 }
 
 /**

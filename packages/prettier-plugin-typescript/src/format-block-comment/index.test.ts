@@ -122,7 +122,7 @@ test('keeps tag types and names on the first line', () => {
 		formatComment('/**\n * @param {{ foo: bar }} [baz] - qux\n */', {
 			printWidth: 20,
 		})
-	).toBe('/**\n * @param {{ foo: bar }} [baz] -\n *     qux\n */');
+	).toBe('/**\n * @param {{ foo: bar }} [baz] - qux\n */');
 	expect(
 		formatComment('/**\n * @typedef {{ foo: bar, baz: qux }} Quux\n */', {
 			printWidth: 20,

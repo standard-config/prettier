@@ -9169,6 +9169,265 @@ qux();
 					'keeps opening prose in place so the link definition stays aligned on hover',
 			},
 			{
+				input: '/**\n * @returns {DeploymentOptions} {@link DeploymentOptions | deployment settings} for [this project][guide].\n *\n *                              [guide]: /deploy\n */\nfunction load() {}\n',
+				output: '/**\n * @returns {DeploymentOptions} {@link DeploymentOptions | deployment settings} for\n *   [this project][guide].\n *\n *                              [guide]: /deploy\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps a reference definition aligned below an opening inline link',
+			},
+			{
+				input: '/**\n * @returns {DeploymentOptions} The {@link DeploymentOptions | deployment settings} for [this project][guide].\n *\n *                              [guide]: /deploy\n */\nfunction load() {}\n',
+				output: '/**\n * @returns {DeploymentOptions} The\n *   {@link DeploymentOptions | deployment settings} for [this project][guide].\n *\n *                              [guide]: /deploy\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'wraps prose before an inline link above a reference definition',
+			},
+			{
+				input: '/**\n * @param {string} value - Match `"red\n *                         blue"` exactly.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param {string} value - Match `"red\n *                         blue"` exactly.\n */\nfunction load(value) {}\n',
+				printWidth: 80,
+				subject:
+					'keeps literal spaces after a parameter dash in a code span',
+			},
+			{
+				input: '/**\n * @param {string} value - Match `"red\n *                       blue"` exactly.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param {string} value - Match `"red blue"` exactly.\n */\nfunction load(value) {}\n',
+				printWidth: 80,
+				subject: 'joins a code span aligned with the parameter dash',
+			},
+			{
+				input: '/**\n * @param{string} value Match `"red\n *                       blue"` exactly.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param{string} value Match `"red\n *                       blue"` exactly.\n */\nfunction load(value) {}\n',
+				printWidth: 80,
+				subject:
+					'keeps a literal space in a code span when a parameter tag touches its type',
+			},
+			{
+				input: '/**\n * @param{string} value -   Match `"red\n *                       blue"` exactly.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param{string} value -   Match `"red\n *                       blue"` exactly.\n */\nfunction load(value) {}\n',
+				printWidth: 80,
+				subject:
+					'preserves literal spaces in a code span after a padded parameter dash',
+			},
+			{
+				input: '/**\n * @param  {string}  value  Match `"red\n *                          blue"` exactly.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param {string} value Match `"red blue"` exactly.\n */\nfunction load(value) {}\n',
+				printWidth: 80,
+				subject:
+					'joins a code span aligned with a padded parameter description',
+			},
+			{
+				input: '/**\n * @param {string} value - The name of the deployment to load. See {@link load | the\n *                         full guide} for the complete list of supported names and their defaults.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param {string} value - The name of the deployment to load. See\n *     {@link load | the full guide} for the complete list of supported names\n *     and their defaults.\n */\nfunction load(value) {}\n',
+				printWidth: 80,
+				subject:
+					'joins an inline link aligned with the text after a parameter dash',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * @param {string} [value="a b"] Match `"red\n *                               blue"` exactly.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param {string} [value="a b"] Match `"red\n *                               blue"` exactly.\n */\nfunction load(value) {}\n',
+				printWidth: 80,
+				subject:
+					'keeps a continued code span after an optional parameter default',
+			},
+			{
+				input: '/**\n * @typedef {string} Route -\n *       GET /users\n *       GET /users/:id\n */\n',
+				output: '/**\n * @typedef {string} Route -\n *       GET /users\n *       GET /users/:id\n */\n',
+				printWidth: 80,
+				subject:
+					'keeps an indented example after a type alias ending in a dash',
+				tabWidth: 4,
+			},
+			{
+				input: '/** Usage:\n *\n * - Look for `red\n *   blue` in the output.\n */\nfunction load() {}\n',
+				output: '/** Usage:\n *\n * - Look for `red\n *   blue` in the output.\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps literal spaces in list examples below opening prose',
+			},
+			{
+				input: '/**\n *   Usage:\n *\n * 1. Check `red\n *    blue` in the output.\n */\nfunction load() {}\n',
+				output: '/**\n *   Usage:\n *\n * 1. Check `red\n *    blue` in the output.\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'preserves literal spaces in a list below a padded summary',
+			},
+			{
+				input: '/**\n * @callback OnReady Match `"red\n *                   blue"` exactly.\n */\n',
+				output: '/**\n * @callback OnReady Match `"red\n *                   blue"` exactly.\n */\n',
+				printWidth: 80,
+				subject:
+					'keeps a continued code span aligned below a callback name',
+			},
+			{
+				input: '/**\n * Usage:\n *\n * - Look for `red\n *   blue` in the output.\n */\nfunction load() {}\n',
+				output: '/**\n * Usage:\n *\n * - Look for `red blue` in the output.\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'joins aligned list examples after a separate comment opener',
+			},
+			{
+				input: '/**\n * 10. Run `npm run\n *\tbuild` before deployment.\n * 11. Check the notes from\n *     2024. The rules changed.\n */\nfunction load() {}\n',
+				output: '/**\n * 10. Run `npm run\n *\tbuild` before deployment.\n * 11. Check the notes from\n *     2024. The rules changed.\n */\nfunction load() {}\n',
+				printWidth: 40,
+				subject:
+					'preserves a tab in a code span and a numbered continuation in the next item',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * - Set up the project.\n *\t- Run `npm run\n *       build` to check the result.\n */\nfunction load() {}\n',
+				output: '/**\n * - Set up the project.\n *\t- Run `npm run\n *       build` to check the result.\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps literal spaces in a code span when a tab precedes the list marker',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * - Set up the project.\n *\t1. Select the year.\n *       > Use the current year by default.\n */\nfunction load() {}\n',
+				output: '/**\n * - Set up the project.\n *\t1. Select the year.\n *       > Use the current year by default.\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps a quote on its own line when a tab precedes the list marker',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * - Set up the project.\n *\t- Set up the environment.\n *       - Run `npm run\n *       build` before deployment.\n * - Confirm `npm run\n *   check` is available.\n */\nfunction load() {}\n',
+				output: '/**\n * - Set up the project.\n *\t- Set up the environment.\n *       - Run `npm run\n *       build` before deployment.\n * - Confirm `npm run\n *   check` is available.\n */\nfunction load() {}\n',
+				printWidth: 65,
+				subject:
+					'preserves code under a tab-indented parent and in the next item',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * - Set up the project.\n *\t1. Set up the environment.\n *        - Verify the version.\n *       > Use the current release.\n */\nfunction load() {}\n',
+				output: '/**\n * - Set up the project.\n *\t1. Set up the environment.\n *        - Verify the version.\n *       > Use the current release.\n */\nfunction load() {}\n',
+				printWidth: 65,
+				subject:
+					'keeps a quote below a nested item with a tab-indented parent',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * - Set up the project.\n *\n *\t1.\n *      - Run `npm run\n *   build` before deployment.\n */\nfunction load() {}\n',
+				output: '/**\n * - Set up the project.\n *\n *\t1.\n *      - Run `npm run\n *   build` before deployment.\n */\nfunction load() {}\n',
+				printWidth: 65,
+				subject:
+					'preserves spaces in code when a tab precedes a list marker on its own line',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * - Set up the project.\n *\n *\t1.\n *      - Verify the version.\n *       > Use the current release.\n */\nfunction load() {}\n',
+				output: '/**\n * - Set up the project.\n *\n *\t1.\n *      - Verify the version.\n *       > Use the current release.\n */\nfunction load() {}\n',
+				printWidth: 65,
+				subject:
+					'keeps a quote separate when a tab precedes a list marker on its own line',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * - Set up the project.\n *\t1. Select the language.\n *     2. Select the year.\n *       > Use the current year by default.\n *\n * Save the settings before you close the dialog and return to the dashboard.\n */\nfunction load() {}\n',
+				output: '/**\n * - Set up the project.\n *\t1. Select the language.\n *     2. Select the year.\n *       > Use the current year by default.\n *\n * Save the settings before you close the dialog and return to\n * the dashboard.\n */\nfunction load() {}\n',
+				printWidth: 65,
+				subject:
+					'keeps a quote after a tab in an earlier item and wraps separate prose',
+				tabWidth: 4,
+			},
+			{
+				input: '/** Usage:\n *\n * 1. Select the language.\n * 2. Select the year.\n *    2024. The rules changed.\n */\nfunction load() {}\n',
+				output: '/** Usage:\n *\n * 1. Select the language.\n * 2. Select the year.\n *    2024. The rules changed.\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps a numbered continuation that starts a list item in hover text',
+			},
+			{
+				input: '/**\n * {@link load}\n *\n *   1. Select the language.\n *     2024. The rules changed.\n */\nfunction load(value) {}\n',
+				output: '/**\n * {@link load}\n *\n *   1. Select the language.\n *     2024. The rules changed.\n */\nfunction load(value) {}\n',
+				printWidth: 65,
+				subject:
+					'keeps separate list items after a standalone inline link',
+			},
+			{
+				input: '/**\n * @param {string} value - {@link Value | the configured value} for the current project.\n *\n *                         - Enable caching.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param {string} value - {@link Value | the configured value} for\n *   the current project.\n *\n *                         - Enable caching.\n */\nfunction load(value) {}\n',
+				printWidth: 50,
+				subject:
+					'keeps a nested list below a parameter dash and an inline link',
+			},
+			{
+				input: '/**\n * @param {string} value - {@link Explorer} for this deployment.\n *\n * - Enable caching.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param {string} value - {@link Explorer}\n *   for this deployment.\n *\n * - Enable caching.\n */\nfunction load(value) {}\n',
+				printWidth: 40,
+				subject: 'keeps a second bullet level with the parameter dash',
+			},
+			{
+				input: '/**\n * @param {string} value - {@link Explorer} for this deployment.\n *                         2. Enable caching.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param {string} value - {@link Explorer} for\n *   this deployment.\n *                         2. Enable caching.\n */\nfunction load(value) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps the first item above an aligned numbered continuation',
+			},
+			{
+				input: '/**\n * @param {string} value - ExplorerConfiguration for this deployment.\n * 2. Enable caching.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param {string} value - ExplorerConfiguration\n *   for this deployment.\n * 2. Enable caching.\n */\nfunction load(value) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps a numbered list after a long first word in a parameter description',
+			},
+			{
+				input: '/**\n * @param x {@link Options} that control how the deployment behaves when the service restarts after a crash.\n *   - `cache` keeps results.\n */\nfunction load(x) {}\n',
+				output: '/**\n * @param x {@link Options} that control how the deployment behaves when the\n *   service restarts after a crash.\n *   - `cache` keeps results.\n */\nfunction load(x) {}\n',
+				printWidth: 80,
+				subject: 'wraps text after an opening inline link above a list',
+			},
+			{
+				input: '/**\n * @param x {@link Options}\n *   for this deployment.\n *\n *   - `cache` keeps results.\n */\nfunction load(x) {}\n',
+				output: '/**\n * @param x {@link Options}\n *   for this deployment.\n *\n *   - `cache` keeps results.\n */\nfunction load(x) {}\n',
+				printWidth: 80,
+				subject:
+					'keeps an existing break after an opening inline link above a list',
+			},
+			{
+				input: '/**\n * @param output -\n *   {@link Buffer | the buffer} filled\n *   with:\n *                    - Grayscale for unchanged pixels\n *                    - Red for different pixels\n */\nfunction render() {}\n',
+				output: '/**\n * @param output -\n *   {@link Buffer | the buffer} filled\n *   with:\n *                    - Grayscale for unchanged pixels\n *                    - Red for different pixels\n */\nfunction render() {}\n',
+				printWidth: 40,
+				subject:
+					'keeps an existing break before a link above an indented block',
+			},
+			{
+				input: '/**\n * @throws {TypeError} If the value is invalid. See {@link Foo | the full\n *   guide} for details on each of the supported configuration formats and defaults.\n */\nfunction load(x) {}\n',
+				output: '/**\n * @throws {TypeError} If the value is invalid. See {@link Foo | the full guide}\n *   for details on each of the supported configuration formats and defaults.\n */\nfunction load(x) {}\n',
+				printWidth: 80,
+				subject:
+					'joins a split inline link in a typed `@throws` description',
+			},
+			{
+				input: '/**\n * @returns {string[]} Match `"red\n *                     blue"` exactly before adding the result to the list of available colors.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @returns {string[]} Match `"red blue"` exactly before adding\n *   the result to the list of available colors.\n */\nfunction load(value) {}\n',
+				printWidth: 65,
+				subject:
+					'joins an aligned code span after an array return type',
+			},
+			{
+				input: '/**\n * @param value {string[]} Match `"red\n *                         blue"` exactly before adding the result to the list of available colors.\n */\nfunction load(value) {}\n',
+				output: '/**\n * @param value {string[]} Match `"red blue"` exactly before\n *   adding the result to the list of available colors.\n */\nfunction load(value) {}\n',
+				printWidth: 65,
+				subject:
+					'joins a code span after an array type following the parameter name',
+			},
+			{
+				input: '/** Usage:\n *\n * - Run `deploy` only after verifying that all deployment settings are correct and saved\n *   in the project configuration.\n */\nfunction load(value) {}\n',
+				output: '/**\n * Usage:\n *\n * - Run `deploy` only after verifying that all deployment\n *   settings are correct and saved in the project configuration.\n */\nfunction load(value) {}\n',
+				printWidth: 65,
+				subject:
+					'wraps list prose when the code span ends before the line break',
+			},
+			{
+				input: '/** Available options:\n *\n * - Set the cache to keep results. See {@link Foo | the full\n *   guide} for details on each of the supported configuration formats and defaults here.\n */\nfunction load(x) {}\n',
+				output: '/**\n * Available options:\n *\n * - Set the cache to keep results. See {@link Foo | the full guide} for details\n *   on each of the supported configuration formats and defaults here.\n */\nfunction load(x) {}\n',
+				printWidth: 80,
+				subject:
+					'joins a split inline link in a list below opening prose',
+			},
+			{
 				input: '/** Available options:\n *\n * - Cache results until the configuration changes.\n *   - Use a shorter lifetime when running in development mode to avoid unnecessary delays while testing.\n */\nexport function load() {}\n',
 				output: '/** Available options:\n *\n * - Cache results until the configuration changes.\n *   - Use a shorter lifetime when running in development mode to\n *     avoid unnecessary delays while testing.\n */\nexport function load() {}\n',
 				printWidth: 65,
@@ -9618,10 +9877,10 @@ qux();
 			},
 			{
 				input: '/**\n * @param output - {@link Buffer | the buffer} filled with:\n *                    - Grayscale for unchanged pixels\n *                    - Red for different pixels\n */\nfunction render() {}\n',
-				output: '/**\n * @param output -\n *   {@link Buffer | the buffer} filled\n *   with:\n *                    - Grayscale for unchanged pixels\n *                    - Red for different pixels\n */\nfunction render() {}\n',
+				output: '/**\n * @param output - {@link Buffer | the buffer} filled\n *   with:\n *                    - Grayscale for unchanged pixels\n *                    - Red for different pixels\n */\nfunction render() {}\n',
 				printWidth: 40,
 				subject:
-					'keeps a list when an inline link moves below a parameter name',
+					'keeps both bullets nested below the parameter’s opening link',
 			},
 			{
 				input: '/**\n * Read [this @returns {"waiting for confirmation" | "ready"}](https://example.test).\n */\nfunction render() {}\n',
@@ -9731,7 +9990,12 @@ qux();
 			},
 		])('$subject', async (example) => {
 			const { input, output, printWidth, unwrapped = input } = example;
-			const options = { parser, plugins: [pluginTypeScript], printWidth };
+			const options = {
+				parser,
+				plugins: [pluginTypeScript],
+				printWidth,
+				tabWidth: example.tabWidth,
+			};
 			const reference = {
 				...options,
 				parser: BUILT_IN_PARSER_NAMES[parser],
@@ -9744,6 +10008,31 @@ qux();
 			await expect(format(output, options)).resolves.toBe(output);
 			await expect(format(input, reference)).resolves.toBe(output);
 			await expect(format(output, reference)).resolves.toBe(output);
+		});
+
+		test('joins a code span on the second pass after reflow removes a tab', async () => {
+			const input =
+				'/**\n * - Set the cache size in the project\n *\tsettings before you deploy.\n * - Run `npm run\n *   build` to check the result.\n */\nfunction load() {}\n';
+			const first =
+				'/**\n * - Set the cache size in the project\n *   settings before you deploy.\n * - Run `npm run\n *   build` to check the result.\n */\nfunction load() {}\n';
+			const second =
+				'/**\n * - Set the cache size in the project\n *   settings before you deploy.\n * - Run `npm run build` to check the\n *   result.\n */\nfunction load() {}\n';
+
+			for (const name of [parser, BUILT_IN_PARSER_NAMES[parser]]) {
+				const options = {
+					parser: name,
+					plugins: [pluginTypeScript],
+					printWidth: 40,
+					tabWidth: 4,
+				};
+
+				await expect(
+					format(input, { ...options, tsCommentWrap: 'none' })
+				).resolves.toBe(input);
+				await expect(format(input, options)).resolves.toBe(first);
+				await expect(format(first, options)).resolves.toBe(second);
+				await expect(format(second, options)).resolves.toBe(second);
+			}
 		});
 
 		test('keeps inline tags intact when a pipe could start a table', async () => {
