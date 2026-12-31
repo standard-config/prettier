@@ -98,9 +98,10 @@ function createDocSyntax(
 
 	return {
 		...syntax,
+		preserveFrom,
+		tabSeparator: true,
 		isLineKept: (texts, index, lines) =>
 			(keepFirstLine && index === 0) ||
-			index >= preserveFrom ||
 			syntax.isLineKept(texts, index, lines),
 		isUnsafeReflow: (lines) =>
 			lines.some(
@@ -212,6 +213,18 @@ function endsWithQuote({ lines, tag }: Section, tabWidth: number): boolean {
 }
 
 /**
+ * Treats one tab immediately after `*` as a separator. Tag detection and
+ * summary wrapping must agree on where a code fence ends.
+ */
+export function stripTabSeparators(
+	contents: ReadonlyArray<string>
+): ReadonlyArray<string> {
+	return contents.some((line) => line.startsWith('\t'))
+		? contents.map((line) => line.replace(/^\t/, ''))
+		: contents;
+}
+
+/**
  * Splits a documentation comment into its description and block tags. Tags in
  * code, links, or tables don’t start new sections.
  */
@@ -220,11 +233,14 @@ function splitSections(contents: ReadonlyArray<string>): Section[] {
 		return [{ lines: [...contents] }];
 	}
 
-	const texts = getBlockTagText(contents);
+	const markdown = stripTabSeparators(contents);
+	const { ambiguous, texts } = getBlockTagText(markdown);
 	const sections: Section[] = [{ lines: [] }];
 
 	for (const [index, content] of contents.entries()) {
-		const text = texts[index]!;
+		// Keep the original column when deciding whether a tag starts a line.
+		const text =
+			markdown[index] === content ? texts[index]! : `\t${texts[index]!}`;
 		const preserved = PRESERVED_TAG_PATTERN.exec(text);
 		const tag =
 			preserved?.index === 0 ? preserved[1] : TAG_PATTERN.exec(text)?.[1];
@@ -243,7 +259,13 @@ function splitSections(contents: ReadonlyArray<string>): Section[] {
 				? `${body}\n`
 				: body;
 
-		if (preserved !== null || AMBIGUOUS_TAG_PATTERN.test(line)) {
+		// Markdown can include a tag in a block such as a table. Keep the block
+		// intact and protect the possible tag body that follows it.
+		if (
+			preserved !== null ||
+			AMBIGUOUS_TAG_PATTERN.test(line) ||
+			(ambiguous.has(index) && TAG_PATTERN.test(content.trimStart()))
+		) {
 			section.preserveFrom ??= section.lines.length;
 		}
 
@@ -268,15 +290,17 @@ function formatSection(
 	}
 
 	if (tag === undefined) {
-		const shiftedMargin =
+		const first = contents[0] ?? '';
+		const checkJoins =
 			openingLine !== '' ||
-			/^(?:[ \t]|\{@)/.test(contents[0] ?? '') ||
+			/^(?:[ \t]|\{@)/.test(first) ||
+			TAG_PATTERN.test(first) ||
 			contents.some((line) => line.startsWith('\t'));
 
 		return getCommentUnits(
 			contents.map(toLine),
 			createDocSyntax(syntax, keepFirstLine, section),
-			shiftedMargin ? { isUnsafeJoin: isUnsafeSummaryJoin } : {}
+			checkJoins ? { isUnsafeJoin: isUnsafeSummaryJoin } : {}
 		);
 	}
 

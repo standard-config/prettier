@@ -12,6 +12,16 @@ export type CommentSyntax = {
 	 */
 	marker: string;
 	/**
+	 * Index of the first line to preserve through the end of the comment
+	 * section, including blank lines.
+	 */
+	preserveFrom?: number;
+	/**
+	 * Treats a tab immediately after the marker as one separator when reading
+	 * Markdown. Any further indentation belongs to the content.
+	 */
+	tabSeparator?: boolean;
+	/**
 	 * Returns whether a marker must stay on its source line. The line includes
 	 * its comment marker and can still start or continue a list item.
 	 */

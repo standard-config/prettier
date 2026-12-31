@@ -122,9 +122,14 @@ export function hasOnlyParagraphs(texts: ReadonlyArray<string>): boolean {
 
 /**
  * Returns paragraph text where a tag can start, including emphasized text.
- * Preserves source columns while skipping links and other inline markup.
+ * Preserves source columns while skipping links and other inline markup. Marks
+ * lines in headings, HTML blocks, and tables that can hide block tags.
  */
-export function getParagraphText(texts: ReadonlyArray<string>): string[] {
+export function getParagraphText(texts: ReadonlyArray<string>): {
+	ambiguous: ReadonlySet<number>;
+	lines: string[];
+} {
+	const ambiguous = new Set<number>();
 	const lines = texts.map(() => '');
 
 	const visit = (
@@ -132,6 +137,17 @@ export function getParagraphText(texts: ReadonlyArray<string>): string[] {
 		inParagraph = false,
 		quoteStart?: number
 	): void => {
+		if (type === 'heading' || type === 'html' || type === 'table') {
+			const first = toPoint(position.start).line;
+			const last = toPoint(position.end).line;
+
+			for (let line = first; line <= last; line += 1) {
+				ambiguous.add(line);
+			}
+
+			return;
+		}
+
 		const prose = inParagraph || type === 'paragraph';
 		const quote =
 			type === 'blockquote' ? toPoint(position.start).line : quoteStart;
@@ -165,7 +181,7 @@ export function getParagraphText(texts: ReadonlyArray<string>): string[] {
 	};
 
 	visit(parse(texts.join('\n')));
-	return lines;
+	return { ambiguous, lines };
 }
 
 /**

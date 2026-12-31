@@ -33,6 +33,7 @@ import {
 } from '../create-comment-syntax/index.ts';
 import formatDocComment, {
 	DOC_TAG_PATTERN,
+	stripTabSeparators,
 } from '../format-doc-comment/index.ts';
 
 type BlockComment = {
@@ -224,12 +225,22 @@ export default function formatBlockComments(
 function canMerge({ contents, isDocComment }: BlockComment): boolean {
 	const markdown = maskInlineTags(contents);
 
-	// Merging would make the next comment part of a tag’s description.
-	return (
-		(!isDocComment ||
-			!markdown.some((line) => DOC_TAG_PATTERN.test(line))) &&
-		hasOnlyParagraphs(markdown)
-	);
+	if (isDocComment) {
+		// Merging would make the next comment part of a tag’s description.
+		if (markdown.some((line) => DOC_TAG_PATTERN.test(line))) {
+			return false;
+		}
+
+		// A merged comment can have a different margin. Only merge prose that
+		// reads as paragraphs with either interpretation of a tab.
+		const summary = stripTabSeparators(markdown);
+
+		if (summary !== markdown && !hasOnlyParagraphs(summary)) {
+			return false;
+		}
+	}
+
+	return hasOnlyParagraphs(markdown);
 }
 
 function formatContents(

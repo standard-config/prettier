@@ -181,6 +181,15 @@ export function getCommentUnits(
 			return node.lines;
 		}
 
+		// Keep the paragraph intact. Depending on the reader, a tab after the
+		// marker can separate it from prose or indent a code block.
+		if (
+			syntax.tabSeparator &&
+			node.lines[0]!.startsWith(`${syntax.marker}\t`)
+		) {
+			return node.lines;
+		}
+
 		const prefix = toCommentLine(node.lead, syntax);
 		const continuation = toCommentLine(node.indent, syntax);
 		return (
@@ -329,15 +338,18 @@ export function findLiteralBlockLines(
  */
 function readMarkdown(
 	lines: ReadonlyArray<string>,
-	{ isDirectiveTag, marker }: CommentSyntax,
+	{ isDirectiveTag, marker, tabSeparator }: CommentSyntax,
 	description?: ReadonlyArray<string>
 ) {
 	const markerPattern = getMarkerPattern(marker);
 	const contents =
 		description ??
-		lines.map((line) =>
-			line.replace(markerPattern, '').replace(/^ (?! *\t)/, '')
-		);
+		lines.map((line) => {
+			const text = line.replace(markerPattern, '');
+			return tabSeparator && text.startsWith('\t')
+				? text.slice(1)
+				: text.replace(/^ (?! *\t)/, '');
+		});
 
 	// A directive like a TypeScript triple-slash reference takes precedence
 	// over an HTML block. Keep source columns intact inside inline tags.
@@ -424,13 +436,14 @@ function selectNodes(
 	syntax: CommentSyntax
 ): CommentNode[] {
 	const { blocks, contents, lines } = source;
+	const { preserveFrom = Number.POSITIVE_INFINITY } = syntax;
 	const nodes: CommentNode[] = [];
 	let next = 0;
 
 	const selectBetweenBlocks = (end: number) => {
 		for (; next < end; next += 1) {
 			nodes.push(
-				contents[next]!.trim() === ''
+				next < preserveFrom && contents[next]!.trim() === ''
 					? EMPTY_NODE
 					: {
 							lines: [lines[next]!],
@@ -684,6 +697,7 @@ function getKeptType(
 
 	// Keep comment dividers separate so the prose below can wrap independently.
 	if (
+		index >= (syntax.preserveFrom ?? Number.POSITIVE_INFINITY) ||
 		DIVIDER_PATTERN.test(text) ||
 		syntax.isLineKept(texts, index, lines) ||
 		syntax.hasLineSensitiveMarker?.(lines[index]!) === true

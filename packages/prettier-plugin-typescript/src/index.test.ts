@@ -9308,6 +9308,135 @@ qux();
 				tabWidth: 4,
 			},
 			{
+				input: '/**\n * - Set up the project.\n *\n *\t1.\n *        - Run the build\n * before deployment.\n */\nfunction load() {}\n',
+				output: '/**\n * - Set up the project.\n *\n *\t1.\n *        - Run the build\n * before deployment.\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps prose out of indented code after a tab and an empty list marker',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * - Choose a build environment.\n *\t- Add these steps to your workflow:\n *\n *         - run: echo "a   b"\n *           name: Check spacing\n *\n * Run the workflow locally before publishing the changes.\n */\nfunction load() {}\n',
+				output: '/**\n * - Choose a build environment.\n *\t- Add these steps to your workflow:\n *\n *         - run: echo "a   b"\n *           name: Check spacing\n *\n * Run the workflow locally before\n * publishing the changes.\n */\nfunction load() {}\n',
+				printWidth: 40,
+				subject:
+					'preserves YAML in a tab-indented list item and wraps the following prose',
+				tabWidth: 2,
+			},
+			{
+				input: '/**\n * Uses the configured label.\n *\n * ```text\n * sample\n *\t```\n *\n * @default\n *\n * "one   two three four five six"\n *\n * @see\n *\n * More information about the project in our guide\n */\nfunction load() {}\n',
+				output: '/**\n * Uses the configured label.\n *\n * ```text\n * sample\n *\t```\n *\n * @default\n *\n * "one   two three four five six"\n *\n * @see\n *\n * More information about the project in our guide\n */\nfunction load() {}\n',
+				printWidth: 40,
+				subject:
+					'preserves tags after a closing fence preceded by a tab',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * Performs a health check:\n *\t```js\n *\tcheck();\n *\t```\n *//**\n * Returns the current status.\n */\nfunction load() {}\n',
+				output: '/**\n * Performs a health check:\n *\t```js\n *\tcheck();\n *\t```\n */\n\n/**\n * Returns the current status.\n */\nfunction load() {}\n',
+				printWidth: 40,
+				subject:
+					'separates touching comments when a tab precedes a code fence',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * Returns the current status.\n *//**\n * Performs a health check:\n *\t- Check the server.\n *\t- Inspect the response.\n */\nfunction load() {}\n',
+				output: '/**\n * Returns the current status.\n */\n\n/**\n * Performs a health check:\n *\t- Check the server.\n *\t- Inspect the response.\n */\nfunction load() {}\n',
+				printWidth: 40,
+				subject:
+					'separates touching comments when the second contains a list after a tab',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * Builds a page.\n *\n *\t@default\n *\t`first\n *\n *\n *\tlast`\n */\nfunction load() {}\n',
+				output: '/**\n * Builds a page.\n *\n *\t@default\n *\t`first\n *\n *\n *\tlast`\n */\nfunction load() {}\n',
+				printWidth: 40,
+				subject: 'preserves blank lines in a default value after a tab',
+				tabWidth: 4,
+			},
+			{
+				input: '/**\n * Maps status codes to labels.\n *\n *\t| Code | Label |\n *\t| ---- | ----- |\n *\t| 200  | OK    |\n * @example\n *\n * // Look up the label.\n * const label = toLabel(200);\n * print(label);\n */\nfunction load() {}\n',
+				output: '/**\n * Maps status codes to labels.\n *\n *\t| Code | Label |\n *\t| ---- | ----- |\n *\t| 200  | OK    |\n * @example\n *\n * // Look up the label.\n * const label = toLabel(200);\n * print(label);\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps example code on separate lines after a tab-indented table',
+			},
+			{
+				input: '/**\n * Maps status codes to labels.\n *\n * | Code | Label |\n * | ---- | ----- |\n * | 200  | OK    |\n * @default\n *\n * "not   found"\n */\nfunction load() {}\n',
+				output: '/**\n * Maps status codes to labels.\n *\n * | Code | Label |\n * | ---- | ----- |\n * | 200  | OK    |\n * @default\n *\n * "not   found"\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'preserves spaces in a default when Markdown includes the tag in a table',
+			},
+			{
+				input: '/**\n * The tag looks like this:\n *\n * ```text\n * @example\n * ```\n *\n * Add one example for each way to call the function.\n */\nfunction load() {}\n',
+				output: '/**\n * The tag looks like this:\n *\n * ```text\n * @example\n * ```\n *\n * Add one example for each way to call\n * the function.\n */\nfunction load() {}\n',
+				printWidth: 40,
+				subject: 'wraps prose below a fenced example of a block tag',
+			},
+			{
+				input: '/** Maps status codes to labels.\n *\n *\t@example\n *\n * const label = toLabel(200);\n * print(label);\n */\nfunction load() {}\n',
+				output: '/** Maps status codes to labels.\n *\n *\t@example\n *\n * const label = toLabel(200);\n * print(label);\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps example lines after a tab when the summary starts on the opening line',
+			},
+			{
+				input: '/** Maps status codes to labels.\n *\n * ```text\n *\t@example\n * ```\n *\n * Add one example for each way to call the function.\n */\nfunction load() {}\n',
+				output: '/** Maps status codes to labels.\n *\n * ```text\n *\t@example\n * ```\n *\n * Add one example for each way to call\n * the function.\n */\nfunction load() {}\n',
+				printWidth: 40,
+				subject:
+					'wraps prose below a fenced tag with a tab after the star',
+			},
+			{
+				input: '/**\n * {@link load} maps codes to labels.\n *\n *\t@default\n *\n * "not   found"\n */\nfunction load() {}\n',
+				output: '/**\n * {@link load} maps codes to labels.\n *\n *\t@default\n *\n * "not   found"\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps spaces in a default after a tab when the summary starts with a link',
+			},
+			{
+				input: '/** Loads the release notes:\n *\n * ```md\n * - Install the package:\n *\t```sh\n *\tnpm install\n *\t```\n * ```\n *\n * Returns the notes for the latest release.\n * @default\n *\n * "not   found"\n */\nfunction load() {}\n',
+				output: '/** Loads the release notes:\n *\n * ```md\n * - Install the package:\n *\t```sh\n *\tnpm install\n *\t```\n * ```\n *\n * Returns the notes for the latest release.\n * @default\n *\n * "not   found"\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'keeps a default separate from prose after a nested fence with tabs',
+			},
+			{
+				input: '/**\n * {@link load} loads the notes:\n *\n * ```md\n * - Install the package:\n *\t```sh\n *\tnpm install\n *\t```\n * ```\n *\n *\t@example\n *\n * const notes = render();\n * print(notes);\n */\nfunction load() {}\n',
+				output: '/**\n * {@link load} loads the notes:\n *\n * ```md\n * - Install the package:\n *\t```sh\n *\tnpm install\n *\t```\n * ```\n *\n *\t@example\n *\n * const notes = render();\n * print(notes);\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'preserves example code after a nested fence and a tab before the tag',
+			},
+			{
+				input: '/**\n * Returns the current status.\n *//** Performs a health check:\n *\t- Check the server.\n *\t- Inspect the response.\n */\nfunction load() {}\n',
+				output: '/**\n * Returns the current status.\n */\n\n/** Performs a health check:\n *\t- Check the server.\n *\t- Inspect the response.\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'separates touching comments when a tabbed list follows prose on the opening line',
+			},
+			{
+				input: '/**\n * Returns the current status.\n *//**\n * {@link check}\n *\t```js\n *\tcheck();\n *\t```\n */\nfunction load() {}\n',
+				output: '/**\n * Returns the current status.\n */\n\n/**\n * {@link check}\n *\t```js\n *\tcheck();\n *\t```\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject:
+					'separates touching comments when a tabbed fence follows an inline link',
+			},
+			{
+				input: '/**\n * Returns the current status.\n *//** Performs a health check:\n *\tRun it before deployment.\n */\nfunction load() {}\n',
+				output: '/**\n * Returns the current status.\n *\n * Performs a health check: Run it before deployment.\n */\nfunction load() {}\n',
+				printWidth: 80,
+				subject: 'merges touching prose across a tabbed continuation',
+			},
+			{
+				input: '/**\n * Save the settings\n *\tbefore running the command.\n *\n *\t\t- Run   the build\n *\t\t  before deployment.\n */\nfunction load() {}\n',
+				output: '/**\n * Save the settings before running the\n * command.\n *\n *\t\t- Run   the build\n *\t\t  before deployment.\n */\nfunction load() {}\n',
+				printWidth: 40,
+				subject:
+					'joins prose across a tab after the star and keeps a second tab as indentation',
+			},
+			{
 				input: '/**\n * - Set up the project.\n *\n *\t1.\n *      - Run `npm run\n *   build` before deployment.\n */\nfunction load() {}\n',
 				output: '/**\n * - Set up the project.\n *\n *\t1.\n *      - Run `npm run\n *   build` before deployment.\n */\nfunction load() {}\n',
 				printWidth: 65,

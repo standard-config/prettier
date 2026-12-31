@@ -16,6 +16,8 @@ test('exposes valid types', () => {
 
 	expectTypeOf<CommentSyntax>().toEqualTypeOf<{
 		marker: string;
+		preserveFrom?: number;
+		tabSeparator?: boolean;
 		hasLineSensitiveMarker?: (line: string) => boolean;
 		isBlockKept: (line: string) => boolean;
 		isDirective: (text: string) => boolean;

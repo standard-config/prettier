@@ -10,13 +10,17 @@ const INLINE_TAG_DELIMITER_PATTERN = /[$`\\\n]/;
  * Hides `@` inside inline tags and other examples. Preserves the surrounding
  * text so the opening brace in `@param{@link Foo}` still ends the tag name.
  */
-export function getBlockTagText(contents: ReadonlyArray<string>): string[] {
-	const prose = getParagraphText(maskInlineTags(contents));
-	return contents.map((line, index) =>
+export function getBlockTagText(contents: ReadonlyArray<string>): {
+	ambiguous: ReadonlySet<number>;
+	texts: string[];
+} {
+	const { ambiguous, lines } = getParagraphText(maskInlineTags(contents));
+	const texts = contents.map((line, index) =>
 		line.replaceAll('@', (_, column: number) =>
-			prose[index]![column] === '@' ? '@' : '.'
+			lines[index]![column] === '@' ? '@' : '.'
 		)
 	);
+	return { ambiguous, texts };
 }
 
 /**
