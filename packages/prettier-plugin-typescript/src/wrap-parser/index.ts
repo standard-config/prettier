@@ -136,7 +136,7 @@ export default function wrapParser(
 		const wrappedText =
 			(options as PluginOptions).tsCommentWrap === 'none'
 				? preprocessedText
-				: await wrapComments(preprocessedText, name, options);
+				: await wrapComments(preprocessedText, name, options, !prior);
 
 		return separateShebangLine(wrappedText, options);
 	};

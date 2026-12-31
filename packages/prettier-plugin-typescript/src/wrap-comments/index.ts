@@ -17,6 +17,7 @@ import { isFlowFile } from '../create-oxc-parser/index.ts';
 import findComments, { isOnOwnLine } from '../find-comments/index.ts';
 import mapCursor from '../map-cursor/index.ts';
 import moveTrailingComments from '../move-trailing-comments/index.ts';
+import parseOxc from '../parse-oxc/index.ts';
 import { skipWhitespaceForward } from '../skip-whitespace/index.ts';
 
 /**
@@ -26,7 +27,8 @@ import { skipWhitespaceForward } from '../skip-whitespace/index.ts';
 export default async function wrapComments(
 	text: string,
 	name: ParserName,
-	options: ParserOptions
+	options: ParserOptions,
+	usesBaseParser: boolean
 ): Promise<string> {
 	const move = (options as PluginOptions).tsCommentWrap !== 'full-line';
 
@@ -52,6 +54,29 @@ export default async function wrapComments(
 		})
 	) {
 		return text;
+	}
+
+	// The `//` in a URL can look like a trailing comment. When Oxc is the
+	// active parser, it can rule out line comments without printing the file.
+	// Skip the extra parse if a line comment already looks likely.
+	if (
+		usesBaseParser &&
+		(name === 'oxc-ts' ||
+			(name === 'oxc' && !isFlowFile(text, options.filepath))) &&
+		!/(?:^|\s)\/\//.test(text)
+	) {
+		try {
+			const language = name === 'oxc' ? 'js' : 'ts';
+			const { comments } = parseOxc(text, options.filepath, language);
+
+			// The printer can wrap block comments without this pass.
+			if (comments.every(({ type }) => type === 'Block')) {
+				return text;
+			}
+		} catch {
+			// Finding comments would fail too. Let Prettier report the error.
+			return text;
+		}
 	}
 
 	const found = await findComments(text, name, options);

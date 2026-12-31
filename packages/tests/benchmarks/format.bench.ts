@@ -193,6 +193,12 @@ const examples: Example[] = [
 		output: withURL,
 	},
 	{
+		name: 'a URL and a block comment that needs wrapping',
+		parser: 'oxc-ts',
+		input: `/** Register each worker with its own address before falling back to the shared pool. */\n${withURL}`,
+		output: `/**\n * Register each worker with its own address before falling back to the shared\n * pool.\n */\n${withURL}`,
+	},
+	{
 		name: 'one trailing comment',
 		parser: 'oxc-ts',
 		input: `${workers}${fallback} // Fall back to the shared pool.\n`,

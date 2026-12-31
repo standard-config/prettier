@@ -50,10 +50,8 @@ export default function parseOxc(
 		const fatalError = result.errors.find(isFatalError);
 
 		if (!htmlComment && !fatalError) {
-			return {
-				comments: result.comments,
-				program: result.program as unknown as OxcNode,
-			};
+			// Keep `program` lazy for callers that only need comments.
+			return result as typeof result & { program: OxcNode };
 		}
 
 		firstError ??= htmlComment

@@ -1,6 +1,7 @@
 import type { Options } from 'prettier';
 import { format, formatWithCursor } from 'prettier';
-import { expect, test } from 'vite-plus/test';
+import { parsers } from 'prettier/plugins/typescript';
+import { expect, test, vi } from 'vite-plus/test';
 import * as plugin from '../index.ts';
 
 async function wrap(text: string, options: Options = {}): Promise<string> {
@@ -25,6 +26,75 @@ async function wrapAndCheckStability(
 
 test('leaves text without comments unchanged', async () => {
 	await expect(wrap('foo();\n')).resolves.toBe('foo();\n');
+});
+
+test.each(['oxc', 'oxc-ts'] as const)(
+	'skips an extra formatting pass for URLs but moves trailing comments with `%s`',
+	async (parser) => {
+		using parse = vi.spyOn(plugin.parsers[parser], 'parse');
+		const options = { parser, printWidth: 80 };
+		const call = 'fetch("https://example.com");';
+		const input = `${call}\n`;
+
+		await expect(wrap(input, options)).resolves.toBe(input);
+		expect(parse).toHaveBeenCalledTimes(1);
+
+		parse.mockClear();
+
+		await expect(
+			wrap(`/** Load the cache. */\n${input}`, options)
+		).resolves.toBe(`/**\n * Load the cache.\n */\n${input}`);
+		expect(parse).toHaveBeenCalledTimes(1);
+
+		await expect(
+			wrapAndCheckStability(`${call}// Refresh the cache.\n`, options)
+		).resolves.toBe(`// Refresh the cache.\n${call}\n`);
+	}
+);
+
+test.each(['oxc', 'oxc-ts'] as const)(
+	'reports syntax errors during the main `%s` parse when a string contains a URL',
+	async (parser) => {
+		using parse = vi.spyOn(plugin.parsers[parser], 'parse');
+		const input = 'fetch("https://example.com");\nconst next = {';
+
+		await expect(wrap(input, { parser })).rejects.toBeInstanceOf(
+			SyntaxError
+		);
+		expect(parse).toHaveBeenCalledTimes(1);
+	}
+);
+
+test('moves a trailing comment attached directly to a Flow declaration', async () => {
+	const input =
+		'/* @flow */\nopaque type Token = string;// Keep tokens distinct.\n';
+	const options = { parser: 'oxc', printWidth: 80 };
+	const output =
+		'/* @flow */\n// Keep tokens distinct.\nopaque type Token = string;\n';
+
+	await expect(
+		wrap(input, { ...options, tsCommentWrap: 'none' })
+	).resolves.toBe(
+		'/* @flow */\nopaque type Token = string; // Keep tokens distinct.\n'
+	);
+	await expect(wrapAndCheckStability(input, options)).resolves.toBe(output);
+	await expect(
+		wrapAndCheckStability(input, { ...options, parser: 'babel' })
+	).resolves.toBe(output);
+});
+
+test('uses the earlier parser to find a comment that looks like JSX text', async () => {
+	const options = {
+		filepath: 'value.ts',
+		parser: 'oxc',
+		plugins: [{ parsers: { oxc: parsers.typescript } }, plugin],
+		printWidth: 80,
+	};
+	const input = 'const item = <Item>value;// Keep </Item> here.\n';
+
+	await expect(wrapAndCheckStability(input, options)).resolves.toBe(
+		'// Keep </Item> here.\nconst item = <Item>value;\n'
+	);
 });
 
 test('wraps comment groups at their printed indentation', async () => {
