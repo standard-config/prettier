@@ -24,6 +24,7 @@
 		"vite-plus": "catalog:"
 	},
 	"scripts": {
+		"bench": "pnpm build && pnpm --filter @standard-config/tests bench",
 		"build": "pnpm --filter @standard-config/prettier build",
 		"build:editorconfig": "pnpm --filter @standard-config/prettier build:editorconfig",
 		"fix": "pnpm build && pnpm format && pnpm lint && pnpm format",

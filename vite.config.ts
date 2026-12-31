@@ -1,9 +1,15 @@
-import { defineOxlintConfig } from '@standard-config/oxlint';
-import { configStylisticConfigFiles } from '@standard-config/oxlint-stylistic';
+import {
+	configCoreTestFiles,
+	defineOxlintConfig,
+} from '@standard-config/oxlint';
+import {
+	configStylisticConfigFiles,
+	configStylisticTestFiles,
+} from '@standard-config/oxlint-stylistic';
 import { defineConfig } from 'vite-plus';
 
 const IGNORE_PATTERNS = [
-	/* prettier-ignore */
+	'packages/tests/benchmarks/fixtures/**',
 	'packages/tests/fixtures/**',
 ];
 
@@ -34,6 +40,16 @@ export default defineConfig({
 	lint: defineOxlintConfig({
 		ignorePatterns: IGNORE_PATTERNS,
 		overrides: [
+			{
+				files: [
+					/* prettier-ignore */
+					'*.bench.ts',
+				],
+				rules: {
+					...configCoreTestFiles.rules,
+					...configStylisticTestFiles.rules,
+				},
+			},
 			{
 				files: [
 					/* prettier-ignore */

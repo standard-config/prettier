@@ -9,7 +9,7 @@
 ## General
 
 - **Disclosure:** The repository is public and open source.
-- **Layout:** `packages/prettier` publishes `@standard-config/prettier`. `packages/prettier-plugin-shell` and `packages/prettier-plugin-typescript` are private Prettier plugins. `packages/utilities` contains the private `@standard-config/utilities` package, and `packages/tests` holds integration tests and fixtures.
+- **Layout:** `packages/prettier` publishes `@standard-config/prettier`. `packages/prettier-plugin-shell` and `packages/prettier-plugin-typescript` are private Prettier plugins. `packages/utilities` contains the private `@standard-config/utilities` package, and `packages/tests` holds benchmarks, integration tests, and fixtures.
 - **Base config:** Put defaults at the top level when they apply wherever the option is read. Reserve built-in overrides for file-specific values. Moving a value must preserve default output byte for byte, including embedded code and files that Prettier recognizes but the override’s patterns miss. Audit changes against the [config contract](.agents/PROJECT.md#config-contract).
 - **Override patterns:** List `tsconfig` patterns before `jsconfig` patterns in their shared override, with the exact file name first in each pair.
 - **Sort orders:** When the [base config](packages/prettier/src/base-config/index.ts) documents complete field coverage for a file pattern, list every supported, non-deprecated top-level key explicitly, even when the fallback order would put it in the same position. When reporting a missing key, suggest where to place it. Preserve any documented coverage of nested fields.
@@ -51,3 +51,42 @@
 - **Oxc parity options:** Keep `OPTION_SETS.config` in the [parity cases](packages/prettier-plugin-typescript/src/oxc-parity-cases/index.ts) as a separate literal containing only the built-in Prettier formatting options set globally in the [base config](packages/prettier/src/base-config/index.ts). Update both in the same change when adding, changing, or removing one of those options.
 - **Oxc parser parity:** Compare `oxc` with Prettier’s built-in `babel` parser and `oxc-ts` with its `typescript` parser. Except in the [cases recorded under Oxc Parser Parity](.agents/PROJECT.md#oxc-parser-parity), match the text Prettier prints with the built-in parser and the same options for code both parsers accept, even when that output reflects a Prettier bug. If a built-in node range includes a comment or other text outside the node and causes different output or a formatting error, keep the Oxc range accurate and follow **Dependency workarounds**. Keep the [parser tests](packages/prettier-plugin-typescript/src/create-oxc-parser/index.test.ts) and [plugin tests with comment reflow](packages/prettier-plugin-typescript/src/index.test.ts) free of output exceptions.
 - **Parity findings:** Include the input, formatting options, and each parser’s formatted text or diagnostic. Give the affected node ranges from the built-in parser’s syntax tree and quote the source text they cover. For a finding against Oxc, use that evidence to rule out each recorded exception to **Oxc parser parity**.
+
+## Test Organization
+
+- **Benchmarks:** Keep [benchmarks](#run-benchmarks), their fixtures, and their Vitest configuration in `packages/tests/benchmarks/`.
+
+## Performance
+
+- **Performance:** Reuse each plugin’s analysis of the document when the code stays clear. Justify new passes over the document or its comments and extra formatter calls per comment or paragraph. For those changes and for code optimizations, compare repeated timings before and after the change under the same conditions. Include code without comments, typical mixed content, and cases that exercise the affected path. Accept a repeatable slowdown when it’s confined to an uncommon input, protects a formatting guarantee, and avoiding it would introduce disproportionate complexity. Report the measured cost and rationale. Resolve other repeatable slowdowns or raise the trade-off for a decision.
+- **Formatting coverage:** For every timed case, compare comment edits and formatted output before and after the change with identical inputs and options. Check which comments wrap, move, convert, or stay intact, including directive targets. Assess behavior changes under [Plugins](#plugins). Exclude gains from formatting fewer comments. If an optimization reduces coverage, restore it or raise the trade-off for a decision.
+
+### Run Benchmarks
+
+Run `pnpm bench` locally to build the config and time each [fixture](packages/tests/benchmarks/fixtures) with Vitest. Add a case if the fixtures miss the affected path. Keep the fixtures out of automatic formatting.
+
+Choose inputs and expected outputs that let the [benchmark](packages/tests/benchmarks/format.bench.ts) verify each intended edit and safeguard. Before timing an already formatted document, check that each build formats the source and preserves the expected output on the next pass. Unchanged text alone doesn’t establish that the plugin formatted the comments.
+
+Before editing, save the baseline build. Replace `<baseline-directory>` with the absolute path to a fresh temporary directory outside the repository. Link the config’s installed dependencies so both builds use the same versions. If you expect output to change, use `pnpm bench` in place of `pnpm build` to record the original timings.
+
+```sh
+pnpm build
+```
+
+```sh
+cp packages/prettier/dist/index.mjs "<baseline-directory>/index.mjs"
+```
+
+```sh
+ln -s "$PWD/packages/prettier/node_modules" "<baseline-directory>/node_modules"
+```
+
+After editing, run both builds together. The command rebuilds the current config and loads the saved file as executable code. Use only a build you trust.
+
+```sh
+BENCHMARK_BASELINE="<baseline-directory>/index.mjs" pnpm bench
+```
+
+The benchmark checks formatting coverage and compares output before timing each case in both orders. A difference in output stops that case. For intentional changes, apply the [formatting coverage rules](#performance), update the affected expectations, and compare separate `pnpm bench` runs from before and after the edit.
+
+Report the change in median time per document and the variability across runs. Keep results out of version control. Report startup in a fresh Node.js process separately from repeated formatting. Compare `all`, `full-line`, and `none` on the same input to estimate the cost of moving trailing comments and wrapping prose.

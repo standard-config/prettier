@@ -1,3 +1,4 @@
 *.snap
 .editorconfig
+packages/tests/benchmarks/fixtures
 pnpm-lock.yaml

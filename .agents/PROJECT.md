@@ -77,7 +77,7 @@ A value can move to the top level only if the override matches every file in whi
 
 The shell and TypeScript plugins each support only one registration per formatting call. This limit covers repeated entries for the same object and separately loaded copies of any version.
 
-When Prettier selects a TypeScript plugin parser, it [delegates `preprocess` and `parse`](../packages/prettier-plugin-typescript/src/plugin-hooks/index.ts) to the nearest earlier parser registered under the selected name. Both hooks share that parser, even when it’s loaded lazily. If it omits `preprocess`, no earlier preprocessor runs. The plugin uses the earlier parser’s location functions during delegation and after a successful parse.
+When Prettier selects a TypeScript plugin parser, it [delegates `preprocess` and `parse`](../packages/prettier-plugin-typescript/src/plugin-hooks/index.ts) to the nearest earlier parser registered under the selected name. Both hooks share that parser, even when it’s loaded lazily. If it omits `preprocess`, no earlier preprocessor runs. By default, the plugin uses the earlier parser’s location functions during delegation and after a successful parse. An override of `options.locStart` or `options.locEnd` takes precedence and carries over between hooks.
 
 Earlier parsers must use the same `astFormat` and leave `options.plugins`, `options.parser`, and `options.astFormat` unchanged. If a later plugin registers the same name, Prettier selects that plugin’s parser instead.
 
@@ -133,7 +133,7 @@ When a matching override sets `plugins`, Prettier replaces the entire list. The 
 
 Prettier checks every option in effect for a file against its active plugins. That includes options from earlier matching overrides, such as the Markdown override’s `shUseTabs` setting.
 
-[`transformConfig`](../packages/prettier/src/transform-config/index.ts) prepends a plugin to every `plugins` list, even an empty one. It declares every shipped plugin’s options so Prettier recognizes options such as `jsonSortOrder` when formatting a TypeScript file. Prettier uses the last declaration of each plugin option, so active plugins take precedence over these fallback declarations.
+[`transformConfig`](../packages/prettier/src/transform-config/index.ts) prepends a plugin to every `plugins` list, even an empty one. It declares every shipped plugin’s options so Prettier recognizes options such as `jsonSortOrder` when formatting a TypeScript file. Prettier uses the last plugin’s definition of each option across languages unless Prettier core defines it. Active plugins take precedence over these fallback declarations.
 
 ### Oxc Parser Inference
 

@@ -20,6 +20,7 @@
 		"vite-plus": "catalog:"
 	},
 	"scripts": {
+		"bench": "vp test bench --config benchmarks/vitest.config.ts",
 		"fixtures:scramble": "prettier --config fixtures/config.mts --write fixtures",
 		"fixtures:unscramble": "pnpm prettier --config prettier.config.ts --write fixtures",
 		"test": "vp test",
