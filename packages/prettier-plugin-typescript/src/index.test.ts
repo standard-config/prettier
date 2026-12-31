@@ -9328,6 +9328,53 @@ qux();
 					'keeps `@returns` on the opening line so its link definition stays aligned',
 			},
 			{
+				input: '// - Expect `"red\n//    blue"` in the output.\n//\n// Other callers can use the default settings for this operation.\nfunction parse() {}\n',
+				output: '// - Expect `"red\n//    blue"` in the output.\n//\n// Other callers can use the default\n// settings for this operation.\nfunction parse() {}\n',
+				printWidth: 40,
+				subject:
+					'preserves spaces beyond a list marker inside a code span',
+			},
+			{
+				input: '// 1. Expect `"red\n//   blue"` in the output.\n//\n// Other callers can use the default settings for this operation.\nfunction parse() {}\n',
+				output: '// 1. Expect `"red\n//   blue"` in the output.\n//\n// Other callers can use the default\n// settings for this operation.\nfunction parse() {}\n',
+				printWidth: 40,
+				subject:
+					'preserves partial indentation inside an ordered list’s code span',
+			},
+			{
+				input: '/**\n * 1. Select the type.\n *    -\tCheck `"red\n *    \tblue"` exactly.\n */\nfunction parse() {}\n',
+				output: '/**\n * 1. Select the type.\n *    -\tCheck `"red\n *    \tblue"` exactly.\n */\nfunction parse() {}\n',
+				printWidth: 40,
+				subject: 'preserves a literal tab in a nested list’s code span',
+			},
+			{
+				input: '/**\n * @param {string} x See `"red\n *                    blue"` in the output.\n */\nfunction parse(x) {\n  return x;\n}\n',
+				output: '/**\n * @param {string} x See `"red\n *                    blue"` in the output.\n */\nfunction parse(x) {\n  return x;\n}\n',
+				printWidth: 40,
+				subject:
+					'preserves spaces beyond a tag description’s alignment in a code span',
+			},
+			{
+				input: '/**\n * @param {string} x See `"red\n *                   blue"` in the output.\n */\nfunction parse(x) {\n  return x;\n}\n',
+				output: '/**\n * @param {string} x See `"red blue"` in\n *   the output.\n */\nfunction parse(x) {\n  return x;\n}\n',
+				printWidth: 40,
+				subject: 'joins a code span aligned with the tag description',
+			},
+			{
+				input: '/**\n * @param {string}\tx See `"red\n *                    blue"` in the output.\n */\nfunction render(x) {}\n',
+				output: '/**\n * @param {string}\tx See `"red\n *                    blue"` in the output.\n */\nfunction render(x) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps literal spaces after a tag prefix containing a tab',
+			},
+			{
+				input: '/**\n * @param {string} x See `"red\n * \t\t\t\t\t\t\tblue"` in the output.\n */\nfunction render(x) {}\n',
+				output: '/**\n * @param {string} x See `"red\n * \t\t\t\t\t\t\tblue"` in the output.\n */\nfunction render(x) {}\n',
+				printWidth: 40,
+				subject:
+					'keeps tabs past the description column inside a code span',
+			},
+			{
 				input: '/**\n * Show the current order status. @param {"waiting for confirmation" | "ready"} status\n */\nfunction render(status) {}\n',
 				output: '/**\n * Show the current order status. @param {"waiting for confirmation" | "ready"} status\n */\nfunction render(status) {}\n',
 				printWidth: 40,

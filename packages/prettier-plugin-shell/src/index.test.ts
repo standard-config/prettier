@@ -1541,6 +1541,43 @@ test.each([
 		subject: 'keeps quoted prose out of a link definition',
 	},
 	{
+		input: '# - Expect `"red\n#    blue"` in the output.\n#\n# Other callers can use the default settings for this operation.\nrun\n',
+		output: '# - Expect `"red\n#    blue"` in the output.\n#\n# Other callers can use the default\n# settings for this operation.\nrun\n',
+		printWidth: 40,
+		subject: 'preserves spaces beyond a list marker inside a code span',
+	},
+	{
+		input: '# - Expect `"red\n#   blue"` in the output.\n#\n# Other callers can use the default settings for this operation.\nrun\n',
+		output: '# - Expect `"red blue"` in the output.\n#\n# Other callers can use the default\n# settings for this operation.\nrun\n',
+		printWidth: 40,
+		subject: 'joins a code span aligned with the list item',
+	},
+	{
+		input: '# - Outer\n#   - Expect `"red\n#    blue"` in the output.\n#\n# Other callers can use the default settings for this operation.\nrun\n',
+		output: '# - Outer\n#   - Expect `"red\n#    blue"` in the output.\n#\n# Other callers can use the default\n# settings for this operation.\nrun\n',
+		printWidth: 40,
+		subject: 'preserves literal spaces in a nested list’s code span',
+	},
+	{
+		input: '# - Outer\n#   - Expect `"red\n#   blue"` in the output.\n#\n# Other callers can use the default settings for this operation.\nrun\n',
+		output: '# - Outer\n#   - Expect `"red blue"` in the output.\n#\n# Other callers can use the default\n# settings for this operation.\nrun\n',
+		printWidth: 40,
+		subject: 'joins a code span aligned with the outer list item',
+	},
+	{
+		input: '# - [  ] Save a local backup before starting the migration.\n#\n# Other callers can use the default settings for this operation.\nrun\n',
+		output: '# - [  ] Save a local backup before starting the migration.\n#\n# Other callers can use the default\n# settings for this operation.\nrun\n',
+		printWidth: 40,
+		subject:
+			'keeps extra spaces in brackets that would otherwise form a task marker',
+	},
+	{
+		input: '# - [ ] Save a local backup before starting the migration.\n#\n# Other callers can use the default settings for this operation.\nrun\n',
+		output: '# - [ ] Save a local backup before\n#   starting the migration.\n#\n# Other callers can use the default\n# settings for this operation.\nrun\n',
+		printWidth: 40,
+		subject: 'wraps a task list item with an existing checkbox',
+	},
+	{
 		input: '# 10. See [guide].\n#\n#     [guide]: https://example.test/start\n#     "The complete installation guide" explains every setting.\necho ok\n',
 		output: '# 10. See [guide].\n#\n#     [guide]: https://example.test/start\n#     "The complete installation guide" explains every setting.\necho ok\n',
 		printWidth: 40,

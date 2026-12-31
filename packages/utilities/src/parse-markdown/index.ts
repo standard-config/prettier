@@ -13,6 +13,7 @@ type MarkdownNode = {
 		start: Point & { offset: number };
 	};
 	type: string;
+	value?: string;
 };
 
 /**
@@ -20,16 +21,17 @@ type MarkdownNode = {
  */
 export type MarkdownBlock = {
 	first: number;
-	/**
-	 * Lines that end with a hard break.
-	 */
-	hardBreaks: ReadonlySet<number>;
 	last: number;
 	/**
 	 * Source before the first block or checkbox in the enclosing list item.
 	 * Later paragraphs can use different whitespace for the same indentation.
 	 */
 	listPrefix: string;
+	/**
+	 * Lines that end in hard breaks or start code spans with literal spaces or
+	 * tabs after a line break.
+	 */
+	protectedLines: ReadonlySet<number>;
 	/**
 	 * Inline markup with whitespace to preserve, in source order.
 	 */
@@ -268,15 +270,24 @@ function getListPrefix(
 }
 
 /**
- * Finds inline markup and hard breaks within a paragraph.
+ * Finds inline markup and lines that must stay intact within a paragraph.
  */
 function readInline(
 	block: MarkdownNode
-): Pick<MarkdownBlock, 'hardBreaks' | 'spans'> {
+): Pick<MarkdownBlock, 'protectedLines' | 'spans'> {
+	const protectedLines = new Set<number>();
 	const spans: Span[] = [];
-	const hardBreaks = new Set<number>();
 
-	const visit = ({ children, position, type }: MarkdownNode) => {
+	const visit = ({ children, position, type, value }: MarkdownNode) => {
+		// In nested lists even partial indentation can be literal. The parser
+		// has already removed the spaces that belong to the list markers.
+		if (
+			type === 'break' ||
+			(type === 'inlineCode' && /\n[ \t]/.test(value!))
+		) {
+			protectedLines.add(toPoint(position.start).line);
+		}
+
 		if (INLINE_TYPES.has(type)) {
 			spans.push({
 				end: toPoint(position.end),
@@ -284,10 +295,6 @@ function readInline(
 				type,
 			});
 			return;
-		}
-
-		if (type === 'break') {
-			hardBreaks.add(toPoint(position.start).line);
 		}
 
 		for (const child of children ?? []) {
@@ -310,7 +317,7 @@ function readInline(
 	if (block.type === 'paragraph') {
 		visit(block);
 	}
-	return { spans, hardBreaks };
+	return { protectedLines, spans };
 }
 
 /**

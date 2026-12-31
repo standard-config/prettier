@@ -214,6 +214,27 @@ export function formatLeadingParagraph(
 		return undefined;
 	}
 
+	// The caller stripped alignment before parsing. TypeScript measures source
+	// offsets and Markdown uses columns. Keep a continued code span intact when
+	// either measure leaves literal whitespace.
+	const margin = (index: number) => {
+		const line = lines[index]!;
+		return line.slice(0, line.length - contents[index]!.length);
+	};
+
+	for (const index of source.joined) {
+		const first = margin(0);
+		const next = margin(index);
+
+		if (
+			index <= prose.last &&
+			(next.length > first.length ||
+				getLineWidth(next, 4) > getLineWidth(first, 4))
+		) {
+			return undefined;
+		}
+	}
+
 	// Keep a list marker and its first word together after the separator.
 	const lead = prose.lead.trimStart();
 	const unit = wrapProse(
@@ -543,7 +564,7 @@ function selectProse(
 			// A checkbox may occupy the entire first line of a paragraph.
 			if (
 				kept !== undefined ||
-				block.hardBreaks.has(index) ||
+				block.protectedLines.has(index) ||
 				start >= content.length
 			) {
 				type =
@@ -559,8 +580,11 @@ function selectProse(
 				}
 			} else if (
 				couldCreateTable ||
-				(!hangs &&
-					!prose?.hangs &&
+				// A space before a tab can belong to the comment gutter.
+				// Removing it can change which tab stop the reader sees.
+				(index > first && /^ +\t/.test(whitespace)) ||
+				// Extra indentation inside a code span is literal whitespace.
+				((index > first || (!hangs && !prose?.hangs)) &&
 					getLineWidth(whitespace, 4) > continuation)
 			) {
 				type = 'verbatim';
@@ -716,6 +740,8 @@ function isParagraph(
 	return (
 		block?.type === 'paragraph' &&
 		block.listPrefix.length === continuation.length &&
+		// Collapsing spaces can create a checkbox after the list marker.
+		block.start === marker.length &&
 		block.first === (texts[0] === '' ? 1 : 0) &&
 		block.last === texts.length - 1
 	);
