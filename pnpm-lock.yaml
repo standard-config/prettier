@@ -194,7 +194,7 @@ catalogs:
       specifier: ^26.6.12
       version: 26.6.12
     oxc-parser:
-      specifier: ~0.165.1
+      specifier: 0.165.1
       version: 0.165.1
     prettier:
       specifier: ^3.10.3
@@ -741,8 +741,8 @@ packages:
       typescript:
         optional: true
 
-  '@stylistic/eslint-plugin@6.1.1':
-    resolution: {integrity: sha512-PAMvigVKqKJyZs1swJiQzp4dQ9AmsUTdx79VnQ3MSymN6fuyVEeV1nCTy0pvCW5TZJ/5YZdmnrHxT5y/Wvba2A==}
+  '@stylistic/eslint-plugin@6.1.2':
+    resolution: {integrity: sha512-U3zYQc9E3MrVRhL9sl8xzR7qpde3qE6aD6kEPrIQy8nDtuLNUbZCyAqs3/I8RZkES4b91UCU+WPFUvJ5Zdr93A==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
     peerDependencies:
       oxlint: ^1.55.0
@@ -1270,14 +1270,14 @@ packages:
     resolution: {integrity: sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ==}
     hasBin: true
 
-  magic-string@1.5.3:
-    resolution: {integrity: sha512-0sEF9Kk18C0lziFk/Dkn8b3q4pCSNp19gNJeWY1FfjMFAjIgq/PgGCq9qzwoTRSVNRkR+lNG0lM7wnsncgmB1w==}
+  magic-string@1.5.4:
+    resolution: {integrity: sha512-h3hh94s2g376Fvz58EmyQopu6y+lwzlFt16iMSfhm8WY9NMCxbBszS/n6vrFU8HwZZOc+INayL+kqTi6wcOtPw==}
 
   magicast@0.5.5:
     resolution: {integrity: sha512-UicdXN8zQ3JHlxVq+28afMXPr1z7WNY6+7EJnzTdQWkTAlMLF5fNCCKxJHBQwGaNGR11581EiQmQzx73+MvszA==}
 
-  minimatch@11.0.30:
-    resolution: {integrity: sha512-7jF/p7FDA/FuNluiP75H1ZBHTpJLQNAVOv4GLorK2Dua+jONERuMawbEJ3Za5UHmK4RxIe4Nth/44zpMQDD+uw==}
+  minimatch@11.0.31:
+    resolution: {integrity: sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA==}
     engines: {node: 20 || >=22}
 
   mri@1.2.0:
@@ -1327,8 +1327,8 @@ packages:
       vite-plus:
         optional: true
 
-  package-manager-detector@1.10.0:
-    resolution: {integrity: sha512-FlC7wr4YYRfVyk1E3u3qwi7Vh6qVvPowYkHQSDEoSKCN0o0F7w0TzNfJSBb/1rwEQbU3c96Exx/2vMYiCIx+wQ==}
+  package-manager-detector@1.11.0:
+    resolution: {integrity: sha512-HiGyGKQTLCkHDhTaAMMoxs72r4UeUPJrglRSTrj8QBCFcIQFJVU2jaEt2dMnZbiDFtg/ADjTjQRoXlX2uCrLEg==}
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
@@ -1718,7 +1718,7 @@ snapshots:
 
   '@standard-config/oxlint-stylistic@2.18.0(@standard-config/oxlint@2.18.0)(oxlint@1.100.0(vite-plus@1.12.0(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1)))(tsrs@7.1.0)(typescript@6.0.3)':
     dependencies:
-      '@stylistic/eslint-plugin': 6.1.1(oxlint@1.100.0(vite-plus@1.12.0(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1)))
+      '@stylistic/eslint-plugin': 6.1.2(oxlint@1.100.0(vite-plus@1.12.0(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1)))
       eslint-plugin-perfectionist: 5.14.0(tsrs@7.1.0)(typescript@6.0.3)
       oxlint: 1.100.0(vite-plus@1.12.0(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1))
     optionalDependencies:
@@ -1739,7 +1739,7 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@stylistic/eslint-plugin@6.1.1(oxlint@1.100.0(vite-plus@1.12.0(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1)))':
+  '@stylistic/eslint-plugin@6.1.2(oxlint@1.100.0(vite-plus@1.12.0(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1)))':
     dependencies:
       '@typescript-eslint/types': 8.79.0
       '@typescript-eslint/visitor-keys': 8.79.0
@@ -1829,7 +1829,7 @@ snapshots:
       '@typescript-eslint/types': 8.79.0
       '@typescript-eslint/visitor-keys': 8.79.0
       debug: 4.4.3
-      minimatch: 11.0.30
+      minimatch: 11.0.31
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.1(typescript@6.0.3)
@@ -1873,7 +1873,7 @@ snapshots:
       '@vitest/mocker': 5.1.2(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1))
       '@vitest/ui': 5.1.2(vitest@5.1.2)
       '@vitest/utils': 5.1.2
-      magic-string: 1.5.3
+      magic-string: 1.5.4
       pngjs: 7.0.0
       sirv: 3.0.2
       tinyrainbow: 3.2.1
@@ -1910,7 +1910,7 @@ snapshots:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
-      magic-string: 1.5.3
+      magic-string: 1.5.4
     optionalDependencies:
       vite: '@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1)'
 
@@ -1922,7 +1922,7 @@ snapshots:
     dependencies:
       '@vitest/pretty-format': 5.1.2
       '@vitest/utils': 5.1.2
-      magic-string: 1.5.3
+      magic-string: 1.5.4
       pathe: 2.0.3
 
   '@vitest/spy@5.1.2': {}
@@ -2147,7 +2147,7 @@ snapshots:
 
   lz-string@1.5.0: {}
 
-  magic-string@1.5.3:
+  magic-string@1.5.4:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
@@ -2157,7 +2157,7 @@ snapshots:
       '@babel/types': 7.29.20
       source-map-js: 1.3.0
 
-  minimatch@11.0.30:
+  minimatch@11.0.31:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.14
       brace-expansion: 5.1.6
@@ -2224,7 +2224,7 @@ snapshots:
       '@oxlint/binding-win32-x64-msvc': 1.100.0
       vite-plus: 1.12.0(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1)
 
-  package-manager-detector@1.10.0: {}
+  package-manager-detector@1.11.0: {}
 
   pathe@2.0.3: {}
 
@@ -2272,7 +2272,7 @@ snapshots:
   publint@0.3.25:
     dependencies:
       '@publint/pack': 0.1.7
-      package-manager-detector: 1.10.0
+      package-manager-detector: 1.11.0
       picocolors: 1.1.1
       sade: 1.8.1
 
@@ -2394,7 +2394,7 @@ snapshots:
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
-      magic-string: 1.5.3
+      magic-string: 1.5.4
       obug: 3.0.0
       picomatch: 4.0.7
       std-env: 4.3.0
