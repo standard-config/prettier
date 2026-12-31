@@ -3,7 +3,10 @@ import type { FoundComment } from '../find-comments/index.ts';
 import type { ParserName, PluginOptions, TextEdit } from '../types/index.ts';
 import { findLiteralBlockLines } from '@standard-config/utilities/format-comment-block';
 import { hasCSpellDirective } from '@standard-config/utilities/line-suppressions';
-import { BLOCK_DIRECTIVE_PATTERN } from '../constants/index.ts';
+import {
+	BLOCK_DIRECTIVE_PATTERN,
+	LEADING_COMMENTS_PATTERN,
+} from '../constants/index.ts';
 import createCommentSyntax, {
 	hasFlowPragma,
 	hasLineCommentMarker,
@@ -59,9 +62,10 @@ export default async function wrapComments(
 			text.startsWith('//', start) &&
 			isOnOwnLine(text, start, end)
 	);
-	const syntax = createCommentSyntax();
+	const leadingEnd = LEADING_COMMENTS_PATTERN.exec(text)![0].length;
 
 	for (const group of groupComments(text, ownLines)) {
+		const syntax = createCommentSyntax(group[0]!.start < leadingEnd);
 		const lines = group.map(({ end, start }) =>
 			text.slice(start, end).trimEnd()
 		);

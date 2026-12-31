@@ -20,6 +20,10 @@ export const COVERAGE_RANGE_PATTERN =
 
 export const FALL_THROUGH_PATTERN = /falls?\s?through/iu;
 
+// TypeScript only reads triple-slash directives before the first code token.
+export const LEADING_COMMENTS_PATTERN =
+	/^(?:#!.*)?(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*/;
+
 export const LEGAL_TAG_PATTERN = /@(?:license|preserve)\b/i;
 
 // Keep these directives in `//` form. Source map readers differ in which

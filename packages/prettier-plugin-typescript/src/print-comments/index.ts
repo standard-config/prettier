@@ -3,7 +3,10 @@ import type { Doc, ParserOptions, Printer } from 'prettier';
 import type { AttachedComment } from '../inspect-comments/index.ts';
 import { getCommentUnits } from '@standard-config/utilities/format-comment-block';
 import { doc } from 'prettier';
-import { UNWRAPPABLE_WHITESPACE_PATTERN } from '../constants/index.ts';
+import {
+	LEADING_COMMENTS_PATTERN,
+	UNWRAPPABLE_WHITESPACE_PATTERN,
+} from '../constants/index.ts';
 import createCommentSyntax, {
 	hasFallThroughMarker,
 	isBlockDirectiveInAnyCase,
@@ -38,9 +41,6 @@ const INLINE_CONTAINERS = new Set([
 	'TSEnumDeclaration',
 	'TSTypeLiteral',
 ]);
-
-// TypeScript only reads triple-slash directives before the first code token.
-const LEADING_COMMENTS_PATTERN = /^(?:#!.*)?(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*/;
 
 /**
  * Wraps the selected printer for one parse. Prettier attaches comments before

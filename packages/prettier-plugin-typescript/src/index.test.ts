@@ -3323,6 +3323,24 @@ bar(missing);
 					title: 'keeps an ESLint comment in a literal HTML block after code',
 				},
 				{
+					input: '/// <reference types="node" />\n// eslint-disable no-debugger\ndebugger;\n',
+					output: '/// <reference types="node" />\n/* eslint-disable no-debugger */\ndebugger;\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'converts an ESLint directive below `/// <reference … />`',
+				},
+				{
+					input: '/// <reference types="node" />\n// Keep the breakpoints in this file.\n// eslint-disable no-debugger\ndebugger;\n',
+					output: '/// <reference types="node" />\n//\n// Keep the breakpoints in this file.\n/* eslint-disable no-debugger */\ndebugger;\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'converts a directive below header prose on the first pass',
+				},
+				{
+					input: '// <reference types="node" />\n// eslint-disable no-debugger\ndebugger;\n',
+					output: '// <reference types="node" />\n// eslint-disable no-debugger\ndebugger;\n',
+					parsers: OXC_PARSER_NAMES,
+					title: 'keeps an ESLint directive as a line comment below `// <reference … />`',
+				},
+				{
 					input: '/// <amd-dependency path="foo" />\n// foo bar baz qux quux corge\n',
 					output: '/// <amd-dependency path="foo" />\n//\n// foo bar baz qux\n// quux corge\n',
 					printWidth: 20,
@@ -3330,8 +3348,8 @@ bar(missing);
 				},
 				{
 					input: '/// <amd-module name="foo" />\n// eslint-disable no-console\nconsole.log(foo);\n',
-					output: '/// <amd-module name="foo" />\n// eslint-disable no-console\nconsole.log(foo);\n',
-					title: 'keeps an ESLint directive below an `amd-module` directive as a line comment',
+					output: '/// <amd-module name="foo" />\n/* eslint-disable no-console */\nconsole.log(foo);\n',
+					title: 'converts an ESLint directive below an `amd-module` directive',
 				},
 				{
 					input: '/// <reference-example>\n// foo    bar baz qux quux corge grault\n',
