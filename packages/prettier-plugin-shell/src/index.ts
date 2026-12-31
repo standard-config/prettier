@@ -7,7 +7,7 @@ import type {
 	Printer,
 	SupportLanguage,
 } from 'prettier';
-import type { File, Node } from 'sh-syntax';
+import type { File, LangVariant, Node } from 'sh-syntax';
 import type { PluginOptions, ShellOptions } from './types/index.ts';
 import { SHELL_HOOK_DIRECTORY_NAMES } from '@standard-config/utilities/constants';
 import separateShebang from '@standard-config/utilities/separate-shebang';
@@ -57,7 +57,7 @@ function getShOptions<T>(options: ParserOptions<T>): ParserOptions<T> {
  * Selects Bats or Zsh by parser name. Otherwise, checks the file name and
  * shebang for a recognized dialect.
  */
-function getVariant(text: string, options: ParserOptions): number {
+function getVariant(text: string, options: ParserOptions): LangVariant {
 	return (
 		PARSER_VARIANTS.get(options.parser as string) ??
 		inferVariant(text, options.filepath)

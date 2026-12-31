@@ -1,10 +1,11 @@
+import type { LangVariant } from 'sh-syntax';
 import { basename } from 'node:path';
 import { BASH_VARIANT, BATS_VARIANT, ZSH_VARIANT } from '../constants/index.ts';
 
 // A recognized extension takes precedence over the shebang, as in `shfmt`.
 const EXTENSION_PATTERN = /\.(bash|bats|zsh)$/i;
 
-export const PARSER_VARIANTS = new Map<string, number>([
+export const PARSER_VARIANTS = new Map<string, LangVariant>([
 	['bats', BATS_VARIANT],
 	['zsh', ZSH_VARIANT],
 ]);
@@ -24,7 +25,7 @@ const ZSH_FILENAME_PATTERN =
 export default function inferVariant(
 	text: string,
 	filepath: string | undefined
-): number {
+): LangVariant {
 	if (ZSH_FILENAME_PATTERN.test(basename(filepath ?? ''))) {
 		return ZSH_VARIANT;
 	}

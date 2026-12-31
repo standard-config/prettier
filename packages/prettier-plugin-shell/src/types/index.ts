@@ -30,4 +30,7 @@ declare module 'prettier' {
 	interface Options extends PluginOptions {}
 }
 
-export type ShellOptions = ParserOptions & { variant: number };
+export type ShellOptions = ParserOptions & {
+	/* oxlint-disable-next-line typescript/consistent-type-imports */
+	variant: import('sh-syntax').LangVariant;
+};

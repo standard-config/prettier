@@ -28,3 +28,4 @@ updates:
         - prettier-plugin-json-jsonc
         - prettier-plugin-markdown-html
         - prettier-plugin-yaml
+        - sh-syntax

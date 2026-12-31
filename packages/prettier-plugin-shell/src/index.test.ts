@@ -2246,6 +2246,26 @@ test.each([
 	}
 );
 
+test.each([
+	{ code: `echo "\${foo[@]@\\\nQ}"`, parser: 'bats' },
+	{ code: `echo "\${foo//bar/\\\nbaz}"`, parser: 'sh' },
+	{ code: `echo "\${\${foo[@]}#\\\nbar}"`, parser: 'zsh' },
+])(
+	'preserves continued parameter expansions when moving comments in `$parser`',
+	async ({ code, parser }) => {
+		const input = `${code} # Comment\n`;
+		const options = { parser, plugins: [pluginShell] };
+
+		const output = await format(input, options);
+
+		await expect(
+			format(input, { ...options, shCommentWrap: 'none' })
+		).resolves.toBe(input);
+		expect(output).toBe(`# Comment\n${code}\n`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
 test('formats shell scripts whose names start with `.env.`', async () => {
 	const options = { filepath: '.env.sh', plugins: [pluginShell] };
 
