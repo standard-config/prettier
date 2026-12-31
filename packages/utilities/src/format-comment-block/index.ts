@@ -88,6 +88,9 @@ const FENCE_PATTERN = /^(?:\$\$(?![^ \t\n\r]*\$\$)|`{3,}(?![^\n\r]*`)|~{3,})/;
 
 const HARD_BREAK_PATTERN = /(?: {2,}|(?<!\\)(?:\\\\)*\\)$/;
 
+// Words and bare numbers can’t interrupt a Markdown paragraph.
+const PLAIN_LINE_PATTERN = /^(?:\p{L}[\p{L}\p{N} '’.,!?-]*|\p{N}+)$/u;
+
 // Three or more identical markers on their own line can form a thematic break
 // even with spaces between them.
 const SPACED_THEMATIC_BREAK_PATTERN =
@@ -732,6 +735,17 @@ function isParagraph(
 	indent: string,
 	context: string[]
 ): boolean {
+	// Prettier already identified the paragraph. Without surrounding markup,
+	// wrapping plain prose can’t change its Markdown structure.
+	if (
+		!lead &&
+		!indent &&
+		context.length === 0 &&
+		texts.every((line) => PLAIN_LINE_PATTERN.test(line))
+	) {
+		return true;
+	}
+
 	const masked = maskInlineTags(texts);
 
 	if (context.length > 0) {

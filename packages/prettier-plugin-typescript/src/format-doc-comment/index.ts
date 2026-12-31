@@ -205,6 +205,11 @@ function endsWithQuote({ lines, tag }: Section, tabWidth: number): boolean {
 		.slice(tag!.length + 1)
 		.trimStart();
 	const description = splitTagText(tag!, tagText, 'quote')?.text ?? tagText;
+
+	if (!description.includes('>')) {
+		return false;
+	}
+
 	const [first, ...rest] = description.split('\n');
 	const { contents } = getDescription(tag!, first!, rest, tabWidth);
 	return (
@@ -229,7 +234,7 @@ export function stripTabSeparators(
  * code, links, or tables don’t start new sections.
  */
 function splitSections(contents: ReadonlyArray<string>): Section[] {
-	if (!contents.some((line) => line.includes('@'))) {
+	if (!contents.some((line) => DOC_TAG_PATTERN.test(line))) {
 		return [{ lines: [...contents] }];
 	}
 

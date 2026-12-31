@@ -40,6 +40,23 @@ test('fills paragraphs up to the print width', () => {
 	).toBe('# foo bar baz qux\n# quux corge grault');
 });
 
+test('parses plain prose once but reparses wrapped list items', () => {
+	using parse = vi.spyOn(parsers.markdown, 'parse');
+	const options = { printWidth: 17 };
+
+	expect(formatComment('# Retry 3 times before exiting.', options)).toBe(
+		'# Retry 3 times\n# before exiting.'
+	);
+	expect(parse).toHaveBeenCalledTimes(1);
+
+	parse.mockClear();
+
+	expect(formatComment('# - Retry 3 times before exiting.', options)).toBe(
+		'# - Retry 3 times\n#   before\n#   exiting.'
+	);
+	expect(parse).toHaveBeenCalledTimes(2);
+});
+
 test('joins lines that end before the print width', () => {
 	expect(formatComment('# foo\n# bar\n# baz')).toBe('# foo bar baz');
 });

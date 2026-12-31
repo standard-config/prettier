@@ -10056,6 +10056,13 @@ qux();
 				subject: 'preserves line breaks in documented default values',
 			},
 			{
+				input: '//  [cache]:\n// CacheInvalidationConfiguration determines how long entries stay valid.\n//\n// Refresh the cache before reading the next batch of entries.\nfoo();\n',
+				output: '//  [cache]:\n// CacheInvalidationConfiguration determines how long entries stay valid.\n//\n// Refresh the cache before reading the\n// next batch of entries.\nfoo();\n',
+				printWidth: 40,
+				subject:
+					'keeps plain prose from completing a link definition on the preceding line',
+			},
+			{
 				input: '//  [guide]:\n// https://example.test/guide/installation for Linux.\n//\n// See [guide].\n//\n// [guide]: https://example.test/start\n//\n// The settings below apply to every supported environment.\nconst ok = true;\n',
 				output: '//  [guide]:\n// https://example.test/guide/installation for Linux.\n//\n// See [guide].\n//\n// [guide]: https://example.test/start\n//\n// The settings below apply to every\n// supported environment.\nconst ok = true;\n',
 				printWidth: 40,

@@ -58,6 +58,7 @@
 
 ## Performance
 
+- **Skipping work:** Skip a step only when the information already available shows that its result can’t affect formatting. Rely on the existing parser to interpret Markdown or host language syntax. Once Prettier identifies a paragraph, you may skip reparsing it if the text and its context show that new line breaks can’t change its Markdown structure.
 - **Performance:** Reuse each plugin’s analysis of the document when the code stays clear. Justify new passes over the document or its comments and extra formatter calls per comment or paragraph. For those changes and for code optimizations, compare repeated timings before and after the change under the same conditions. Include code without comments, typical mixed content, and cases that exercise the affected path. Accept a repeatable slowdown when it’s confined to an uncommon input, protects a formatting guarantee, and avoiding it would introduce disproportionate complexity. Report the measured cost and rationale. Resolve other repeatable slowdowns or raise the trade-off for a decision.
 - **Formatting coverage:** For every timed case, compare comment edits and formatted output before and after the change with identical inputs and options. Check which comments wrap, move, convert, or stay intact, including directive targets. Assess behavior changes under [Plugins](#plugins). Exclude gains from formatting fewer comments. If an optimization reduces coverage, restore it or raise the trade-off for a decision.
 
