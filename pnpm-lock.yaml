@@ -203,8 +203,8 @@ catalogs:
       specifier: ~4.3.0
       version: 4.3.0
     sh-syntax:
-      specifier: ~0.8.7
-      version: 0.8.7
+      specifier: ~0.8.8
+      version: 0.8.8
     typescript:
       specifier: ^6.0.3
       version: 6.0.3
@@ -269,7 +269,7 @@ importers:
         version: 1.5.0(prettier@3.10.3)
       sh-syntax:
         specifier: 'catalog:'
-        version: 0.8.7
+        version: 0.8.8
     devDependencies:
       '@standard-config/tsconfig':
         specifier: 'catalog:'
@@ -306,7 +306,7 @@ importers:
         version: link:../utilities
       sh-syntax:
         specifier: 'catalog:'
-        version: 0.8.7
+        version: 0.8.8
     devDependencies:
       '@standard-config/tsconfig':
         specifier: 'catalog:'
@@ -1404,8 +1404,8 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  sh-syntax@0.8.7:
-    resolution: {integrity: sha512-zaJUdXFCbDFgtREm3KiqvX3dBlngGY0tumPzHvC5RqX67UuaBLIIZqb16MCbYLGyk5rPYrM+5FlghF+w6WdVUw==}
+  sh-syntax@0.8.8:
+    resolution: {integrity: sha512-TfEE57ShRjwJO4BH/HYgrWJ+N1il+Hoe9y1eZdyKxrPAYI4CsDF0nJF1C+JgeMOOvkSxegmZ/WwoJD6pz8yGig==}
     engines: {node: '>=18.0.0'}
 
   sirv@3.0.2:
@@ -2284,7 +2284,7 @@ snapshots:
 
   semver@7.8.6: {}
 
-  sh-syntax@0.8.7: {}
+  sh-syntax@0.8.8: {}
 
   sirv@3.0.2:
     dependencies:

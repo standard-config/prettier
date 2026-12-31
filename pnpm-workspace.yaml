@@ -8,7 +8,7 @@ catalog:
   oxc-parser: ~0.165.1
   prettier: ^3.10.3
   prettier-plugin-sort-json: ~4.3.0
-  sh-syntax: ~0.8.7
+  sh-syntax: ~0.8.8
   typescript: ^6.0.3
   vite-plus: ^1.12.0
 
