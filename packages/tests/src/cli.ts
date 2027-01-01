@@ -3,6 +3,9 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { expect, onTestFinished } from 'vite-plus/test';
+
+type CommandOutput = { stderr: string; stdout: string };
 
 const PRETTIER_BIN = fileURLToPath(
 	import.meta.resolve('prettier/bin/prettier.cjs')
@@ -32,22 +35,53 @@ process.stdout.write(
 /* oxlint-disable-next-line typescript/strict-void-return */
 const execFileAsync = promisify(execFile);
 
+async function runCommand(
+	command: string,
+	params: string[],
+	environment: NodeJS.ProcessEnv = {}
+): Promise<CommandOutput> {
+	const env: NodeJS.ProcessEnv = {
+		...process.env,
+		...environment,
+		NO_COLOR: '1',
+	};
+	delete env.FORCE_COLOR;
+
+	const result = execFileAsync(command, params, { env });
+	const { child } = result;
+
+	const closed = new Promise<void>((resolve) => {
+		child.once('close', () => resolve());
+	});
+	onTestFinished(async () => {
+		// A child can ignore `SIGTERM`. After it exits, `kill()` does nothing.
+		child.kill('SIGKILL');
+		await closed;
+	});
+
+	return result;
+}
+
+export async function runBash(script: string): Promise<CommandOutput> {
+	return runCommand('bash', ['--noprofile', '--norc', '-c', script], {
+		BASH_ENV: '',
+	});
+}
+
 export async function runPrettier(
 	path: string,
 	input: string
-): Promise<{ stderr: string; stdout: string }> {
-	const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1' };
-	delete env.FORCE_COLOR;
+): Promise<CommandOutput> {
 	writeFileSync(path, input);
 
-	return execFileAsync(process.execPath, [PRETTIER_BIN, path], { env });
+	return runCommand(process.execPath, [PRETTIER_BIN, path]);
 }
 
 export async function resolveOptions(
 	directory: string,
 	...filepaths: string[]
 ): Promise<Array<Record<string, unknown>>> {
-	const { stdout } = await execFileAsync(process.execPath, [
+	const { stderr, stdout } = await runCommand(process.execPath, [
 		'--input-type=module',
 		'--eval',
 		RESOLVE_OPTIONS_SCRIPT,
@@ -55,6 +89,7 @@ export async function resolveOptions(
 		...filepaths.map((filepath) => join(directory, filepath)),
 	]);
 
+	expect(stderr).toBe('');
 	return JSON.parse(stdout) as Array<Record<string, unknown>>;
 }
 

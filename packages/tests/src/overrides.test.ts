@@ -115,8 +115,9 @@ test(
 			'',
 		].join('\n');
 
-		const { stdout: output } = await runPrettier(path, input);
+		const { stderr, stdout: output } = await runPrettier(path, input);
 
+		expect(stderr).toBe('');
 		expect(output).toBe(
 			[
 				'# Title',
@@ -129,10 +130,10 @@ test(
 				'',
 			].join('\n')
 		);
-		await expect(runPrettier(path, output)).resolves.toHaveProperty(
-			'stdout',
-			output
-		);
+		await expect(runPrettier(path, output)).resolves.toStrictEqual({
+			stderr: '',
+			stdout: output,
+		});
 	}
 );
 

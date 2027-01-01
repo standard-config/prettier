@@ -1,10 +1,8 @@
-import { execFile } from 'node:child_process';
 import { mkdtempDisposableSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { expect, test } from 'vite-plus/test';
-import { runPrettier, writeConfig } from './cli.ts';
+import { runBash, runPrettier, writeConfig } from './cli.ts';
 
 const BASH_ARITHMETIC = {
 	behavior: 'arithmetic expansions',
@@ -36,17 +34,6 @@ const SHELL_FENCE_END = '```\n';
 
 const SHELL_FENCE_START = '```bash\n';
 
-const execFileAsync = promisify(execFile);
-
-async function runBash(script: string): Promise<string> {
-	const { stdout } = await execFileAsync(
-		'bash',
-		['--noprofile', '--norc', '-c', script],
-		{ env: { ...process.env, BASH_ENV: '' } }
-	);
-	return stdout;
-}
-
 test.each([
 	{ ...BASH_ARITHMETIC, filepath: 'foo.md' },
 	{ ...BASH_ARITHMETIC, filepath: 'foo.mdx' },
@@ -68,27 +55,30 @@ test.each([
 		const path = join(directory.path, filepath);
 		const isScript = filepath.endsWith('.sh');
 
-		const { stdout: output } = await runPrettier(
+		const { stderr, stdout: output } = await runPrettier(
 			path,
 			isScript ? input : `${SHELL_FENCE_START}${input}${SHELL_FENCE_END}`
 		);
 
+		expect(stderr).toBe('');
 		expect(output).toBe(
 			isScript
 				? expectedOutput
 				: `${SHELL_FENCE_START}${expectedOutput}${SHELL_FENCE_END}`
 		);
-		await expect(runPrettier(path, output)).resolves.toHaveProperty(
-			'stdout',
-			output
-		);
+		await expect(runPrettier(path, output)).resolves.toStrictEqual({
+			stderr: '',
+			stdout: output,
+		});
 
 		const script = isScript
 			? output
 			: output.slice(SHELL_FENCE_START.length, -SHELL_FENCE_END.length);
 
-		await expect(runBash(input)).resolves.toBe(expectedResult);
-		await expect(runBash(script)).resolves.toBe(expectedResult);
+		const expected = { stderr: '', stdout: expectedResult };
+
+		await expect(runBash(input)).resolves.toStrictEqual(expected);
+		await expect(runBash(script)).resolves.toStrictEqual(expected);
 	}
 );
 
@@ -121,13 +111,14 @@ test.each([
 		writeConfig(directory.path);
 		const path = join(directory.path, filepath);
 
-		const { stdout: output } = await runPrettier(path, input);
+		const { stderr, stdout: output } = await runPrettier(path, input);
 
+		expect(stderr).toBe('');
 		expect(output).toBe(expectedOutput);
-		await expect(runPrettier(path, output)).resolves.toHaveProperty(
-			'stdout',
-			output
-		);
+		await expect(runPrettier(path, output)).resolves.toStrictEqual({
+			stderr: '',
+			stdout: output,
+		});
 	}
 );
 
@@ -182,12 +173,13 @@ test.each([
 		writeConfig(directory.path, options);
 		const path = join(directory.path, filepath);
 
-		const { stdout: output } = await runPrettier(path, input);
+		const { stderr, stdout: output } = await runPrettier(path, input);
 
+		expect(stderr).toBe('');
 		expect(output).toBe(expectedOutput);
-		await expect(runPrettier(path, output)).resolves.toHaveProperty(
-			'stdout',
-			output
-		);
+		await expect(runPrettier(path, output)).resolves.toStrictEqual({
+			stderr: '',
+			stdout: output,
+		});
 	}
 );
