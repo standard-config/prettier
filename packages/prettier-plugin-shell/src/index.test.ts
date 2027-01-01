@@ -217,6 +217,177 @@ test('formats shell comments', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test.each(['@noformat', '@noprettier'])(
+	'formats despite `%s` when `checkIgnorePragma` is enabled',
+	async (pragma) => {
+		const input = `# ${pragma}\necho    foo\n`;
+
+		const expectedOutput = await format(input, {
+			parser: 'sh',
+			plugins: [pluginShell],
+		});
+
+		const options = {
+			checkIgnorePragma: true,
+			parser: 'sh',
+			plugins: [pluginShell],
+		};
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('formats without adding a pragma when `insertPragma` is enabled', async () => {
+	const input = 'echo    foo\n';
+
+	const expectedOutput = await format(input, {
+		parser: 'sh',
+		plugins: [pluginShell],
+	});
+
+	const options = {
+		insertPragma: true,
+		parser: 'sh',
+		plugins: [pluginShell],
+	};
+
+	const output = await format(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `parser` on a path that would infer shell', async () => {
+	const options = {
+		filepath: '.hooks/pre-commit',
+		parser: 'babel',
+		plugins: [pluginShell],
+	};
+
+	const output = await format('const foo={bar:1}\n', options);
+
+	expect(output).toBe('const foo = { bar: 1 };\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `printWidth`', async () => {
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		printWidth: 12,
+	};
+
+	const output = await format('# foo bar baz qux\n', options);
+
+	expect(output).toBe('# foo bar\n# baz qux\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('respects `requirePragma`', async () => {
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		requirePragma: true,
+	};
+
+	const output = await format('# foo\n# @format\nbar    baz\n', options);
+
+	expect(output).toBe('# foo\n#\n# @format\nbar baz\n');
+	await expect(format(output, options)).resolves.toBe(output);
+
+	await expect(
+		format(output.replace('bar baz', 'bar    baz'), options)
+	).resolves.toBe(output);
+	await expect(format('foo    bar\n', options)).resolves.toBe('foo    bar\n');
+});
+
+test('ignores `tabWidth` and `useTabs`', async () => {
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		tabWidth: 4,
+		useTabs: true,
+	};
+
+	const output = await format('foo() {\nbar\n}\n', options);
+
+	expect(output).toBe('foo() {\n  bar\n}\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('supports `shCommentWrap`', async () => {
+	const input = '# foo bar baz\n# qux\ncorge # grault\n';
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		printWidth: 20,
+	};
+
+	const outputs = {
+		'all': await format(input, {
+			...options,
+			shCommentWrap: 'all',
+		}),
+		'full-line': await format(input, {
+			...options,
+			shCommentWrap: 'full-line',
+		}),
+		'none': await format(input, {
+			...options,
+			shCommentWrap: 'none',
+		}),
+	};
+
+	expect(outputs).toStrictEqual({
+		'all': '# foo bar baz qux\n#\n# grault\ncorge\n',
+		'full-line': '# foo bar baz qux\ncorge # grault\n',
+		'none': await print(input, { simplify: false }),
+	});
+	await expect(
+		format(outputs.all, { ...options, shCommentWrap: 'all' })
+	).resolves.toBe(outputs.all);
+	await expect(
+		format(outputs['full-line'], {
+			...options,
+			shCommentWrap: 'full-line',
+		})
+	).resolves.toBe(outputs['full-line']);
+});
+
+test('supports `shTabWidth`', async () => {
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		shTabWidth: 4,
+	};
+
+	const output = await format('foo() {\nbar\n}\n', options);
+
+	expect(output).toBe('foo() {\n    bar\n}\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test('supports `shUseTabs`', async () => {
+	const options = {
+		parser: 'sh',
+		plugins: [pluginShell],
+		printWidth: 16,
+		shTabWidth: 4,
+		shUseTabs: true,
+	};
+
+	const output = await format(
+		'foo() {\n  # bar baz qux\n  quux\n}\n',
+		options
+	);
+
+	expect(output).toBe('foo() {\n\t# bar baz\n\t# qux\n\tquux\n}\n');
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test.each(['all', 'full-line'] as const)(
 	'wraps paragraphs around a CSpell target in `%s` mode',
 	async (shCommentWrap) => {
@@ -3010,93 +3181,6 @@ test('reflows full-line `@test` comments as text', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test.each(['@noformat', '@noprettier'])(
-	'formats despite `%s` when `checkIgnorePragma` is enabled',
-	async (pragma) => {
-		const input = `# ${pragma}\necho    foo\n`;
-
-		const expectedOutput = await format(input, {
-			parser: 'sh',
-			plugins: [pluginShell],
-		});
-
-		const options = {
-			checkIgnorePragma: true,
-			parser: 'sh',
-			plugins: [pluginShell],
-		};
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test('formats without adding a pragma when `insertPragma` is enabled', async () => {
-	const input = 'echo    foo\n';
-
-	const expectedOutput = await format(input, {
-		parser: 'sh',
-		plugins: [pluginShell],
-	});
-
-	const options = {
-		insertPragma: true,
-		parser: 'sh',
-		plugins: [pluginShell],
-	};
-
-	const output = await format(input, options);
-
-	expect(output).toBe(expectedOutput);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('respects `parser` on a path that would infer shell', async () => {
-	const options = {
-		filepath: '.hooks/pre-commit',
-		parser: 'babel',
-		plugins: [pluginShell],
-	};
-
-	const output = await format('const foo={bar:1}\n', options);
-
-	expect(output).toBe('const foo = { bar: 1 };\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('respects `printWidth`', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		printWidth: 12,
-	};
-
-	const output = await format('# foo bar baz qux\n', options);
-
-	expect(output).toBe('# foo bar\n# baz qux\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('respects `requirePragma`', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		requirePragma: true,
-	};
-
-	const output = await format('# foo\n# @format\nbar    baz\n', options);
-
-	expect(output).toBe('# foo\n#\n# @format\nbar baz\n');
-	await expect(format(output, options)).resolves.toBe(output);
-
-	await expect(
-		format(output.replace('bar baz', 'bar    baz'), options)
-	).resolves.toBe(output);
-	await expect(format('foo    bar\n', options)).resolves.toBe('foo    bar\n');
-});
-
 test.each([
 	['CR', '\r'],
 	['CRLF', '\r\n'],
@@ -3286,90 +3370,6 @@ test('keeps a trailing pragma on the same line as its command', async () => {
 	const output = await format(input, options);
 
 	expect(output).toBe('foo bar #\u00A0@format\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('ignores `tabWidth` and `useTabs`', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		tabWidth: 4,
-		useTabs: true,
-	};
-
-	const output = await format('foo() {\nbar\n}\n', options);
-
-	expect(output).toBe('foo() {\n  bar\n}\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('supports `shCommentWrap`', async () => {
-	const input = '# foo bar baz\n# qux\ncorge # grault\n';
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		printWidth: 20,
-	};
-
-	const outputs = {
-		'all': await format(input, {
-			...options,
-			shCommentWrap: 'all',
-		}),
-		'full-line': await format(input, {
-			...options,
-			shCommentWrap: 'full-line',
-		}),
-		'none': await format(input, {
-			...options,
-			shCommentWrap: 'none',
-		}),
-	};
-
-	expect(outputs).toStrictEqual({
-		'all': '# foo bar baz qux\n#\n# grault\ncorge\n',
-		'full-line': '# foo bar baz qux\ncorge # grault\n',
-		'none': await print(input, { simplify: false }),
-	});
-	await expect(
-		format(outputs.all, { ...options, shCommentWrap: 'all' })
-	).resolves.toBe(outputs.all);
-	await expect(
-		format(outputs['full-line'], {
-			...options,
-			shCommentWrap: 'full-line',
-		})
-	).resolves.toBe(outputs['full-line']);
-});
-
-test('supports `shTabWidth`', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		shTabWidth: 4,
-	};
-
-	const output = await format('foo() {\nbar\n}\n', options);
-
-	expect(output).toBe('foo() {\n    bar\n}\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('supports `shUseTabs`', async () => {
-	const options = {
-		parser: 'sh',
-		plugins: [pluginShell],
-		printWidth: 16,
-		shTabWidth: 4,
-		shUseTabs: true,
-	};
-
-	const output = await format(
-		'foo() {\n  # bar baz qux\n  quux\n}\n',
-		options
-	);
-
-	expect(output).toBe('foo() {\n\t# bar baz\n\t# qux\n\tquux\n}\n');
 	await expect(format(output, options)).resolves.toBe(output);
 });
 

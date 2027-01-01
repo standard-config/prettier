@@ -162,6 +162,33 @@ describe.each(PARSERS)('%s', (_, parserName, referenceParserName) => {
 		}
 	);
 
+	test('respects `cursorOffset` at every offset like the built-in parser', async () => {
+		const inputs = CURSOR_INPUTS[parserName];
+
+		const formatEachOffset = async (options: Options) =>
+			Promise.all(
+				inputs.flatMap((input) =>
+					Array.from(
+						{ length: input.length + 1 },
+						async (_, cursorOffset) => {
+							const result = await formatWithCursor(input, {
+								...options,
+								cursorOffset,
+							});
+
+							return [result.formatted, result.cursorOffset];
+						}
+					)
+				)
+			);
+
+		await expect(
+			formatEachOffset({ parser: parserName, plugins: [PLUGIN] })
+		).resolves.toStrictEqual(
+			await formatEachOffset({ parser: referenceParserName })
+		);
+	});
+
 	test.each([
 		['insertPragma', 'without a docblock', 'foo( )'],
 		['insertPragma', 'with a docblock', '/**\n * @foo\n */\nbar( )'],
@@ -190,33 +217,6 @@ describe.each(PARSERS)('%s', (_, parserName, referenceParserName) => {
 			).resolves.toBe(output);
 		}
 	);
-
-	test('respects `cursorOffset` at every offset like the built-in parser', async () => {
-		const inputs = CURSOR_INPUTS[parserName];
-
-		const formatEachOffset = async (options: Options) =>
-			Promise.all(
-				inputs.flatMap((input) =>
-					Array.from(
-						{ length: input.length + 1 },
-						async (_, cursorOffset) => {
-							const result = await formatWithCursor(input, {
-								...options,
-								cursorOffset,
-							});
-
-							return [result.formatted, result.cursorOffset];
-						}
-					)
-				)
-			);
-
-		await expect(
-			formatEachOffset({ parser: parserName, plugins: [PLUGIN] })
-		).resolves.toStrictEqual(
-			await formatEachOffset({ parser: referenceParserName })
-		);
-	});
 
 	test('respects `rangeStart` and `rangeEnd` like the built-in parser', async () => {
 		const ranges = [
