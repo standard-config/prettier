@@ -38,8 +38,8 @@ Standard Config extends Prettier with a suite of custom plugins developed and te
 
 - Defaults to the high-performance [Oxc parser](https://oxc.rs/docs/guide/usage/parser.html) for TypeScript and JavaScript formatting.
 - Formats shell scripts and Git hooks, with Bash and Zsh support.
-- Brings consistent comment formatting to TypeScript, JavaScript, and shell scripts, including JSDoc and TSDoc comments.
-- Sorts JSON files, with curated rules for `package.json`, `tsconfig.json`, and other common configuration files.
+- Brings consistent formatting to TypeScript and shell comments, including JSDoc and TSDoc.
+- Sorts JSON files, with tailored presets for `package.json`, `tsconfig.json`, and others.
 - Covers formatting details that Prettier doesn’t handle out of the box.
 
 ## Install
