@@ -75,11 +75,12 @@ test.each([
 });
 
 test.each([
-	'foo.d.ts',
-	'foo.d.mts',
-	'foo.d.cts',
 	'foo.d.css.ts',
+	'foo.d.cts',
+	'foo.d.mts',
+	'foo.d.ts',
 	'foo/bar.d.json.ts',
+	'styles\\foo.d.module.css.ts',
 ])(
 	'parses `%s` as a declaration file, falling back to regular TypeScript',
 	(filepath) => {
@@ -164,14 +165,15 @@ test.each([
 });
 
 test.each([
-	'foo.d.css.mts',
-	'foo.d.css.cts',
-	'foo.D.css.ts',
-	'foo.d/bar.ts',
 	'a.d.b/foo.ts',
-	'foo.D.ts',
+	'a.d.b\\foo.ts',
+	'foo.d.css.cts',
+	'foo.d.css.mts',
+	'foo.D.css.ts',
 	'foo.d.TS',
+	'foo.D.ts',
 	'foo.D.TS',
+	'foo.d/bar.ts',
 ])('parses `%s` as regular TypeScript', (filepath) => {
 	expect(() => parseOxc('export const foo: string;', filepath, 'ts')).toThrow(
 		SyntaxError

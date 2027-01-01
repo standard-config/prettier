@@ -149,13 +149,9 @@ export function getLanguages(
 	}
 
 	if (filepath !== undefined) {
-		// Match declaration file suffixes case-sensitively, as TypeScript does.
-		// Even `foo.d.css.ts` is a declaration file. Try regular TypeScript too
-		// because Prettier accepts implementations in these files.
-		if (
-			/\.d\.[cm]?ts$/.test(filepath) ||
-			/\.d\.[^/\\]*\.ts$/.test(filepath)
-		) {
+		// Try regular TypeScript too because Prettier accepts implementations
+		// in declaration files.
+		if (isDeclarationFile(filepath)) {
 			return ['dts', 'ts'];
 		}
 
@@ -174,6 +170,23 @@ export function getLanguages(
 	return JSX_PATTERNS.some((pattern) => pattern.test(text))
 		? ['tsx', 'ts']
 		: ['ts', 'tsx'];
+}
+
+/**
+ * Matches declaration file names case-sensitively, as TypeScript does. Only
+ * `.ts` allows extra extensions, as in `foo.d.module.css.ts`.
+ */
+function isDeclarationFile(filepath: string): boolean {
+	if (!filepath.endsWith('.ts')) {
+		return filepath.endsWith('.d.cts') || filepath.endsWith('.d.mts');
+	}
+
+	const separator = Math.max(
+		filepath.lastIndexOf('/'),
+		filepath.lastIndexOf('\\')
+	);
+
+	return filepath.includes('.d.', separator + 1);
 }
 
 /**
