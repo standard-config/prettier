@@ -339,6 +339,7 @@ exports[`is a valid Prettier config 2`] = `
       "options": {
         "jsonSortOrder": [
           "$schema",
+          "schema",
           "title",
           "description",
           "paths",

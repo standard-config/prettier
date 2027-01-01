@@ -227,6 +227,7 @@ const BASE_CONFIG: StandardConfigDefaults = {
 			options: {
 				jsonSortOrder: [
 					'$schema',
+					'schema',
 					'title',
 					'description',
 					'paths',
