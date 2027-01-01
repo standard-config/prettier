@@ -299,6 +299,8 @@ const BASE_CONFIG: StandardConfigDefaults = {
 					'default',
 					'command',
 					'args',
+					'model',
+					'provider',
 					'*',
 					'agent',
 					'case_sensitive',

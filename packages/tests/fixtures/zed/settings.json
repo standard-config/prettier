@@ -2,6 +2,12 @@
 	"autosave": "on_focus_change",
 	"theme": "One Dark",
 	"agent": {
+		"default_model": {
+			"model": "gpt-6-astra",
+			"provider": "anthropic",
+			"effort": "high",
+			"enable_thinking": true
+		},
 		"tool_permissions": {
 			"tools": {
 				"terminal": {

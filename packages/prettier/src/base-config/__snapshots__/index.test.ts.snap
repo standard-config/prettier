@@ -405,6 +405,8 @@ exports[`is a valid Prettier config 2`] = `
           "default",
           "command",
           "args",
+          "model",
+          "provider",
           "*",
           "agent",
           "case_sensitive",
