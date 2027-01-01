@@ -206,7 +206,7 @@ The adapter matches the built-in parsers’ [grouping of touching block comments
 
 With reflow off, the parser parity tests require output to stay identical on a second pass. With reflow on, the plugin tests compare each Oxc pass with the corresponding pass through the wrapped built-in parser, including [delayed comment edits](#formatting-stability).
 
-The `~` range for `oxc-parser` admits patch fixes. A new minor release can change the syntax tree, so adopting it calls for checking parity again. For each new type in the parser’s `visitorKeys`, the [node-type coverage test](../packages/prettier-plugin-typescript/src/create-oxc-parser/index.test.ts) requires a parity case that produces it unless the test documents an exception. From the repository root, `pnpm test:oxc-parser` compares one formatting pass per parser on JavaScript and TypeScript files in installed dependencies, using the config’s formatting options with comment reflow off.
+A minor release of `oxc-parser` can change the syntax tree. Checking parity before adopting it helps catch changes in how Prettier prints the same code. For each new type in the parser’s `visitorKeys`, the [node-type coverage test](../packages/prettier-plugin-typescript/src/create-oxc-parser/index.test.ts) requires a parity case that produces it unless the test documents an exception. From the repository root, `pnpm test:oxc-parser` compares one formatting pass per parser on JavaScript and TypeScript files in installed dependencies, using the config’s formatting options with comment reflow off.
 
 ### Range Formatting
 
@@ -475,7 +475,7 @@ When `sh-syntax` prints a command, `else`, or `elif …; then` directly below a 
 
 ShellCheck directives are deliberately excluded from the [shared next-line pattern](../packages/utilities/src/constants/index.ts). `# shellcheck disable=…` continues to apply across intervening comment lines, so moving a comment between the directive and its command doesn’t change the suppression.
 
-Semgrep checks a finding’s own line and the line immediately above it for `nosem` or `nosemgrep`, ignoring case. Moving a block comment’s closing `*/` onto its own line can separate a suppression from the code it covers. See [Semgrep’s matcher](https://github.com/semgrep/semgrep/blob/v1.187.0/src/reporting/Nosemgrep.ml#L154-L177).
+Semgrep [matches `nosem` and `nosemgrep` regardless of case](https://github.com/semgrep/semgrep/blob/v1.187.0/src/reporting/Nosemgrep.ml#L58-L78). On the finding’s line, the marker must immediately follow an ASCII space. On the line immediately above the finding, no ASCII letter or digit may precede the marker. Moving a block comment’s closing `*/` onto its own line can separate a suppression from the code it covers.
 
 After `sh-syntax` prints the script, the shell plugin groups consecutive full-line `#` comments at the same indentation into a block. Because shell has no block comments, a `# prettier-ignore` line protects its whole block from reflow, including the lines above and below the marker. `sh-syntax` still formats the command beneath the marker. The TypeScript plugin keeps its marker with the comment directly below it, preserves that comment as written, and can wrap the surrounding prose.
 

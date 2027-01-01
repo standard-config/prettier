@@ -1087,6 +1087,30 @@ describe.each(['oxc-ts', 'typescript'])('`%s` JSX detection', (parser) => {
 });
 
 describe.each(['oxc-ts', 'typescript'])('`%s` directive targets', (parser) => {
+	test('discards all moves and conversions to keep a suppressed call chain intact', async () => {
+		const input = `declare function foo(): void;
+foo(); // Reset the cache.
+// @ts-expect-error
+foo.bar().baz(
+// eslint-disable-next-line indent
+);
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const output = await format(input, options);
+
+		expect(output).toBe(`declare function foo(): void;
+foo(); // Reset the cache.
+// @ts-expect-error
+foo.bar().baz(
+  // eslint-disable-next-line indent
+);
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(output);
+	});
+
 	test('keeps a suppression in an empty parameter list when a trailing comment moves', async () => {
 		const input =
 			'declare function foo(\n  // @ts-expect-error\n): Missing // Comment\n;\n';
@@ -11940,10 +11964,37 @@ foo(); // bargitleaks:allow
 		await expect(format(output, options)).resolves.toBe(output);
 	});
 
-	test.each(['c8', 'istanbul', 'node:coverage', 'v8'])(
+	test('wraps prose below a `node:coverage disable` directive', async () => {
+		const input = `/* node:coverage disable */
+// The cache stores the latest response until the next request.
+foo();
+/* node:coverage enable */
+`;
+		const options = { parser, plugins: [pluginTypeScript], printWidth: 40 };
+		const output = await format(input, options);
+
+		expect(output).toBe(`/* node:coverage disable */
+// The cache stores the latest response
+// until the next request.
+foo();
+/* node:coverage enable */
+`);
+		await expect(format(output, options)).resolves.toBe(output);
+		await expect(
+			format(input, { ...options, tsCommentWrap: 'none' })
+		).resolves.toBe(input);
+	});
+
+	test.each([
+		'c8 ignore next 2',
+		'c8 ignore next 2: fallback',
+		'istanbul ignore next 2',
+		'node:coverage ignore next 2',
+		'v8 ignore next 2',
+	])(
 		'preserves the lines covered by a joined `%s` hint and wraps later prose',
-		async (reader) => {
-			const covered = `// // ${reader} ignore next 2
+		async (hint) => {
+			const covered = `// // ${hint}
 // This prose is long enough to wrap onto more than one line.
 target();
 `;
@@ -11965,6 +12016,9 @@ foo();
 foo();
 `);
 			await expect(format(output, options)).resolves.toBe(output);
+			await expect(
+				format(input, { ...options, tsCommentWrap: 'none' })
+			).resolves.toBe(input);
 		}
 	);
 
@@ -13132,34 +13186,66 @@ foo();
 			);
 		});
 
-		test('respects pragma options like the built-in parser', async () => {
-			const inputs = [
-				['// foo bar baz\nqux( )', { insertPragma: true }],
-				['/**\n * @foo\n */\nbar( )', { insertPragma: true }],
-				['foo( )', { requirePragma: true }],
-				[
-					'/** @format */\n// foo bar baz\nqux( )',
-					{ requirePragma: true },
-				],
-				['/** @noformat */\nfoo( )', { checkIgnorePragma: true }],
-			] as const;
+		test.each([
+			[
+				'checkIgnorePragma',
+				'with `@noformat`',
+				'/** @noformat */\nfoo( )',
+			],
+			['requirePragma', 'without a pragma', 'foo( )'],
+		] as const)(
+			'respects `%s` by skipping formatting %s',
+			async (option, _, input) => {
+				const options = {
+					[option]: true,
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 12,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
 
-			const formatEachInput = async (options: Options) =>
-				Promise.all(
-					inputs.map(async ([input, pragmaOptions]) =>
-						format(input, {
-							...options,
-							...pragmaOptions,
-							plugins: [pluginTypeScript],
-							printWidth: 12,
-						})
-					)
+				await expect(format(input, options)).resolves.toBe(input);
+				await expect(format(input, referenceOptions)).resolves.toBe(
+					input
 				);
+			}
+		);
 
-			await expect(formatEachInput({ parser })).resolves.toStrictEqual(
-				await formatEachInput({ parser: BUILT_IN_PARSER_NAMES[parser] })
-			);
-		});
+		test.each([
+			['insertPragma', 'without a docblock', '// foo bar baz\nqux( )'],
+			['insertPragma', 'with a docblock', '/**\n * @foo\n */\nbar( )'],
+			[
+				'requirePragma',
+				'with `@format`',
+				'/** @format */\n// foo bar baz\nqux( )',
+			],
+		] as const)(
+			'respects `%s` %s on both passes, like the built-in parser',
+			async (option, _, input) => {
+				const options = {
+					[option]: true,
+					parser,
+					plugins: [pluginTypeScript],
+					printWidth: 12,
+				};
+				const referenceOptions = {
+					...options,
+					parser: BUILT_IN_PARSER_NAMES[parser],
+				};
+
+				const output = await format(input, options);
+				const expectedOutput = await format(input, referenceOptions);
+
+				expect(output).toBe(expectedOutput);
+				await expect(format(output, options)).resolves.toBe(output);
+				await expect(
+					format(expectedOutput, referenceOptions)
+				).resolves.toBe(output);
+			}
+		);
 
 		test('respects `rangeStart` and `rangeEnd` like the built-in parser', async () => {
 			const ranges = [

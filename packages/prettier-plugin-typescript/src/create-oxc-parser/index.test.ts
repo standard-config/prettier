@@ -136,30 +136,60 @@ describe.each(PARSERS)('%s', (_, parserName, referenceParserName) => {
 		);
 	}
 
-	test('respects pragma options like the built-in parser', async () => {
-		const inputs = [
-			['foo( )', { insertPragma: true }],
-			['/**\n * @foo\n */\nbar( )', { insertPragma: true }],
-			['foo( )', { requirePragma: true }],
-			['/** @format */\nfoo( )', { requirePragma: true }],
-			['/** @prettier */\nfoo( )', { requirePragma: true }],
-			['/** @noformat */\nfoo( )', { checkIgnorePragma: true }],
-			['/** @noprettier */\nfoo( )', { checkIgnorePragma: true }],
-		] as const;
+	test.each([
+		['checkIgnorePragma', 'with `@noformat`', '/** @noformat */\nfoo( )'],
+		[
+			'checkIgnorePragma',
+			'with `@noprettier`',
+			'/** @noprettier */\nfoo( )',
+		],
+		['requirePragma', 'without a pragma', 'foo( )'],
+	] as const)(
+		'respects `%s` by skipping formatting %s',
+		async (option, _, input) => {
+			const options = {
+				[option]: true,
+				parser: parserName,
+				plugins: [PLUGIN],
+			};
+			const referenceOptions = {
+				[option]: true,
+				parser: referenceParserName,
+			};
 
-		const formatEachInput = async (options: Options) =>
-			Promise.all(
-				inputs.map(async ([input, pragmaOptions]) =>
-					format(input, { ...options, ...pragmaOptions })
-				)
-			);
+			await expect(format(input, options)).resolves.toBe(input);
+			await expect(format(input, referenceOptions)).resolves.toBe(input);
+		}
+	);
 
-		await expect(
-			formatEachInput({ parser: parserName, plugins: [PLUGIN] })
-		).resolves.toStrictEqual(
-			await formatEachInput({ parser: referenceParserName })
-		);
-	});
+	test.each([
+		['insertPragma', 'without a docblock', 'foo( )'],
+		['insertPragma', 'with a docblock', '/**\n * @foo\n */\nbar( )'],
+		['requirePragma', 'with `@format`', '/** @format */\nfoo( )'],
+		['requirePragma', 'with `@prettier`', '/** @prettier */\nfoo( )'],
+	] as const)(
+		'respects `%s` %s on both passes, like the built-in parser',
+		async (option, _, input) => {
+			const options = {
+				[option]: true,
+				parser: parserName,
+				plugins: [PLUGIN],
+			};
+			const referenceOptions = {
+				[option]: true,
+				parser: referenceParserName,
+			};
+
+			const output = await format(input, options);
+			const expectedOutput = await format(input, referenceOptions);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			await expect(
+				format(expectedOutput, referenceOptions)
+			).resolves.toBe(output);
+		}
+	);
 
 	test('respects `cursorOffset` at every offset like the built-in parser', async () => {
 		const inputs = CURSOR_INPUTS[parserName];
