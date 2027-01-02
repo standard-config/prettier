@@ -83,7 +83,7 @@ export default function wrapParser(
 			await retry(unchangedText);
 
 			let message = `[standard-config] Failed to parse the edited code with \`${name}\`. The parser accepted the code before Standard Config changed it`;
-			const details = error instanceof Error ? error.message : error;
+			const details = Error.isError(error) ? error.message : error;
 
 			if (typeof details === 'string' && details) {
 				message += `:\n\n${details}`;

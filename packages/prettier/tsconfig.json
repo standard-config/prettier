@@ -6,7 +6,8 @@
 		]
 	},
 	"include": [
-		"**/*"
+		"**/*",
+		"../prettier-plugin-*/src/types/index.ts"
 	],
 	"exclude": [
 		"dist",

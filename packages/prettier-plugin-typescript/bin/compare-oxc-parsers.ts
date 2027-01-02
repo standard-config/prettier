@@ -103,7 +103,7 @@ async function compare(
 		});
 	} catch (error) {
 		return {
-			detail: error instanceof Error ? error.message : String(error),
+			detail: Error.isError(error) ? error.message : String(error),
 			type: 'ownError',
 		};
 	}

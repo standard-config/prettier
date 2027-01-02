@@ -3,13 +3,13 @@ autoDedupe: true
 autoInstallPeers: false
 
 catalog:
-  '@standard-config/tsconfig': ^3.2.0
+  '@standard-config/tsconfig': ^4.0.0
   '@types/node': ^26.6.12
   oxc-parser: 0.165.1
   prettier: ^3.10.3
   prettier-plugin-sort-json: ~4.3.0
   sh-syntax: 0.8.9
-  typescript: ^6.0.3
+  typescript: ^7.1.2
   vite-plus: ^1.12.0
 
 color: always

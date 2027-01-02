@@ -1,7 +1,8 @@
 import type { Parser, ParserOptions } from 'prettier';
+import { runInNewContext } from 'node:vm';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import { printers as estreePrinters } from 'prettier/plugins/estree';
-import { expect, test, vi } from 'vite-plus/test';
+import { assert, expect, test, vi } from 'vite-plus/test';
 import wrapParser from './index.ts';
 
 const TEST_JAVASCRIPT = '#!/usr/bin/env node\nfoo(  bar  )';
@@ -197,6 +198,13 @@ test.each([
 		suffix: ':\n\nUnexpected token\nExpected an identifier',
 	},
 	{
+		kind: 'an error from another realm',
+		error: runInNewContext(
+			"new SyntaxError('Unexpected token')"
+		) as unknown,
+		suffix: ':\n\nUnexpected token',
+	},
+	{
 		kind: 'a string',
 		error: 'Unexpected token',
 		suffix: ':\n\nUnexpected token',
@@ -227,10 +235,11 @@ test.each([
 			result = caughtError;
 		}
 
-		expect(result).toBeInstanceOf(Error);
+		assert.instanceOf(result, Error);
+
 		expect(result).not.toHaveProperty('loc');
-		expect((result as Error).cause).toBe(error);
-		expect((result as Error).message).toBe(
+		expect(result.cause).toBe(error);
+		expect(result.message).toBe(
 			`[standard-config] Failed to parse the edited code with \`babel\`. The parser accepted the code before Standard Config changed it${suffix}`
 		);
 	}
